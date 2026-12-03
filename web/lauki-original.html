@@ -1,0 +1,4033 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lauki — ixi-audio.net</title>
+    <style>
+/* Lauki — hoja de estilo mínima. Sin fuentes ni librerías externas: solo fuentes del sistema. */
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;overflow:hidden;background:#ffffff;color:#1f242d;
+  font:12px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none}
+input[type=text],input[type=number]{-webkit-user-select:text;user-select:text}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+h1,h2,p{margin:0}
+a{color:inherit}
+input[type=range]{accent-color:#1f242d}
+input[type=color]{width:28px;height:22px;padding:0;border:1px solid #cfd4dc;border-radius:3px;background:#fff;cursor:pointer}
+.hidden{display:none!important}
+.mono,kbd,.badge,.tag,.val,.peak,.scale-row,.axis,.pad-top,.cm-head,.cm-info{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+
+/* ---- barra superior ---- */
+#top{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:4px 14px;
+  background:#f5f6f8;border-bottom:1px solid #cfd4dc;overflow-x:auto;scrollbar-width:thin}
+.bar{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.logo{width:13px;height:13px;border:2px solid #1e293b;background:#fff}
+h1{font-size:14px;font-weight:600}
+h1 small{font-size:11px;font-weight:400;color:#64748b}
+.site-group{display:inline-flex;align-items:center;gap:6px}
+.site{font-size:11px;color:#64748b;text-decoration:none}
+.site:hover{color:#2563eb;text-decoration:underline}
+.site-logo{height:20px;width:auto;display:block;object-fit:contain}
+.hints{margin-left:10px;font-size:11px;color:#64748b}
+kbd{padding:1px 5px;font-size:10px;background:#fff;border:1px solid #cbd5e1;border-radius:3px;color:#334155}
+@media (max-width:1420px){.hints{display:none}}
+
+/* master en barra superior */
+.top-master{display:flex;align-items:center;gap:8px;padding:2px 8px;background:#fff;border:1px solid #cfd4dc;border-radius:4px}
+#vuMeterCanvas{flex:none;width:124px;height:26px;display:block}
+.peak-inline{display:inline-flex;align-items:center;gap:3px;padding:2px 6px;font-size:10px;
+  background:#f8fafc;border:1px solid #e2e8f0;border-radius:3px;color:#334155}
+.peak-inline:hover{background:#f1f5f9}
+.peak-inline i{font-style:normal;color:#94a3b8}
+.peak-inline .peak-val{font-weight:600}
+.master-vol-box{display:flex;align-items:center;gap:5px}
+#masterVolumeSlider{width:76px;margin:0}
+
+/* ---- botones y etiquetas ---- */
+.btn{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid #cfd4dc;border-radius:4px;
+  background:#fff;color:#334155;font-weight:500}
+.btn:hover{background:#f1f5f9}
+.btn-dark{background:#1e293b;border-color:#1e293b;color:#fff}
+.btn-dark:hover{background:#334155}
+.btn-danger{background:#fff1f2;border-color:#fecdd3;color:#be123c}
+.btn-danger:hover{background:#ffe4e6}
+.btn-play{background:#2563eb;border-color:#2563eb;color:#fff}
+.btn-play:hover{background:#3b82f6}
+.btn-stop{background:#059669;border-color:#059669;color:#fff}
+.btn-stop:hover{background:#10b981}
+.btn-rec.recording{background:#dc2626;border-color:#b91c1c;color:#fff}
+.btn-rec.recording:hover{background:#ef4444}
+.btn.active{background:#fef3c7;border-color:#fbbf24;color:#78350f}
+.btn-sm{padding:2px 7px;font-size:10px}
+.btn-danger.armed{background:#e11d48;border-color:#be123c;color:#fff}
+.badge{display:inline-block;padding:1px 6px;font-size:9px;line-height:1.3;color:#64748b;background:#f1f5f9;
+  border:1px solid #e2e8f0;border-radius:9px}
+.badge-blue{color:#1e40af;background:#dbeafe;border-color:#93c5fd}
+.badge-violet{color:#5b21b6;background:#ede9fe;border-color:#c4b5fd}
+.badge-green{color:#065f46;background:#d1fae5;border-color:#6ee7b7}
+.badge-amber{color:#92400e;background:#fef3c7;border-color:#fcd34d}
+.badge-red{color:#9f1239;background:#ffe4e6;border-color:#fda4af}
+button.badge{cursor:pointer}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#f59e0b;animation:blink 1s infinite}
+.rec-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#fff;animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.2}}
+
+/* ---- layout principal ---- */
+main{flex:1;min-height:0;display:flex}
+#spatialArena{position:relative;flex:1;overflow:hidden;background:#ffffff;border-right:1px solid #cfd4dc;contain:layout style}
+#inspector{display:flex;flex-direction:column;width:24%;min-width:290px;max-width:350px;background:#f5f6f8}
+body.inspector-collapsed #inspector{display:none}
+body.inspector-collapsed #spatialArena{border-right:0}
+#inspScroll{flex:1;overflow-y:auto;padding:8px;scrollbar-width:thin}
+@media (max-width:900px){
+  main{flex-direction:column}
+  #spatialArena{flex:none;height:58%;border-right:0;border-bottom:1px solid #cfd4dc}
+  body.inspector-collapsed #spatialArena{height:100%;border-bottom:0}
+  #inspector{width:100%;max-width:none;min-width:0;flex:1;min-height:0}
+}
+
+/* ---- mesa espacial ---- */
+.abs{position:absolute;pointer-events:none}
+.pan-tick{left:50%;width:2px;height:10px;margin-left:-1px;background:rgba(148,163,184,.55)}
+.cross{left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;z-index:0}
+.cross b{position:absolute;background:rgba(148,163,184,.55)}
+.cross .h{left:0;right:0;top:10px;height:2px}
+.cross .v{top:0;bottom:0;left:10px;width:2px}
+.axis{padding:2px 8px;font-size:11px;font-weight:500;color:#475569;background:rgba(255,255,255,.9);
+  border:1px solid #cbd5e1;border-radius:3px}
+.axis-top{top:12px;left:50%;transform:translateX(-50%)}
+.axis-bottom{bottom:12px;left:50%;transform:translateX(-50%)}
+.axis-left{left:64px;top:50%;transform:translateY(-50%)}
+.axis-right{right:12px;top:50%;transform:translateY(-50%)}
+#centerCentsLabel{left:50%;top:50%;margin:6px 0 0 10px;font-size:10px;color:#94a3b8;background:transparent}
+/* pitch grid: one canvas instead of hundreds of divs */
+#pitchCentsLayer{left:0;top:0;width:100%;height:100%;z-index:0;display:block}
+#drop{position:fixed;inset:0;z-index:90;display:none;align-items:center;justify-content:center;
+  background:rgba(229,231,235,.9);color:#1b1d26;font-size:18px;pointer-events:none}
+body.dragging #drop{display:flex}
+/* ---- panel de ayuda ---- */
+#helpOverlay{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.45)}
+#helpPanel{position:relative;width:100%;max-width:640px;max-height:min(86vh,720px);display:flex;flex-direction:column;background:#fff;
+  border:1px solid #1e293b;border-radius:8px;box-shadow:0 16px 40px rgba(0,0,0,.35)}
+#helpPanel header{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:12px 16px 10px;border-bottom:1px solid #e2e8f0}
+#helpPanel header h2{font-size:15px;font-weight:600;color:#0f172a}
+#helpPanel header h2 small{font-size:11px;font-weight:400;color:#64748b;margin-left:4px}
+#helpBody{overflow-y:auto;padding:8px 16px 4px;font-size:12px;line-height:1.5;color:#334155;-webkit-user-select:text;user-select:text}
+#helpBody h3{margin:12px 0 4px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#1e293b}
+#helpBody p{margin:0 0 4px}
+#helpBody ul{margin:0;padding-left:16px}
+#helpBody li{margin:2px 0}
+#helpBody .helpgrid{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;align-items:baseline}
+#helpAbout{margin:14px 0 10px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:6px;background:#f8fafc;font-size:11.5px}
+#helpAbout p+p{margin-top:4px}
+#helpAbout em{font-style:italic;color:#0f172a}
+#helpPanel footer{padding:8px 16px 12px;text-align:right;border-top:1px solid #e2e8f0}
+/* guías ocultas (tecla G): rejilla de fondo, regla izquierda y etiquetas de pitch/pan */
+#spatialArena.guides-hidden #pitchCentsLayer,
+#spatialArena.guides-hidden .cross,
+#spatialArena.guides-hidden .pan-tick,
+#spatialArena.guides-hidden .axis,
+#spatialArena.guides-hidden #centerCentsLabel{display:none}
+#guideLineX{position:absolute;top:0;bottom:0;width:0;border-left:1px dashed #94a3b8;pointer-events:none;z-index:10}
+#guideLineY{position:absolute;left:0;right:0;height:0;border-top:1px dashed #94a3b8;pointer-events:none;z-index:10}
+#dragTooltip{position:fixed;z-index:50;padding:5px 10px;border-radius:6px;background:#0f172a;color:#fff;
+  font:11px ui-monospace,Menlo,Consolas,monospace;border:1px solid #334155;pointer-events:none}
+#dragTooltip span+span{margin-left:10px}
+.c-amber{color:#fcd34d}.c-sky{color:#7dd3fc}
+#padsLayer{position:absolute;left:0;top:0;right:0;bottom:0;contain:strict}
+#selectionMarquee{position:absolute;z-index:30;border:1px solid #2563eb;background:rgba(59,130,246,.15);pointer-events:none}
+#toastBanner{position:absolute;right:16px;bottom:16px;z-index:40;padding:8px 14px;border-radius:6px;background:#1e293b;
+  color:#fff;font-weight:500;border:1px solid #334155;transition:opacity .18s}
+#toastBanner.fade{opacity:0}
+.move-mode-active,.move-mode-active .sound-pad{cursor:grab!important}
+.move-mode-active .sound-pad.locked{cursor:not-allowed!important}
+.is-dragging,.is-dragging .sound-pad{cursor:grabbing!important}
+
+/* ---- pads ---- */
+.sound-pad{position:absolute;z-index:10;display:flex;flex-direction:column;align-items:flex-end;justify-content:flex-start;
+  padding:2px 3px;background:#fff;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform .08s ease-out}
+.sound-pad.pulsing{transform:scale(0.91)}
+.sound-pad.sel,.sound-pad.sel1{z-index:20;border-color:#ef4444!important}
+.pad-top{position:relative;z-index:1;display:flex;justify-content:flex-end;width:100%;font-size:7px;font-weight:700;
+  line-height:1;color:#334155;pointer-events:none}
+.rev-badge{color:#6d28d9}.loop-badge{color:#047857}
+.lock-badge{color:#be123c;display:inline-flex;align-items:center;margin-left:2px}.lock-badge svg{display:block}
+.pad-playhead{position:absolute;top:0;bottom:0;left:0;width:100%;border-left:1px solid #ef4444;display:none;z-index:0;pointer-events:none}
+.pulse-ring{position:absolute;left:0;top:0;right:0;bottom:0;border:2px solid #0f172a;pointer-events:none;
+  animation:ring .42s ease-out forwards}
+@keyframes ring{from{transform:scale(1);opacity:.85}to{transform:scale(1.75);opacity:0}}
+
+/* ---- inspector ---- */
+.card{margin-bottom:8px;padding:10px;background:#fff;border:1px solid #cfd4dc;border-radius:4px}
+.row{display:flex;align-items:center;gap:8px}
+.between{justify-content:space-between}
+.grow{flex:1;min-width:0}
+.mt{margin-top:8px}
+.sec{margin-top:8px;padding-top:6px;border-top:1px solid #eef0f3}
+.h2{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:#64748b}
+.lbl{font-size:11px;font-weight:500;color:#334155}
+.val{font-size:10px;font-weight:600;color:#334155}
+.small{font-size:9px;color:#94a3b8}
+.right{text-align:right}
+.tags{display:flex;align-items:center;gap:6px}
+input[type=text],input[type=number],select{padding:4px 7px;border:1px solid #cfd4dc;border-radius:3px;background:#f8fafc;color:#1e293b}
+input[type=text]:focus,input[type=number]:focus,select:focus{outline:0;border-color:#3b82f6}
+#padNameInput{font-weight:600}
+#spatialArena,#inspector{min-width:0}
+.trow{display:flex;align-items:center;justify-content:space-between;padding:4px 0}
+.trow+.trow{border-top:1px solid #eef0f3}
+.seg{display:inline-flex;padding:2px;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:3px}
+.seg button{padding:2px 8px;border:0;border-radius:2px;background:transparent;color:#64748b;
+  font:600 10px ui-monospace,Menlo,Consolas,monospace}
+.seg button.sel-off{background:#fff;color:#1e293b;box-shadow:0 1px 1px rgba(0,0,0,.15)}
+.retrigger-toggle-btn.sel-on{background:#2563eb;color:#fff}
+.reverse-toggle-btn.sel-on{background:#7c3aed;color:#fff}
+.loop-toggle-btn.sel-on{background:#059669;color:#fff}
+.lock-toggle-btn.sel-on{background:#be123c;color:#fff}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.grid2 .btn{justify-content:center;font-size:10px;padding:4px 8px}
+.btn-wide{width:100%;justify-content:center;font-size:10px;padding:4px 8px}
+.btn-dashed{border-style:dashed}
+
+/* región con forma de onda */
+#trimSliderContainer{position:relative;height:36px;overflow:hidden;background:#f1f5f9;border:1px solid #cbd5e1}
+#waveformCanvas{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+.mask{position:absolute;top:0;bottom:0;background:rgba(15,23,42,.35);pointer-events:none}
+#trimMaskLeft{left:0}#trimMaskRight{right:0}
+#trimActiveRegion{position:absolute;top:0;bottom:0;
+  background:rgba(59,130,246,.1);cursor:grab}
+#trimActiveRegion:hover{background:rgba(37,99,235,.16)}
+#trimActiveRegion.is-scrubbing-window,.is-scrubbing-window *{cursor:grabbing!important}
+.scale-row{display:flex;justify-content:space-between;font-size:9px;color:#64748b;margin-top:3px}
+.scale-row strong{color:#1e293b}
+#trimDurationLabel{font-weight:600;color:#1d4ed8}
+
+/* sliders dobles: pistas transparentes superpuestas, solo los tiradores reciben el ratón */
+.dual-range-input,.pitch-range-input{-webkit-appearance:none;appearance:none;position:absolute;left:0;top:0;width:100%;height:100%;
+  margin:0;background:transparent;pointer-events:none}
+.dual-range-input{z-index:20}
+.dual-range-input::-webkit-slider-runnable-track,.pitch-range-input::-webkit-slider-runnable-track{height:100%;background:transparent}
+.dual-range-input::-moz-range-track,.pitch-range-input::-moz-range-track{height:100%;background:transparent}
+.dual-range-input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:14px;height:36px;
+  background:#0f172a;border:1px solid #fff;border-radius:0;cursor:ew-resize}
+.dual-range-input::-moz-range-thumb{pointer-events:auto;width:12px;height:34px;
+  background:#0f172a;border:1px solid #fff;border-radius:0;cursor:ew-resize}
+.pitch-range-input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:12px;height:18px;margin-top:1px;
+  background:#1f242d;border:1px solid #fff;border-radius:3px;cursor:ew-resize}
+.pitch-range-input::-moz-range-thumb{pointer-events:auto;width:10px;height:16px;
+  background:#1f242d;border:1px solid #fff;border-radius:3px;cursor:ew-resize}
+#pitchRangeContainer{position:relative;height:20px;margin-top:2px}
+.pr-track{position:absolute;left:0;right:0;top:8px;height:4px;border-radius:2px;background:#e2e8f0}
+#pitchRangeFill{position:absolute;top:8px;height:4px;border-radius:2px;background:#3b82f6}
+#pitchZeroTick{position:absolute;top:3px;bottom:3px;width:1px;background:#94a3b8}
+
+/* menú contextual */
+#padContextMenu{position:fixed;z-index:50;width:176px;background:#fff;border:1px solid #1e293b;
+  box-shadow:0 8px 20px rgba(0,0,0,.25);font-size:11px}
+.cm-head{display:flex;justify-content:space-between;padding:4px 8px;background:#0f172a;color:#fff;font-size:9px;
+  text-transform:uppercase;letter-spacing:.05em}
+.cm-head span+span{color:#94a3b8}
+.cm-info{display:flex;justify-content:space-between;padding:4px 8px;background:#f8fafc;border-bottom:1px solid #e2e8f0;
+  font-size:9px;color:#334155}
+#ctxPitchValue{color:#b45309}#ctxPanValue{color:#1d4ed8}
+.cm-item{display:flex;align-items:center;justify-content:space-between;width:100%;padding:4px 8px;border:0;
+  border-top:1px solid #f1f5f9;background:#fff;color:#1e293b;font-weight:500;text-align:left}
+.cm-item:hover{background:#f1f5f9}
+.cm-item.primary{color:#1d4ed8;font-weight:600;border-top-color:#e2e8f0}
+.cm-item.danger{color:#be123c;font-weight:600}
+.cm-item.danger:hover{background:#fff1f2}
+.cm-item .small{font:9px ui-monospace,Menlo,Consolas,monospace}
+.tag{padding:1px 4px;font-size:9px;font-weight:700;background:#e2e8f0;color:#475569}
+.tag.on-green{background:#059669;color:#fff}
+.tag.on-violet{background:#7c3aed;color:#fff}
+.tag.on-red{background:#be123c;color:#fff}
+    </style>
+</head>
+<body>
+
+    <header id="top">
+        <div class="bar">
+            <span class="logo"></span>
+            <h1>Lauki <small>v.25th</small></h1>
+            <span class="site-group">
+                <a class="site" href="https://www.ixi-audio.net" target="_blank" rel="noopener noreferrer" title="Open www.ixi-audio.net">www.ixi-audio.net</a>
+                <img class="site-logo" src="https://www.ixi-audio.net/content/images/ixi_logo.gif" alt="ixi audio logo" />
+            </span>
+            <p class="hints"><kbd>Click</kbd> Play/Stop · <kbd>Right-click</kbd> Pad menu · <kbd>Space + Drag</kbd> Move · <kbd>M</kbd> Move on/off · <kbd>Del</kbd> Kill · <kbd>Esc</kbd> Stop all · <kbd>G</kbd> Guides · <kbd>H</kbd> Help</p>
+        </div>
+        <div class="bar">
+            <span id="moveModeBadge" class="badge badge-amber hidden"><i class="dot"></i> MOVE MODE ON</span>
+            <div class="top-master" aria-label="Master controls">
+                <button id="audioCtxStateBadge" class="badge badge-amber" type="button" title="Audio engine status · click to resume">suspended</button>
+                <canvas id="vuMeterCanvas" width="124" height="26" aria-label="Master L/R meter in dBFS"></canvas>
+                <button id="peakReadL" class="peak-inline mono" type="button" title="Click to reset L peak"><i>L</i> <span class="peak-val">-∞</span></button>
+                <button id="peakReadR" class="peak-inline mono" type="button" title="Click to reset R peak"><i>R</i> <span class="peak-val">-∞</span></button>
+                <div class="master-vol-box">
+                    <label for="masterVolumeSlider" class="lbl" style="font-size:10px">Vol</label>
+                    <input id="masterVolumeSlider" type="range" min="-60" max="6" step="0.1" value="0" />
+                    <span id="masterVolumeDisplay" class="val" style="min-width:46px;text-align:right">0.0 dB</span>
+                </div>
+            </div>
+            <button id="recordWavBtn" class="btn btn-rec" type="button" title="Record stereo master output to lauki_year_month_day_hour_min.wav">
+                <span id="recDot" class="hidden rec-dot"></span>
+                <span id="recordWavLabel">Rec WAV</span>
+            </button>
+            <button id="helpBtn" class="btn" type="button" title="Quick help (H or ?)">Help</button>
+            <button id="toggleInspectorBtn" class="btn" type="button" aria-expanded="true" title="Show or hide right inspector panel">
+                <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" stroke-width="2"/><path stroke-linecap="round" stroke-width="2" d="M15 4v16"/></svg>
+                <span id="toggleInspectorLabel">Hide Panel</span>
+            </button>
+        </div>
+    </header>
+
+    <main>
+        <!-- MESA ESPACIAL -->
+        <section id="spatialArena">
+            <i class="abs pan-tick" style="top:0"></i>
+            <i class="abs pan-tick" style="bottom:0"></i>
+            <i class="abs cross"><b class="h"></b><b class="v"></b></i>
+
+            <div class="abs axis axis-top">+ PITCH (<span id="topPitchLabel">+12 st</span>)</div>
+            <div class="abs axis axis-bottom">- PITCH (<span id="bottomPitchLabel">-12 st</span>)</div>
+            <div class="abs axis axis-left">L (-1.0)</div>
+            <div class="abs axis axis-right">R (+1.0)</div>
+            <div id="centerCentsLabel" class="abs mono">0 ct</div>
+
+            <canvas id="pitchCentsLayer" class="abs" aria-hidden="true"></canvas>
+            <div id="guideLineX" class="hidden"></div>
+            <div id="guideLineY" class="hidden"></div>
+
+            <div id="dragTooltip" class="hidden">
+                <span>Pitch: <strong id="tooltipPitch" class="c-amber">+0.0 st</strong></span>
+                <span>|</span>
+                <span>Pan: <strong id="tooltipPan" class="c-sky">C (0.00)</strong></span>
+            </div>
+
+            <div id="padsLayer"></div>
+            <div id="selectionMarquee" class="hidden"></div>
+            <div id="toastBanner" class="hidden"></div>
+        </section>
+
+        <!-- INSPECTOR -->
+        <aside id="inspector">
+            <div id="inspScroll">
+
+                <!-- PAD -->
+                <div class="card">
+                    <div class="row between">
+                        <div class="tags">
+                            <h2 class="h2">Pad #<span id="inspectorPadIndex">1</span><span id="inspectorMultiCount" class="hidden" style="color:#2563eb"> (+1 sel.)</span></h2>
+                            <span id="inspectorLoopingTag" class="badge badge-green hidden">LOOPING</span>
+                            <span id="inspectorReverseTag" class="badge badge-violet hidden">◀ REV</span>
+                        </div>
+                        <span id="audioSourceBadge" class="badge badge-amber">No sample</span>
+                    </div>
+
+                    <div class="row mt">
+                        <input id="padNameInput" class="grow" type="text" value="Pad 1" maxlength="24" />
+                        <button id="triggerSelectedBtn" class="btn btn-play" type="button">
+                            <span id="triggerBtnIcon">▶</span><span id="triggerBtnText">Trigger</span>
+                        </button>
+                    </div>
+
+                    <div class="row mt">
+                        <label for="soundLibrarySelect" class="lbl">Sample</label>
+                        <select id="soundLibrarySelect" class="grow">
+                            <option value="">— Choose or import audio —</option>
+                        </select>
+                    </div>
+
+                    <div class="sec">
+                        <div class="row between" style="margin-bottom:4px">
+                            <span class="lbl" title="Double-click the region to reset to 0–100%">Region (Start / End)</span>
+                            <button id="resetTrimBtn" class="btn btn-sm" type="button" title="Reset to full region (0% - 100%). Also: double-click the region">Full</button>
+                        </div>
+                        <div id="trimSliderContainer">
+                            <canvas id="waveformCanvas"></canvas>
+                            <div id="trimMaskLeft" class="mask" style="width:0%"></div>
+                            <div id="trimActiveRegion" title="Drag to move the region · Double-click: reset 0–100%" style="left:0%;width:100%"></div>
+                            <div id="trimMaskRight" class="mask" style="width:0%"></div>
+                            <input id="trimStartSlider" class="dual-range-input" type="range" min="0" max="1000" step="1" value="0" aria-label="Sample start" />
+                            <input id="trimEndSlider" class="dual-range-input" type="range" min="0" max="1000" step="1" value="1000" aria-label="Sample end" />
+                        </div>
+                        <div class="scale-row">
+                            <span>In <strong id="trimStartTimeLabel">0.00s (0%)</strong></span>
+                            <span id="trimDurationLabel">Dur: 0.00s</span>
+                            <span>Out <strong id="trimEndTimeLabel">0.00s (100%)</strong></span>
+                        </div>
+                    </div>
+
+                    <div class="sec row">
+                        <label for="volumeSlider" class="lbl" style="width:32px">Vol.</label>
+                        <input id="volumeSlider" class="grow" type="range" min="-60" max="6" step="0.1" value="-1.4" />
+                        <span id="volumeValueDisplay" class="val right" style="width:56px">-1.4 dB</span>
+                    </div>
+
+                    <div class="sec">
+                        <div class="trow">
+                            <span class="tags"><span class="lbl" title="Cut the previous voice when triggered again">Retrigger</span>
+                                <span id="retriggerStatusPill" class="badge">RETRIGGER OFF</span></span>
+                            <span class="seg">
+                                <button type="button" data-retrigger-state="off" class="retrigger-toggle-btn sel-off">OFF</button><button type="button" data-retrigger-state="on" class="retrigger-toggle-btn">ON</button>
+                            </span>
+                        </div>
+                        <div class="trow">
+                            <span class="tags"><span class="lbl" title="Reverse playback">Reverse</span>
+                                <span id="reverseStatusPill" class="badge">NORMAL ▶</span></span>
+                            <span class="seg">
+                                <button type="button" data-reverse-state="off" class="reverse-toggle-btn sel-off">OFF</button><button type="button" data-reverse-state="on" class="reverse-toggle-btn">ON</button>
+                            </span>
+                        </div>
+                        <div class="trow">
+                            <span class="tags"><span class="lbl" title="Continuous loop">Loop</span>
+                                <span id="loopStatusPill" class="badge badge-amber">LOOP ON</span></span>
+                            <span class="seg">
+                                <button type="button" data-loop-state="off" class="loop-toggle-btn">OFF</button><button type="button" data-loop-state="on" class="loop-toggle-btn sel-on">ON</button>
+                            </span>
+                        </div>
+                        <div class="trow">
+                            <span class="tags"><span class="lbl" title="Lock the pad's position: it cannot be moved until unlocked">Lock</span>
+                                <span id="lockStatusPill" class="badge">UNLOCKED</span></span>
+                            <span class="seg">
+                                <button type="button" data-lock-state="off" class="lock-toggle-btn sel-off">OFF</button><button type="button" data-lock-state="on" class="lock-toggle-btn">ON</button>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- PAD CONTROL -->
+                <div class="card">
+                    <div class="row between">
+                        <h2 class="h2">Pad Control</h2>
+                    </div>
+
+                    <div class="grid2 mt">
+                        <button id="addPadTopBtn" class="btn btn-dark" type="button">+ New Pad</button>
+                        <button id="killPadTopBtn" class="btn btn-danger" type="button" title="Kill selected pad(s) (Del)">Kill Pad</button>
+                    </div>
+
+                    <div class="grid2 mt">
+                        <button id="toggleMoveBtn" class="btn" type="button" title="Toggle move mode (M or tap Space) · then drag pads with the trackpad. Holding Space or middle-click also works">
+                            <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>
+                            <span id="toggleMoveLabel">Move (M)</span>
+                        </button>
+                        <button id="stopAllBtn" class="btn btn-danger" type="button" title="Stop all active loops and sounds (Esc)">Stop All (Esc)</button>
+                    </div>
+
+                    <div class="grid2 mt">
+                        <button id="randomiseLocBtn" class="btn" type="button" title="Randomise locations inside the selected pads' region, or across the whole arena if none are selected (locked pads stay in place)">Randomise Loc</button>
+                        <button id="resetPadsBtn" class="btn" type="button" title="Move every pad back to its initial position (locked pads stay in place)">Reset Positions</button>
+                    </div>
+                </div>
+
+                <!-- SETTINGS & SAMPLES -->
+                <div class="card">
+                    <div class="row between">
+                        <h2 class="h2">Settings & Samples</h2>
+                        <span class="tags">
+                            <span id="libraryCountLabel" class="small mono">0 loaded</span>
+                            <button id="clearSamplesBtn" class="btn btn-sm btn-danger" type="button" disabled title="Remove every sample from the library (click twice)">delete all samples</button>
+                        </span>
+                    </div>
+
+                    <label class="btn btn-dark mt" style="display:flex;justify-content:center" title="Load one audio file, or select several to add them all (Ctrl/Cmd+A selects every file in a directory)">
+                        <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                        <span>Load Sample(s)</span>
+                        <input id="audioFileInput" type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.aac" multiple class="hidden" />
+                    </label>
+
+                    <div class="sec">
+                        <div class="row between">
+                            <span class="lbl" title="Global and per-pad parameters (audio is not included: samples are re-linked by name)">Session</span>
+                            <span class="tags">
+                                <button id="saveSessionBtn" class="btn btn-sm btn-dark" type="button" title="Save global and all pad parameters to a session file">Save</button>
+                                <button id="loadSessionBtn" class="btn btn-sm" type="button" title="Load one or several session files (Ctrl/Cmd+A selects every file in a directory)">Load</button>
+                                <input id="sessionFileInput" type="file" accept=".json,application/json" multiple class="hidden" />
+                            </span>
+                        </div>
+                        <div class="row mt">
+                            <select id="sessionSelect" class="grow" aria-label="Loaded sessions">
+                                <option value="">— No sessions loaded —</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="sec">
+                        <div class="row between">
+                            <span class="lbl">Vertical Pitch Range</span>
+                            <span id="pitchRangeLabel" class="val">-12 → +12 st</span>
+                        </div>
+                        <div id="pitchRangeContainer" title="Bottom = minimum · Top = maximum · Double-click: reset ±12 st">
+                            <div class="pr-track"></div>
+                            <div id="pitchRangeFill"></div>
+                            <div id="pitchZeroTick"></div>
+                            <input id="pitchMinSlider" class="pitch-range-input" type="range" min="-36" max="36" step="1" value="-12" aria-label="Minimum pitch (bottom edge)" />
+                            <input id="pitchMaxSlider" class="pitch-range-input" type="range" min="-36" max="36" step="1" value="12" aria-label="Maximum pitch (top edge)" />
+                        </div>
+                        <div class="scale-row"><span>-36</span><span>0 st</span><span>+36</span></div>
+                    </div>
+
+                    <div class="sec row between">
+                        <label class="row" style="gap:6px"><input id="snapToggle" type="checkbox" /><span class="lbl">Snap to Grid</span></label>
+                        <div class="row" style="gap:6px">
+                            <label for="bgColorInput" class="lbl">Background</label>
+                            <input id="bgColorInput" type="color" value="#ffffff" aria-label="Spatial arena background color" />
+                            <span id="bgColorHex" class="small mono">#ffffff</span>
+                        </div>
+                    </div>
+
+                    <div class="sec">
+                        <button id="toggleGuidesBtn" class="btn btn-wide" type="button" title="Show or hide the background grid, the left ruler and the pitch/pan labels (G)">Hide Guides (G)</button>
+                    </div>
+                </div>
+
+            </div>
+        </aside>
+    </main>
+
+    <!-- PANEL DE AYUDA -->
+    <div id="helpOverlay" class="hidden" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+        <div id="helpPanel">
+            <header>
+                <h2 id="helpTitle">Lauki <small>quick help</small></h2>
+                <span class="small mono">Esc to close</span>
+            </header>
+            <div id="helpBody">
+                <h3>The idea</h3>
+                <p><strong>Lauki</strong> is a sampler laid out on a 2D surface. Each square is a <strong>pad</strong> that plays a sample: its position sets how it sounds. <strong>Left ↔ right = stereo pan</strong> (−1 to +1), <strong>bottom ↕ top = pitch</strong> (from the minimum to the maximum of the <em>Vertical Pitch Range</em>, ±12 semitones by default; the label in the centre shows the pitch there). The arena starts filled with empty pads.</p>
+
+                <h3>Get started</h3>
+                <ul>
+                    <li>Click <strong>Load Sample(s)</strong> or drop audio files onto the window. One file is assigned to the selected pad(s) and plays at once; several files are assigned in order to the pads that have no sample yet.</li>
+                    <li>Click a pad to play it. A pad without a sample takes the last sample you chose or loaded.</li>
+                    <li>To give a pad another sample, select it and choose one in the <strong>Sample</strong> menu of the right panel.</li>
+                </ul>
+
+                <h3>Playing</h3>
+                <ul>
+                    <li>With <strong>Loop</strong> on (the default), a click starts the loop and another click stops it. A looping pad has a green border, a red playhead and fills with colour over each cycle; the colour depends on where the pad is.</li>
+                    <li>With Loop off, a click plays the region once and the pad flashes. <strong>Retrigger</strong> on cuts the previous sound of that pad; off lets them overlap.</li>
+                    <li><strong>Drag across pads</strong> to play them in a sweep.</li>
+                    <li>Up to <strong>12 pads</strong> sound at the same time: when a 13th starts, the oldest one stops.</li>
+                    <li><strong>Stop All</strong> (<kbd>Esc</kbd>) silences everything.</li>
+                </ul>
+
+                <h3>Pad menu (right-click)</h3>
+                <p>Shows the pad's pitch and pan, and lets you switch <strong>Loop</strong>, <strong>Reverse</strong> and <strong>Lock position</strong>, <strong>Clone</strong> the pad (the copy appears next to it), <strong>Kill</strong> it, or start / stop it.</p>
+
+                <h3>Moving pads</h3>
+                <ul>
+                    <li>Turn move mode on with <kbd>M</kbd>, the <strong>Move</strong> button or a short tap on <kbd>Space</kbd>, then drag. You can also hold <kbd>Space</kbd> while dragging, or drag with the middle mouse button.</li>
+                    <li>While dragging, guide lines and a label show the exact pitch and pan. Moving a looping pad changes its sound live.</li>
+                    <li><strong>Lock</strong> a pad so it can't be moved by accident. <strong>Randomise Loc</strong> scatters the selected pads inside the area they cover (or all pads across the arena if none are selected); <strong>Reset Positions</strong> sends them back to where they started. Locked pads stay put.</li>
+                </ul>
+
+                <h3>Selecting</h3>
+                <ul>
+                    <li>Click selects a pad. <kbd>Shift</kbd> / <kbd>Ctrl</kbd> / <kbd>Cmd</kbd> + click adds or removes pads; drag on empty space to box-select (with those keys it adds to the selection).</li>
+                    <li>Changes in the right panel apply to <strong>every selected pad</strong>. In move mode, selected pads move together.</li>
+                    <li><kbd>Del</kbd> or <kbd>Backspace</kbd> removes the selected pads.</li>
+                </ul>
+
+                <h3>Pad panel</h3>
+                <ul>
+                    <li><strong>Name</strong> and the <strong>Trigger / Start Loop / Stop</strong> button.</li>
+                    <li><strong>Region</strong> — the part of the sample the pad plays. Drag the dark handles to set Start and End, drag the blue band to move it, and press <strong>Full</strong> or double-click to reset.</li>
+                    <li><strong>Vol.</strong> (−60 to +6 dB), <strong>Retrigger</strong>, <strong>Reverse</strong>, <strong>Loop</strong> and <strong>Lock</strong>.</li>
+                </ul>
+
+                <h3>Settings &amp; top bar</h3>
+                <ul>
+                    <li><strong>Session</strong> — <em>Save</em> writes all pads and settings to a <code>.json</code> file. The audio is not saved: samples are re-linked by file name, so load the same files and the pads find them automatically. <em>Load</em> (or dropping <code>.json</code> files) accepts several sessions; pick them from the menu.</li>
+                    <li><strong>Vertical Pitch Range</strong> sets the pitch at the bottom and top edges (−36 to +36 st; double-click to reset to ±12). <strong>Snap to Grid</strong> snaps pitch only (never pan) to the tick marks on the left. <strong>Background</strong> changes the arena colour and <strong>Guides</strong> (<kbd>G</kbd>) shows or hides the grid, the ruler and the axis labels.</li>
+                    <li><strong>delete all samples</strong> empties the library (click twice).</li>
+                    <li>Top bar: the badge shows the audio engine state (if it says <em>suspended</em>, click it); L/R meters in dBFS with peak values (red above 0 dB, click to reset); master <strong>Vol</strong>; <strong>Rec WAV</strong> records the master output (16-bit stereo) until you press <strong>Stop Rec</strong>.</li>
+                </ul>
+
+                <h3>Shortcuts</h3>
+                <div class="helpgrid">
+                    <span><kbd>M</kbd> / tap <kbd>Space</kbd></span><span>Move mode on / off</span>
+                    <span>Hold <kbd>Space</kbd></span><span>Move pads while held</span>
+                    <span><kbd>Del</kbd> / <kbd>Backspace</kbd></span><span>Kill selected pad(s)</span>
+                    <span><kbd>Esc</kbd></span><span>Stop all sounds (closes this help when open)</span>
+                    <span><kbd>G</kbd></span><span>Show / hide guides</span>
+                    <span><kbd>H</kbd> / <kbd>?</kbd></span><span>This help</span>
+                </div>
+
+                <div id="helpAbout">
+                    <p>Made by <a href="https://www.ixi-audio.net" target="_blank" rel="noopener noreferrer">www.ixi-audio.net</a> for its <strong>25th anniversary</strong>.</p>
+                    <p><em>This program is dedicated to the memory of Gordon Davies.</em></p>
+                </div>
+            </div>
+            <footer><button id="helpCloseBtn" class="btn btn-dark" type="button">Close</button></footer>
+        </div>
+    </div>
+
+    <div id="drop">Drop audio files or .json sessions</div>
+
+    <!-- MENÚ CONTEXTUAL DE PAD -->
+    <div id="padContextMenu" class="hidden">
+        <div class="cm-head"><span id="ctxMenuPadTitle">Pad #1</span><span>Opts.</span></div>
+        <div class="cm-info"><span>P: <strong id="ctxPitchValue">+0.0 st</strong></span><span>|</span><span>Pan: <strong id="ctxPanValue">C (0.00)</strong></span></div>
+        <button id="ctxToggleLoopBtn" class="cm-item" type="button"><span>↻ Loop</span><span id="ctxLoopBadge" class="tag">OFF</span></button>
+        <button id="ctxToggleReverseBtn" class="cm-item" type="button"><span>◀ Reverse</span><span id="ctxReverseBadge" class="tag">OFF</span></button>
+        <button id="ctxToggleLockBtn" class="cm-item" type="button"><span>🔒 Lock position</span><span id="ctxLockBadge" class="tag">OFF</span></button>
+        <button id="ctxCloneBtn" class="cm-item" type="button"><span>⧉ Clone pad</span><span class="small">+→</span></button>
+        <button id="ctxKillPadBtn" class="cm-item danger" type="button"><span>✕ Kill pad</span><span class="small">Del</span></button>
+        <button id="ctxTriggerBtn" class="cm-item primary" type="button"><span id="ctxTriggerLabel">▶ Trigger now</span><span class="small">Click</span></button>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * SPATIAL SOUND PAD - SAMPLER PURO DE ARCHIVOS, LIBRERÍA Y RECORTE START/END
+         * ============================================================================
+         */
+
+        const FIXED_PAD_SIZE = 28; // Tamaño compacto 28x28 px en ángulo recto
+        const INITIAL_GRID_GAP = 10; // Separación ajustada de 10 px entre pads
+        const PERIMETER_MARGIN = 20; // Margen libre inicial en el perímetro
+        const LEFT_SCALE_CLEARANCE = 56; // Espacio libre inicial a la izquierda para regla
+        const VERTICAL_LABEL_CLEARANCE = 44; // Espacio libre inicial arriba y abajo
+        const MIN_TRIM_GAP = 0.01; // Mínimo 1% de ventana entre Start y End
+        const MAX_PADS = 1024; // Máximo de pads simultáneos en la mesa
+        const MAX_ACTIVE_PADS = 12; // Máximo de pads sonando simultáneamente (FIFO: al llegar al 13.º se apaga el 1.º)
+        const SWEEP_TRAIL_LIMIT = 24; // Límite de estela en barrido con ratón
+        const DEFAULT_BG_COLOR = '#ffffff';
+
+        const state = {
+            pads: [],
+            padById: new Map(),
+            padIndexById: new Map(),
+            sampleLibrary: [], // { id, name, buffer, reversedBuffer, duration, peaks }
+            sampleById: new Map(),
+            sessionLibrary: [], // { id, name, session }
+            sessionById: new Map(),
+            activeSessionId: null,
+            lastSelectedSampleId: null, // Último sample elegido o cargado por el usuario
+            selectedPadId: null,
+            selectedPadIds: new Set(), // Selección múltiple de pads
+            contextMenuPadId: null,
+            pitchMin: -12, // Pitch (semitonos) del borde inferior de la mesa
+            pitchMax: 12,  // Pitch (semitonos) del borde superior de la mesa
+            masterVolumeDb: 0.0, // Volumen Master Estéreo en dB (-60 a +6 dB)
+            backgroundColor: DEFAULT_BG_COLOR,
+            snapToGrid: false,
+            spacePressed: false,
+            moveToggleActive: false,
+            guidesVisible: true,
+            draggingPadId: null,
+            dragOffset: { x: 0, y: 0 },
+            groupDragInitialPositions: new Map(), // { id -> { centerX, centerY } }
+            isSweepingPads: false,
+            sweepTrail: [], // Cola ordenada de IDs de pads activados en el barrido actual
+            isMarqueeSelecting: false,
+            marqueeStart: { x: 0, y: 0 },
+            marqueeAdditive: false,
+            marqueeBaseSelection: new Set(),
+            scrubbingTrimWindow: false,
+            scrubStartClientX: 0,
+            scrubInitialStart: 0,
+            scrubInitialEnd: 1,
+            nextPadId: 1,
+            nextSampleId: 1,
+            nextSessionId: 1
+        };
+
+        // Conversión de decibelios (dB) a ganancia lineal y formateo
+        function dbToGain(db) {
+            if (db <= -60) return 0;
+            return Math.pow(10, db / 20);
+        }
+
+        function formatDb(db) {
+            if (db <= -60) return '-∞ dB';
+            const sign = db > 0 ? '+' : '';
+            return `${sign}${db.toFixed(1)} dB`;
+        }
+
+        function normalizeHexColor(val, fallback = DEFAULT_BG_COLOR) {
+            if (typeof val !== 'string') return fallback;
+            const trimmed = val.trim().toLowerCase();
+            if (/^#[0-9a-f]{6}$/.test(trimmed)) return trimmed;
+            const shortMatch = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(trimmed);
+            if (shortMatch) {
+                return `#${shortMatch[1]}${shortMatch[1]}${shortMatch[2]}${shortMatch[2]}${shortMatch[3]}${shortMatch[3]}`;
+            }
+            return fallback;
+        }
+
+        // Caché de dimensiones de la arena y de elementos DOM por pad para minimizar layout/render
+        let cachedArenaBounds = null;
+        const padDomCache = new Map(); // padId -> { el, revBadge, loopBadge, playhead }
+        const animatedPadIds = new Set();
+
+        function invalidateArenaBounds() {
+            cachedArenaBounds = null;
+        }
+
+        // Genera una rejilla compacta inicial dentro de la mesa
+        function populateInitialPadGrid() {
+            invalidateArenaBounds();
+            const b = getSafeArenaBounds();
+            const halfSize = FIXED_PAD_SIZE / 2;
+            const step = FIXED_PAD_SIZE + INITIAL_GRID_GAP;
+
+            const safeLeft = Math.max(PERIMETER_MARGIN, LEFT_SCALE_CLEARANCE) + halfSize;
+            const safeRight = b.width - PERIMETER_MARGIN - halfSize;
+            const safeTop = Math.max(PERIMETER_MARGIN, VERTICAL_LABEL_CLEARANCE) + halfSize;
+            const safeBottom = b.height - Math.max(PERIMETER_MARGIN, VERTICAL_LABEL_CLEARANCE) - halfSize;
+
+            const usableW = Math.max(FIXED_PAD_SIZE, safeRight - safeLeft);
+            const usableH = Math.max(FIXED_PAD_SIZE, safeBottom - safeTop);
+
+            const cols = Math.max(1, Math.floor((usableW - FIXED_PAD_SIZE) / step) + 1);
+            const rows = Math.max(1, Math.floor((usableH - FIXED_PAD_SIZE) / step) + 1);
+
+            const gridW = (cols - 1) * step + FIXED_PAD_SIZE;
+            const gridH = (rows - 1) * step + FIXED_PAD_SIZE;
+
+            const safeCenterX = (safeLeft + safeRight) / 2;
+            const safeCenterY = (safeTop + safeBottom) / 2;
+
+            const startCx = safeCenterX - gridW / 2 + halfSize;
+            const startCy = safeCenterY - gridH / 2 + halfSize;
+
+            state.pads = [];
+            state.nextPadId = 1;
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    if (state.pads.length >= MAX_PADS) break;
+                    const cx = startCx + c * step;
+                    const cy = startCy + r * step;
+                    const { normX, normY } = pixelToNorm(cx, cy);
+                    state.pads.push(createPadObject({
+                        name: `Pad ${state.nextPadId}`,
+                        normX,
+                        normY
+                    }));
+                }
+            }
+            rebuildPadIndex();
+        }
+
+        function rebuildPadIndex() {
+            state.padById.clear();
+            state.padIndexById.clear();
+            for (let i = 0; i < state.pads.length; i++) {
+                const p = state.pads[i];
+                state.padById.set(p.id, p);
+                state.padIndexById.set(p.id, i + 1);
+            }
+        }
+
+        function getPadById(id) {
+            return state.padById.get(id) || null;
+        }
+
+        function randomiseSelectedLocations() {
+            closePadContextMenu();
+            if (state.pads.length === 0) {
+                showToast('No pads on the arena.');
+                return;
+            }
+
+            invalidateArenaBounds();
+            const b = getSafeArenaBounds();
+            const hasSelection = state.selectedPadIds.size > 0;
+            const regionPads = hasSelection
+                ? state.pads.filter(p => state.selectedPadIds.has(p.id))
+                : state.pads;
+
+            if (regionPads.length === 0) return;
+
+            // Los pads bloqueados no se mueven
+            const targets = regionPads.filter(p => !p.locked);
+            const lockedSkipped = regionPads.length - targets.length;
+            if (targets.length === 0) {
+                showToast('All target pads are locked.');
+                return;
+            }
+
+            let minX = b.left;
+            let maxX = b.right;
+            let minY = b.top;
+            let maxY = b.bottom;
+
+            if (hasSelection) {
+                let boxLeft = Infinity;
+                let boxRight = -Infinity;
+                let boxTop = Infinity;
+                let boxBottom = -Infinity;
+
+                for (const p of regionPads) {
+                    const pos = normToPixel(p);
+                    if (pos.centerX < boxLeft) boxLeft = pos.centerX;
+                    if (pos.centerX > boxRight) boxRight = pos.centerX;
+                    if (pos.centerY < boxTop) boxTop = pos.centerY;
+                    if (pos.centerY > boxBottom) boxBottom = pos.centerY;
+                }
+
+                const minSpan = FIXED_PAD_SIZE * 2.5;
+                if (boxRight - boxLeft < minSpan) {
+                    const midX = (boxLeft + boxRight) / 2;
+                    boxLeft = midX - minSpan / 2;
+                    boxRight = midX + minSpan / 2;
+                }
+                if (boxBottom - boxTop < minSpan) {
+                    const midY = (boxTop + boxBottom) / 2;
+                    boxTop = midY - minSpan / 2;
+                    boxBottom = midY + minSpan / 2;
+                }
+
+                minX = Math.max(b.left, Math.min(b.right, boxLeft));
+                maxX = Math.max(minX, Math.min(b.right, boxRight));
+                minY = Math.max(b.top, Math.min(b.bottom, boxTop));
+                maxY = Math.max(minY, Math.min(b.bottom, boxBottom));
+            }
+
+            for (const pad of targets) {
+                const cx = minX + Math.random() * Math.max(0, maxX - minX);
+                const cy = minY + Math.random() * Math.max(0, maxY - minY);
+                const { normX, normY } = pixelToNorm(cx, cy);
+                pad.normX = normX;
+                pad.normY = normY;
+
+                const { semitones, pan } = getPadAudioParams(pad);
+                audioEngine.updateLoopParams(pad, semitones, pan);
+                updateSinglePadElement(pad);
+            }
+
+            const lockNote = lockedSkipped > 0 ? ` · ${lockedSkipped} locked kept in place` : '';
+            showToast(
+                (hasSelection
+                    ? `Randomised ${targets.length} selected pad${targets.length === 1 ? '' : 's'} within selected area`
+                    : `Randomised all ${targets.length} pad${targets.length === 1 ? '' : 's'} across the arena`) + lockNote
+            );
+        }
+
+        // Devuelve cada pad a su posición inicial (los bloqueados no se mueven)
+        function resetPadPositions() {
+            closePadContextMenu();
+            if (state.pads.length === 0) {
+                showToast('No pads on the arena.');
+                return;
+            }
+
+            let moved = 0;
+            let locked = 0;
+            for (const pad of state.pads) {
+                if (pad.locked) { locked++; continue; }
+                pad.normX = pad.homeNormX;
+                pad.normY = pad.homeNormY;
+
+                const { semitones, pan } = getPadAudioParams(pad);
+                audioEngine.updateLoopParams(pad, semitones, pan);
+                updateSinglePadElement(pad);
+                moved++;
+            }
+
+            showToast(
+                `Reset ${moved} pad${moved === 1 ? '' : 's'} to initial position` +
+                (locked > 0 ? ` · ${locked} locked kept in place` : '')
+            );
+        }
+
+        // ============================================================================
+        // MOTOR DE AUDIO (WEB AUDIO API) + GRABADOR WAV DE SALIDA MASTER
+        // ============================================================================
+        function formatSessionWavFilename(date = new Date()) {
+            const p2 = (n) => String(n).padStart(2, '0');
+            const y = date.getFullYear();
+            const m = p2(date.getMonth() + 1);
+            const d = p2(date.getDate());
+            const h = p2(date.getHours());
+            const min = p2(date.getMinutes());
+            return `lauki_${y}_${m}_${d}_${h}_${min}.wav`;
+        }
+
+        function encodeStereoWav(leftChunks, rightChunks, sampleRate) {
+            let totalSamples = 0;
+            for (const ch of leftChunks) totalSamples += ch.length;
+            const dataByteLength = totalSamples * 4; // 2 channels x 16-bit
+            const buffer = new ArrayBuffer(44 + dataByteLength);
+            const view = new DataView(buffer);
+            const writeStr = (pos, str) => { for (let i = 0; i < str.length; i++) view.setUint8(pos + i, str.charCodeAt(i)); };
+            writeStr(0, 'RIFF'); view.setUint32(4, 36 + dataByteLength, true); writeStr(8, 'WAVE');
+            writeStr(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 2, true);
+            view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 4, true); view.setUint16(32, 4, true); view.setUint16(34, 16, true);
+            writeStr(36, 'data'); view.setUint32(40, dataByteLength, true);
+            let idx = 44;
+            for (let c = 0; c < leftChunks.length; c++) {
+                const L = leftChunks[c], R = rightChunks[c] || L;
+                for (let i = 0; i < L.length; i++) {
+                    const l = Math.max(-1, Math.min(1, L[i]));
+                    const r = Math.max(-1, Math.min(1, R[i]));
+                    view.setInt16(idx, l < 0 ? l * 0x8000 : l * 0x7fff, true);
+                    view.setInt16(idx + 2, r < 0 ? r * 0x8000 : r * 0x7fff, true);
+                    idx += 4;
+                }
+            }
+            return new Blob([buffer], { type: 'audio/wav' });
+        }
+
+        // Recorder runs in an AudioWorklet (audio thread) instead of the deprecated ScriptProcessor.
+        const REC_WORKLET_SRC = `class LaukiRec extends AudioWorkletProcessor{
+constructor(){super();this.cap=16384;this.L=new Float32Array(this.cap);this.R=new Float32Array(this.cap);this.n=0;this.on=false;
+this.port.onmessage=e=>{if(e.data==='start'){this.on=true;this.n=0;}else if(e.data==='stop'){this.flush();this.on=false;this.port.postMessage('done');}};}
+flush(){if(!this.n)return;const l=this.L.slice(0,this.n),r=this.R.slice(0,this.n);this.port.postMessage([l,r],[l.buffer,r.buffer]);this.n=0;}
+process(inputs){if(!this.on)return true;const ch=inputs[0];const has=ch&&ch.length>0;const len=has?ch[0].length:128;
+if(this.n+len>this.cap)this.flush();
+if(has){this.L.set(ch[0],this.n);this.R.set(ch[1]||ch[0],this.n);}else{this.L.fill(0,this.n,this.n+len);this.R.fill(0,this.n,this.n+len);}
+this.n+=len;return true;}}
+registerProcessor('lauki-rec',LaukiRec);`;
+
+        async function saveWavBlobWithFixedName(blob, fileName) {
+            if (window.showSaveFilePicker) {
+                try {
+                    const handle = await window.showSaveFilePicker({
+                        suggestedName: fileName,
+                        types: [{ description: 'WAV Audio', accept: { 'audio/wav': ['.wav'] } }]
+                    });
+                    const writable = await handle.createWritable();
+                    await writable.write(blob);
+                    await writable.close();
+                    return handle.name || fileName;
+                } catch (err) {
+                    if (err && err.name === 'AbortError') return null;
+                }
+            }
+
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1500);
+            return fileName;
+        }
+
+        class SpatialSamplerEngine {
+            constructor() {
+                this.ctx = null;
+                this.masterGain = null;
+                this.splitter = null;
+                this.analyserL = null;
+                this.analyserR = null;
+                this.meterBufL = null;
+                this.meterBufR = null;
+                this.recNode = null;
+                this.recMode = '';
+                this.recSilentGain = null;
+                this.recDoneCb = null;
+                this.isRecording = false;
+                this.recLeftChunks = [];
+                this.recRightChunks = [];
+                this.activeVoices = new Map(); // padId -> Set of stop functions (one-shots can overlap)
+                this.activeLoops = new Map();
+                // Cola ordenada de IDs de pads sonando en simultáneo (el más antiguo va al principio)
+                this.activeSoundingQueue = [];
+                this.onPadAutoStopped = null;
+                this.onAudioActivity = null;
+                this.keepAliveStarted = false;
+            }
+
+            _removeFromSoundingQueue(padId) {
+                this.activeSoundingQueue = this.activeSoundingQueue.filter(id => id !== padId);
+            }
+
+            _registerSoundingPad(padId) {
+                this._removeFromSoundingQueue(padId);
+                while (this.activeSoundingQueue.length >= MAX_ACTIVE_PADS) {
+                    const oldestPadId = this.activeSoundingQueue.shift();
+                    if (oldestPadId !== undefined && oldestPadId !== padId) {
+                        this.stopLoop(oldestPadId);
+                        this.stopVoice(oldestPadId);
+                        if (typeof this.onPadAutoStopped === 'function') {
+                            this.onPadAutoStopped(oldestPadId);
+                        }
+                    }
+                }
+                this.activeSoundingQueue.push(padId);
+            }
+
+            async init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    this.ctx = new AudioCtx({ latencyHint: 'interactive' });
+
+                    this.masterGain = this.ctx.createGain();
+                    this.masterGain.gain.setValueAtTime(dbToGain(state.masterVolumeDb), this.ctx.currentTime);
+
+                    this.splitter = this.ctx.createChannelSplitter(2);
+                    this.analyserL = this.ctx.createAnalyser();
+                    this.analyserR = this.ctx.createAnalyser();
+                    // 2048 samples (~46 ms) cover the whole interval between meter reads (~33 ms)
+                    this.analyserL.fftSize = 2048;
+                    this.analyserR.fftSize = 2048;
+                    this.meterBufL = new Float32Array(2048);
+                    this.meterBufR = new Float32Array(2048);
+
+                    this.masterGain.connect(this.ctx.destination);
+                    this.masterGain.connect(this.splitter);
+                    this.splitter.connect(this.analyserL, 0);
+                    this.splitter.connect(this.analyserR, 1);
+
+                    this._startKeepAlive();
+                }
+
+                if (this.ctx.state !== 'running') {
+                    try {
+                        await this.ctx.resume();
+                    } catch (e) {}
+                }
+                updateAudioDiagnostics();
+                if (typeof this.onAudioActivity === 'function') this.onAudioActivity();
+            }
+
+            async _ensureRecorder() {
+                if (this.recNode) return;
+                this.recSilentGain = this.ctx.createGain();
+                this.recSilentGain.gain.value = 0;
+                this.recSilentGain.connect(this.ctx.destination);
+                if (this.ctx.audioWorklet && typeof AudioWorkletNode === 'function') {
+                    try {
+                        const url = URL.createObjectURL(new Blob([REC_WORKLET_SRC], { type: 'application/javascript' }));
+                        await this.ctx.audioWorklet.addModule(url);
+                        URL.revokeObjectURL(url);
+                        this.recNode = new AudioWorkletNode(this.ctx, 'lauki-rec', {
+                            numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
+                            channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers'
+                        });
+                        this.recNode.port.onmessage = (e) => {
+                            if (e.data === 'done') { if (this.recDoneCb) { this.recDoneCb(); this.recDoneCb = null; } return; }
+                            this.recLeftChunks.push(e.data[0]);
+                            this.recRightChunks.push(e.data[1]);
+                        };
+                        this.recMode = 'worklet';
+                        return;
+                    } catch (e) { this.recNode = null; }
+                }
+                this.recNode = this.ctx.createScriptProcessor(4096, 2, 2);
+                this.recNode.onaudioprocess = (ev) => {
+                    if (!this.isRecording) return;
+                    const inL = ev.inputBuffer.getChannelData(0);
+                    const inR = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : inL;
+                    this.recLeftChunks.push(new Float32Array(inL));
+                    this.recRightChunks.push(new Float32Array(inR));
+                };
+                this.recMode = 'sp';
+            }
+
+            async startRecording() {
+                await this.init();
+                await this._ensureRecorder();
+                this.recLeftChunks = [];
+                this.recRightChunks = [];
+                this.masterGain.connect(this.recNode);
+                this.recNode.connect(this.recSilentGain);
+                if (this.recMode === 'worklet') this.recNode.port.postMessage('start');
+                this.isRecording = true;
+            }
+
+            async stopRecordingAndBuildWav() {
+                this.isRecording = false;
+                if (this.recMode === 'worklet') {
+                    await new Promise(res => { this.recDoneCb = res; this.recNode.port.postMessage('stop'); setTimeout(res, 800); });
+                    this.recDoneCb = null;
+                }
+                try { this.masterGain.disconnect(this.recNode); } catch (e) {}
+                try { this.recNode.disconnect(); } catch (e) {}
+                const sampleRate = this.ctx ? this.ctx.sampleRate : 44100;
+                const blob = encodeStereoWav(this.recLeftChunks, this.recRightChunks, sampleRate);
+                this.recLeftChunks = [];
+                this.recRightChunks = [];
+                return blob;
+            }
+
+            setMasterVolumeDb(db) {
+                if (!this.masterGain || !this.ctx) return;
+                const gainVal = dbToGain(db);
+                this.masterGain.gain.setTargetAtTime(gainVal, this.ctx.currentTime, 0.015);
+            }
+
+            _startKeepAlive() {
+                if (this.keepAliveStarted || !this.ctx) return;
+                this.keepAliveStarted = true;
+                try {
+                    const osc = this.ctx.createOscillator();
+                    const subGain = this.ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.value = 30;
+                    subGain.gain.value = 0.000003;
+                    osc.connect(subGain);
+                    subGain.connect(this.masterGain);
+                    osc.start();
+                } catch (e) {}
+            }
+
+            createReversedBuffer(buffer) {
+                if (!this.ctx || !buffer) return null;
+                const numChannels = buffer.numberOfChannels;
+                const length = buffer.length;
+                const revBuffer = this.ctx.createBuffer(numChannels, length, buffer.sampleRate);
+                for (let ch = 0; ch < numChannels; ch++) {
+                    const srcData = buffer.getChannelData(ch);
+                    const dstData = revBuffer.getChannelData(ch);
+                    for (let i = 0, j = length - 1; i < length; i++, j--) {
+                        dstData[i] = srcData[j];
+                    }
+                }
+                return revBuffer;
+            }
+
+            getEffectiveRegion(pad, sampleItem) {
+                const dur = sampleItem.buffer.duration;
+                const safeStart = Math.max(0, Math.min(1 - MIN_TRIM_GAP, pad.trimStart ?? 0));
+                const safeEnd = Math.max(safeStart + MIN_TRIM_GAP, Math.min(1, pad.trimEnd ?? 1));
+
+                if (pad.reverse) {
+                    if (!sampleItem.reversedBuffer) {
+                        sampleItem.reversedBuffer = this.createReversedBuffer(sampleItem.buffer);
+                    }
+                    const revStart = Math.max(0, (1 - safeEnd) * dur);
+                    const revDur = Math.max(0.01, (safeEnd - safeStart) * dur);
+                    return {
+                        buffer: sampleItem.reversedBuffer || sampleItem.buffer,
+                        offset: revStart,
+                        duration: revDur
+                    };
+                }
+
+                const normStart = Math.max(0, safeStart * dur);
+                const normDur = Math.max(0.01, (safeEnd - safeStart) * dur);
+                return {
+                    buffer: sampleItem.buffer,
+                    offset: normStart,
+                    duration: normDur
+                };
+            }
+
+            isPadLooping(padId) {
+                return this.activeLoops.has(padId);
+            }
+
+            getLoopPhase(padId) {
+                const entry = this.activeLoops.get(padId);
+                if (!entry || !this.ctx) return null;
+                const len = Math.max(0.001, entry.regionEnd - entry.regionStart);
+                const pos = this._loopPosition(entry, this.ctx.currentTime);
+                return Math.min(0.9999, Math.max(0, (pos - entry.regionStart) / len));
+            }
+
+            _loopPosition(entry, now) {
+                const len = Math.max(0.001, entry.regionEnd - entry.regionStart);
+                const raw = entry.posAtT0 + Math.max(0, now - entry.t0) * entry.playbackRate;
+                if (raw < entry.regionStart) return raw;
+                const rel = (((raw - entry.regionStart) % len) + len) % len;
+                return entry.regionStart + rel;
+            }
+
+            async startLoop(pad, sampleItem, getParamsFn) {
+                if (!sampleItem || !sampleItem.buffer) return;
+                await this.init();
+                this.stopLoop(pad.id);
+                this._registerSoundingPad(pad.id);
+
+                const now = this.ctx.currentTime;
+                const { semitones, pan } = getParamsFn(pad);
+                const pitchRatio = Math.pow(2, semitones / 12);
+                const region = this.getEffectiveRegion(pad, sampleItem);
+
+                const voiceGain = this.ctx.createGain();
+                voiceGain.gain.setValueAtTime(dbToGain(pad.volumeDb), now);
+
+                const panner = this.ctx.createStereoPanner();
+                panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), now);
+
+                voiceGain.connect(panner);
+                panner.connect(this.masterGain);
+
+                const src = this.ctx.createBufferSource();
+                src.buffer = region.buffer;
+                src.loop = true;
+                src.loopStart = region.offset;
+                src.loopEnd = Math.min(region.buffer.duration, region.offset + region.duration);
+                src.playbackRate.setValueAtTime(pitchRatio, now);
+                src.connect(voiceGain);
+                src.onended = () => { voiceGain.disconnect(); panner.disconnect(); };
+                src.start(now, region.offset);
+
+                this.activeLoops.set(pad.id, {
+                    source: src,
+                    voiceGain,
+                    panner,
+                    regionStart: region.offset,
+                    regionEnd: Math.min(region.buffer.duration, region.offset + region.duration),
+                    posAtT0: region.offset,
+                    t0: now,
+                    regionDuration: region.duration,
+                    playbackRate: pitchRatio,
+                    stop: () => {
+                        try {
+                            const t = this.ctx.currentTime;
+                            voiceGain.gain.cancelScheduledValues(t);
+                            voiceGain.gain.setValueAtTime(Math.max(0.0001, voiceGain.gain.value), t);
+                            voiceGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.025);
+                            src.stop(t + 0.035);
+                        } catch (e) {}
+                    }
+                });
+            }
+
+            updateLoopParams(pad, semitones, pan) {
+                const loopEntry = this.activeLoops.get(pad.id);
+                if (!loopEntry || !this.ctx) return;
+
+                const now = this.ctx.currentTime;
+                const pitchRatio = Math.pow(2, semitones / 12);
+
+                if (loopEntry.playbackRate !== pitchRatio) {
+                    loopEntry.posAtT0 = this._loopPosition(loopEntry, now);
+                    loopEntry.t0 = now;
+                    loopEntry.playbackRate = pitchRatio;
+                }
+
+                if (loopEntry.source) {
+                    loopEntry.source.playbackRate.setTargetAtTime(pitchRatio, now, 0.02);
+                }
+                loopEntry.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), now, 0.02);
+                loopEntry.voiceGain.gain.setTargetAtTime(dbToGain(pad.volumeDb), now, 0.02);
+            }
+
+            updateLoopRegion(pad, sampleItem) {
+                const loopEntry = this.activeLoops.get(pad.id);
+                if (!loopEntry || !this.ctx || !sampleItem) return;
+
+                const now = this.ctx.currentTime;
+                const region = this.getEffectiveRegion(pad, sampleItem);
+                const newStart = region.offset;
+                const newEnd = Math.min(region.buffer.duration, region.offset + region.duration);
+                let pos = this._loopPosition(loopEntry, now);
+                if (pos >= newEnd) pos = newStart;
+                loopEntry.posAtT0 = pos;
+                loopEntry.t0 = now;
+                loopEntry.regionStart = newStart;
+                loopEntry.regionEnd = newEnd;
+                loopEntry.regionDuration = region.duration;
+
+                if (loopEntry.source) {
+                    loopEntry.source.loopStart = region.offset;
+                    loopEntry.source.loopEnd = Math.min(region.buffer.duration, region.offset + region.duration);
+                }
+            }
+
+            stopLoop(padId) {
+                const loopEntry = this.activeLoops.get(padId);
+                if (!this.activeLoops.has(padId)) {
+                    if (!this.activeVoices.has(padId)) this._removeFromSoundingQueue(padId);
+                    return false;
+                }
+                this.activeLoops.delete(padId);
+                if (!this.activeVoices.has(padId)) this._removeFromSoundingQueue(padId);
+                if (loopEntry) loopEntry.stop();
+                return true;
+            }
+
+            stopVoice(padId) {
+                const fns = this.activeVoices.get(padId);
+                if (!fns) {
+                    if (!this.activeLoops.has(padId)) this._removeFromSoundingQueue(padId);
+                    return false;
+                }
+                this.activeVoices.delete(padId);
+                if (!this.activeLoops.has(padId)) this._removeFromSoundingQueue(padId);
+                for (const fn of fns) { try { fn(); } catch (e) {} }
+                return true;
+            }
+
+            stopAll() {
+                this.activeSoundingQueue = [];
+
+                for (const [, entry] of this.activeLoops.entries()) {
+                    entry.stop();
+                }
+                this.activeLoops.clear();
+
+                for (const fns of this.activeVoices.values()) {
+                    for (const fn of fns) { try { fn(); } catch (e) {} }
+                }
+                this.activeVoices.clear();
+            }
+
+            async triggerPad(pad, sampleItem, semitones, panValue) {
+                if (!sampleItem || !sampleItem.buffer) return;
+                await this.init();
+                const now = this.ctx.currentTime;
+
+                if (pad.retrigger && this.activeVoices.has(pad.id)) {
+                    for (const fn of this.activeVoices.get(pad.id)) { try { fn(); } catch (e) {} }
+                    this.activeVoices.delete(pad.id);
+                }
+
+                this._registerSoundingPad(pad.id);
+
+                const pitchRatio = Math.pow(2, semitones / 12);
+                const region = this.getEffectiveRegion(pad, sampleItem);
+
+                const voiceGain = this.ctx.createGain();
+                voiceGain.gain.setValueAtTime(dbToGain(pad.volumeDb), now);
+
+                const panner = this.ctx.createStereoPanner();
+                panner.pan.setValueAtTime(Math.max(-1, Math.min(1, panValue)), now);
+
+                voiceGain.connect(panner);
+                panner.connect(this.masterGain);
+
+                const source = this.ctx.createBufferSource();
+                source.buffer = region.buffer;
+                source.playbackRate.setValueAtTime(pitchRatio, now);
+                source.connect(voiceGain);
+                source.start(now, region.offset, region.duration);
+
+                source.onended = () => {
+                    voiceGain.disconnect();
+                    panner.disconnect();
+                    const fns = this.activeVoices.get(pad.id);
+                    if (fns && fns.delete(stopVoiceFn) && fns.size === 0) {
+                        this.activeVoices.delete(pad.id);
+                        if (!this.activeLoops.has(pad.id)) {
+                            this._removeFromSoundingQueue(pad.id);
+                        }
+                    }
+                };
+
+                const stopVoiceFn = () => {
+                    try {
+                        const t = this.ctx.currentTime;
+                        voiceGain.gain.cancelScheduledValues(t);
+                        voiceGain.gain.setValueAtTime(Math.max(0.0001, voiceGain.gain.value), t);
+                        voiceGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.02);
+                        source.stop(t + 0.03);
+                    } catch (e) {}
+                };
+
+                let fns = this.activeVoices.get(pad.id);
+                if (!fns) { fns = new Set(); this.activeVoices.set(pad.id, fns); }
+                fns.add(stopVoiceFn);
+            }
+
+            getStereoPeakDb() {
+                if (!this.analyserL || !this.analyserR || !this.ctx || this.ctx.state !== 'running') return { l: -Infinity, r: -Infinity };
+                this.analyserL.getFloatTimeDomainData(this.meterBufL);
+                this.analyserR.getFloatTimeDomainData(this.meterBufR);
+
+                let pl = 0, pr = 0;
+                for (let i = 0; i < this.meterBufL.length; i++) {
+                    const a = Math.abs(this.meterBufL[i]);
+                    const b = Math.abs(this.meterBufR[i]);
+                    if (a > pl) pl = a;
+                    if (b > pr) pr = b;
+                }
+                return {
+                    l: pl > 0 ? 20 * Math.log10(pl) : -Infinity,
+                    r: pr > 0 ? 20 * Math.log10(pr) : -Infinity
+                };
+            }
+        }
+
+        const audioEngine = new SpatialSamplerEngine();
+
+        // ============================================================================
+        // REFERENCIAS DOM Y UTILIDADES ESPACIALES
+        // ============================================================================
+        const spatialArena = document.getElementById('spatialArena');
+        const padsLayer = document.getElementById('padsLayer');
+        const pitchCentsLayer = document.getElementById('pitchCentsLayer');
+        const selectionMarquee = document.getElementById('selectionMarquee');
+        const moveModeBadge = document.getElementById('moveModeBadge');
+        const toggleMoveBtn = document.getElementById('toggleMoveBtn');
+        const toggleGuidesBtn = document.getElementById('toggleGuidesBtn');
+        const helpBtn = document.getElementById('helpBtn');
+        const helpOverlay = document.getElementById('helpOverlay');
+        const helpCloseBtn = document.getElementById('helpCloseBtn');
+        const toggleInspectorBtn = document.getElementById('toggleInspectorBtn');
+        const toggleInspectorLabel = document.getElementById('toggleInspectorLabel');
+        const recordWavBtn = document.getElementById('recordWavBtn');
+        const recDot = document.getElementById('recDot');
+        const recordWavLabel = document.getElementById('recordWavLabel');
+        const guideLineX = document.getElementById('guideLineX');
+        const guideLineY = document.getElementById('guideLineY');
+        const dragTooltip = document.getElementById('dragTooltip');
+        const tooltipPitch = document.getElementById('tooltipPitch');
+        const tooltipPan = document.getElementById('tooltipPan');
+        const toastBanner = document.getElementById('toastBanner');
+
+        const inspectorPadIndex = document.getElementById('inspectorPadIndex');
+        const inspectorMultiCount = document.getElementById('inspectorMultiCount');
+        const padNameInput = document.getElementById('padNameInput');
+        const triggerSelectedBtn = document.getElementById('triggerSelectedBtn');
+        const triggerBtnIcon = document.getElementById('triggerBtnIcon');
+        const triggerBtnText = document.getElementById('triggerBtnText');
+        const inspectorLoopingTag = document.getElementById('inspectorLoopingTag');
+        const inspectorReverseTag = document.getElementById('inspectorReverseTag');
+
+        const randomiseLocBtn = document.getElementById('randomiseLocBtn');
+
+        const audioFileInput = document.getElementById('audioFileInput');
+        const libraryCountLabel = document.getElementById('libraryCountLabel');
+        const clearSamplesBtn = document.getElementById('clearSamplesBtn');
+        const soundLibrarySelect = document.getElementById('soundLibrarySelect');
+        const audioSourceBadge = document.getElementById('audioSourceBadge');
+
+        const trimSliderContainer = document.getElementById('trimSliderContainer');
+        const waveformCanvas = document.getElementById('waveformCanvas');
+        const trimMaskLeft = document.getElementById('trimMaskLeft');
+        const trimActiveRegion = document.getElementById('trimActiveRegion');
+        const trimMaskRight = document.getElementById('trimMaskRight');
+        const trimStartSlider = document.getElementById('trimStartSlider');
+        const trimEndSlider = document.getElementById('trimEndSlider');
+        const trimStartTimeLabel = document.getElementById('trimStartTimeLabel');
+        const trimDurationLabel = document.getElementById('trimDurationLabel');
+        const trimEndTimeLabel = document.getElementById('trimEndTimeLabel');
+        const resetTrimBtn = document.getElementById('resetTrimBtn');
+
+        const volumeSlider = document.getElementById('volumeSlider');
+        const volumeValueDisplay = document.getElementById('volumeValueDisplay');
+        const masterVolumeSlider = document.getElementById('masterVolumeSlider');
+        const masterVolumeDisplay = document.getElementById('masterVolumeDisplay');
+        const retriggerStatusPill = document.getElementById('retriggerStatusPill');
+        const reverseStatusPill = document.getElementById('reverseStatusPill');
+        const loopStatusPill = document.getElementById('loopStatusPill');
+        const lockStatusPill = document.getElementById('lockStatusPill');
+        const resetPadsBtn = document.getElementById('resetPadsBtn');
+
+        const pitchMinSlider = document.getElementById('pitchMinSlider');
+        const pitchMaxSlider = document.getElementById('pitchMaxSlider');
+        const pitchRangeFill = document.getElementById('pitchRangeFill');
+        const pitchZeroTick = document.getElementById('pitchZeroTick');
+        const pitchRangeLabel = document.getElementById('pitchRangeLabel');
+        const pitchRangeContainer = document.getElementById('pitchRangeContainer');
+        const snapToggle = document.getElementById('snapToggle');
+        const bgColorInput = document.getElementById('bgColorInput');
+        const bgColorHex = document.getElementById('bgColorHex');
+
+        const audioCtxStateBadge = document.getElementById('audioCtxStateBadge');
+
+        const padContextMenu = document.getElementById('padContextMenu');
+        const ctxMenuPadTitle = document.getElementById('ctxMenuPadTitle');
+        const ctxPitchValue = document.getElementById('ctxPitchValue');
+        const ctxPanValue = document.getElementById('ctxPanValue');
+        const ctxToggleLoopBtn = document.getElementById('ctxToggleLoopBtn');
+        const ctxLoopBadge = document.getElementById('ctxLoopBadge');
+        const ctxToggleReverseBtn = document.getElementById('ctxToggleReverseBtn');
+        const ctxReverseBadge = document.getElementById('ctxReverseBadge');
+        const ctxToggleLockBtn = document.getElementById('ctxToggleLockBtn');
+        const ctxLockBadge = document.getElementById('ctxLockBadge');
+        const ctxCloneBtn = document.getElementById('ctxCloneBtn');
+        const ctxKillPadBtn = document.getElementById('ctxKillPadBtn');
+        const ctxTriggerBtn = document.getElementById('ctxTriggerBtn');
+        const ctxTriggerLabel = document.getElementById('ctxTriggerLabel');
+
+        let toastTimer = null;
+        function showToast(msg) {
+            toastBanner.textContent = msg;
+            toastBanner.classList.remove('hidden', 'fade');
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toastBanner.classList.add('fade');
+                setTimeout(() => toastBanner.classList.add('hidden'), 180);
+            }, 2400);
+        }
+
+        const AUDIO_BADGE_OK = 'badge badge-green';
+        const AUDIO_BADGE_WARN = 'badge badge-amber';
+
+        function updateAudioDiagnostics() {
+            const st = audioEngine.ctx ? audioEngine.ctx.state : 'suspended';
+            audioCtxStateBadge.textContent = st;
+            audioCtxStateBadge.className = st === 'running' ? AUDIO_BADGE_OK : AUDIO_BADGE_WARN;
+        }
+
+        audioEngine.onPadAutoStopped = (stoppedPadId) => {
+            const pad = getPadById(stoppedPadId);
+            if (pad) {
+                updateSinglePadElement(pad);
+                if (pad.id === state.selectedPadId) syncInspectorUI();
+            }
+        };
+
+        function getSampleById(sampleId) {
+            if (!sampleId) return null;
+            return state.sampleById.get(sampleId) || null;
+        }
+
+        function getTargetPads() {
+            if (state.selectedPadIds.size === 0) return [];
+            const out = [];
+            for (const id of state.selectedPadIds) {
+                const p = getPadById(id);
+                if (p) out.push(p);
+            }
+            return out;
+        }
+
+        function normYToSemitones(normY) {
+            return state.pitchMin + ((normY + 1) / 2) * (state.pitchMax - state.pitchMin);
+        }
+
+        function semitonesToNormY(st) {
+            const span = state.pitchMax - state.pitchMin;
+            if (span <= 0) return 0;
+            return Math.max(-1, Math.min(1, ((st - state.pitchMin) / span) * 2 - 1));
+        }
+
+        function getPitchGridStepCents(bounds = getSafeArenaBounds()) {
+            const span = Math.max(1, state.pitchMax - state.pitchMin);
+            const usableH = Math.max(40, bounds.height - FIXED_PAD_SIZE - 24);
+            const pxPerSt = usableH / span;
+            return pxPerSt / 10 >= 2 ? 10 : 50;
+        }
+
+        function fmtSt(st) {
+            return `${st > 0 ? '+' : ''}${st} st`;
+        }
+
+        function fmtStCt(st) {
+            const s = st > 0 ? '+' : '';
+            return `${s}${st} st (${s}${st * 100} ct)`;
+        }
+
+        function updatePitchAxisLabels() {
+            document.getElementById('topPitchLabel').textContent = fmtStCt(state.pitchMax);
+            document.getElementById('bottomPitchLabel').textContent = fmtStCt(state.pitchMin);
+        }
+
+        function applyBackgroundColor(hexColor) {
+            const normalized = normalizeHexColor(hexColor, DEFAULT_BG_COLOR);
+            state.backgroundColor = normalized;
+            spatialArena.style.backgroundColor = normalized;
+            if (bgColorInput.value.toLowerCase() !== normalized) {
+                bgColorInput.value = normalized;
+            }
+            bgColorHex.textContent = normalized;
+        }
+
+        function getPadAudioParams(pad) {
+            const semitones = +normYToSemitones(pad.normY).toFixed(2);
+            const pan = +pad.normX.toFixed(2);
+            return { semitones, pan };
+        }
+
+        function formatPitch(st) {
+            const sign = st > 0 ? '+' : '';
+            const cents = Math.round(st * 100);
+            const centSign = cents > 0 ? '+' : '';
+            return `${sign}${st.toFixed(1)} st (${centSign}${cents} ct)`;
+        }
+
+        function formatPan(pan) {
+            if (Math.abs(pan) < 0.02) return 'C (0.00)';
+            const pct = Math.round(Math.abs(pan) * 100);
+            return pan < 0 ? `L ${pct}% (${pan.toFixed(2)})` : `R ${pct}% (+${pan.toFixed(2)})`;
+        }
+
+        function fmtWholeSemitone(cents) {
+            const st = Math.round(cents / 100);
+            return st > 0 ? `+${st}` : `${st}`;
+        }
+
+        const pitchGridCtx = pitchCentsLayer.getContext('2d');
+        const GRID_FONT = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
+
+        function renderPitchCentsGridLabels() {
+            const b = getSafeArenaBounds();
+            const w = Math.round(b.width), h = Math.round(b.height);
+            if (w <= 0 || h <= 0) return;
+            const span = state.pitchMax - state.pitchMin;
+
+            const dpr = window.devicePixelRatio || 1;
+            const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
+            if (pitchCentsLayer.width !== cw || pitchCentsLayer.height !== ch) {
+                pitchCentsLayer.width = cw;
+                pitchCentsLayer.height = ch;
+            }
+            const c = pitchGridCtx;
+            c.setTransform(dpr, 0, 0, dpr, 0, 0);
+            c.clearRect(0, 0, w, h);
+            if (span <= 0) return;
+
+            const halfH = h / 2;
+            const usableH = Math.max(40, h - FIXED_PAD_SIZE - 24);
+            const halfUsable = usableH / 2;
+            const pxPerSt = usableH / span;
+            const yOfCents = (cents) => halfH - (((cents / 100 - state.pitchMin) / span) * 2 - 1) * halfUsable;
+            const minC = state.pitchMin * 100;
+            const maxC = state.pitchMax * 100;
+            const tickStep = getPitchGridStepCents(b);
+            const labelSemiStep = [1, 2, 3, 6, 12, 24].find(step => pxPerSt * step >= 14) || 24;
+            const labelStep = labelSemiStep * 100;
+
+            // dashed line on every whole semitone
+            c.lineWidth = 1;
+            c.setLineDash([3, 3]);
+            for (let k = Math.ceil(minC / 100) * 100; k <= maxC; k += 100) {
+                const y = Math.round(yOfCents(k));
+                if (y < 0 || y >= h) continue;
+                c.strokeStyle = k === 0 ? 'rgba(148,163,184,.55)' : 'rgba(148,163,184,.30)';
+                c.beginPath(); c.moveTo(0, y + 0.5); c.lineTo(w, y + 0.5); c.stroke();
+            }
+            c.setLineDash([]);
+
+            // ticks on the left (cents, half tones, whole tones)
+            for (let k = Math.ceil(minC / tickStep) * tickStep; k <= maxC; k += tickStep) {
+                const y = Math.round(yOfCents(k));
+                if (y < 0 || y > h) continue;
+                const isSemi = k % 100 === 0, isHalf = k % 50 === 0;
+                const tw = isSemi ? 11 : isHalf ? 7 : 4, th = isSemi ? 1.5 : 1;
+                c.fillStyle = isSemi ? '#94a3b8' : '#cbd5e1';
+                c.fillRect(0, y - th / 2, tw, th);
+            }
+
+            // numbers on whole tones
+            c.textBaseline = 'middle';
+            c.textAlign = 'left';
+            c.fillStyle = '#64748b';
+            c.font = `600 10px ${GRID_FONT}`;
+            for (let k = Math.ceil(minC / labelStep) * labelStep; k <= maxC; k += labelStep) {
+                if (k % 100 !== 0) continue;
+                const y = Math.round(yOfCents(k));
+                if (y < 22 || y > h - 22) continue;
+                c.fillText(fmtWholeSemitone(k), 16, y);
+            }
+
+            if (state.pitchMin < 0 && state.pitchMax > 0) {
+                const zeroNorm = ((0 - state.pitchMin) / span) * 2 - 1;
+                if (Math.abs(zeroNorm) > 0.02) {
+                    const yZero = Math.round(halfH - zeroNorm * halfUsable);
+                    if (yZero >= 22 && yZero <= h - 22) {
+                        c.font = `600 9px ${GRID_FONT}`;
+                        c.fillText('0 st', 76, yZero);
+                    }
+                }
+            }
+
+            c.textBaseline = 'top';
+            c.fillStyle = '#94a3b8';
+            c.font = `600 9px ${GRID_FONT}`;
+            c.fillText('st', 8, 6);
+
+            const centerEl = document.getElementById('centerCentsLabel');
+            if (centerEl) {
+                const mid = Number(normYToSemitones(0).toFixed(2));
+                centerEl.textContent = `${mid > 0 ? '+' : ''}${mid} st`;
+            }
+        }
+
+        function isMoveMode() {
+            return state.spacePressed || state.moveToggleActive;
+        }
+
+        function updateMoveModeUI() {
+            const active = isMoveMode();
+            if (active) {
+                spatialArena.classList.add('move-mode-active');
+                moveModeBadge.classList.remove('hidden');
+                toggleMoveBtn.classList.add('active');
+            } else {
+                spatialArena.classList.remove('move-mode-active');
+                moveModeBadge.classList.add('hidden');
+                toggleMoveBtn.classList.remove('active');
+            }
+        }
+
+        // ============================================================================
+        // RENDERIZADO Y LÓGICA DE PADS (BLANCOS, COMPACTOS, ÁNGULO RECTO)
+        // ============================================================================
+        function createPadObject(config) {
+            const id = state.nextPadId++;
+            return {
+                id,
+                name: config.name || `Pad ${id}`,
+                sampleId: config.sampleId ?? null,
+                normX: config.normX ?? 0,
+                normY: config.normY ?? 0,
+                homeNormX: config.normX ?? 0, // posición inicial (para Reset Positions)
+                homeNormY: config.normY ?? 0,
+                locked: config.locked ?? false, // posición bloqueada: no se puede mover
+                volumeDb: config.volumeDb ?? -1.4,
+                retrigger: config.retrigger ?? false,
+                loop: config.loop ?? true,
+                reverse: config.reverse ?? false,
+                trimStart: config.trimStart ?? 0,
+                trimEnd: config.trimEnd ?? 1,
+                pendingSample: config.pendingSample ?? null
+            };
+        }
+
+        function getSafeArenaBounds() {
+            if (cachedArenaBounds) return cachedArenaBounds;
+            const rect = spatialArena.getBoundingClientRect();
+            const halfSize = FIXED_PAD_SIZE / 2;
+            const left = halfSize;
+            const right = Math.max(left, rect.width - halfSize);
+            const top = halfSize;
+            const bottom = Math.max(top, rect.height - halfSize);
+
+            cachedArenaBounds = {
+                arenaLeft: rect.left,
+                arenaTop: rect.top,
+                width: rect.width,
+                height: rect.height,
+                left,
+                right,
+                top,
+                bottom,
+                centerX: (left + right) / 2,
+                centerY: (top + bottom) / 2,
+                halfW: Math.max(1, (right - left) / 2),
+                halfH: Math.max(1, (bottom - top) / 2)
+            };
+            return cachedArenaBounds;
+        }
+
+        function clientToArenaLocal(clientX, clientY, bounds = getSafeArenaBounds()) {
+            return {
+                x: clientX - bounds.arenaLeft,
+                y: clientY - bounds.arenaTop
+            };
+        }
+
+        function normToPixel(pad) {
+            const b = getSafeArenaBounds();
+            const halfSize = FIXED_PAD_SIZE / 2;
+
+            const rawCx = b.centerX + pad.normX * b.halfW;
+            const rawCy = b.centerY - pad.normY * b.halfH;
+            const cx = Math.max(b.left, Math.min(b.right, rawCx));
+            const cy = Math.max(b.top, Math.min(b.bottom, rawCy));
+
+            return {
+                left: cx - halfSize,
+                top: cy - halfSize,
+                centerX: cx,
+                centerY: cy
+            };
+        }
+
+        function pixelToNorm(centerX, centerY) {
+            const b = getSafeArenaBounds();
+            const clampedX = Math.max(b.left, Math.min(b.right, centerX));
+            const clampedY = Math.max(b.top, Math.min(b.bottom, centerY));
+
+            const normX = Math.max(-1, Math.min(1, (clampedX - b.centerX) / b.halfW));
+            let normY = Math.max(-1, Math.min(1, -(clampedY - b.centerY) / b.halfH));
+
+            if (state.snapToGrid) {
+                // Snap to Grid solo en la horizontal (pitch / eje vertical), nunca en el pan (normX)
+                const tickStepCents = getPitchGridStepCents(b);
+                const rawSemitones = normYToSemitones(normY);
+                const rawCents = rawSemitones * 100;
+                const minCents = state.pitchMin * 100;
+                const maxCents = state.pitchMax * 100;
+                const snappedCents = Math.max(
+                    minCents,
+                    Math.min(maxCents, Math.round(rawCents / tickStepCents) * tickStepCents)
+                );
+                normY = semitonesToNormY(snappedCents / 100);
+            }
+
+            return { normX, normY };
+        }
+
+        function renderAllPads() {
+            invalidateArenaBounds();
+            const bounds = getSafeArenaBounds();
+            rebuildPadIndex();
+            padDomCache.clear();
+            const frag = document.createDocumentFragment();
+            for (let i = 0; i < state.pads.length; i++) {
+                frag.appendChild(createPadElement(state.pads[i], bounds));
+            }
+            padsLayer.replaceChildren(frag);
+            syncInspectorUI();
+        }
+
+        // Same pads, new state: update the existing elements (renderAllPads rebuilds the whole DOM)
+        function refreshAllPads() {
+            for (const p of state.pads) updateSinglePadElement(p);
+            syncInspectorUI();
+        }
+
+        function updatePadsByIds(ids, bounds = getSafeArenaBounds()) {
+            for (const id of ids) {
+                const p = getPadById(id);
+                if (p) updateSinglePadElement(p, bounds);
+            }
+        }
+
+        function createPadElement(pad, bounds = getSafeArenaBounds()) {
+            const pos = normToPixel(pad, bounds);
+            const isPrimarySelected = pad.id === state.selectedPadId;
+            const isSelected = state.selectedPadIds.has(pad.id) || isPrimarySelected;
+            const isLoopingNow = audioEngine.isPadLooping(pad.id);
+            const sampleItem = getSampleById(pad.sampleId);
+
+            const wrapper = document.createElement('div');
+            wrapper.id = `pad-el-${pad.id}`;
+            wrapper.dataset.padId = String(pad.id);
+            wrapper.title = sampleItem ? `${pad.name} (${sampleItem.name})` : (pad.pendingSample ? `${pad.name} (missing sample: ${pad.pendingSample.name})` : `${pad.name} (no sample assigned)`);
+            wrapper.className = 'sound-pad' + (isPrimarySelected ? ' sel1' : isSelected ? ' sel' : '') + (pad.locked ? ' locked' : '');
+            wrapper.style.width = `${FIXED_PAD_SIZE}px`;
+            wrapper.style.height = `${FIXED_PAD_SIZE}px`;
+            wrapper.style.left = `${pos.left}px`;
+            wrapper.style.top = `${pos.top}px`;
+            wrapper.style.backgroundColor = '#ffffff';
+            const borderColor = isSelected ? '#ef4444' : (isLoopingNow ? '#059669' : '#1e293b');
+            const borderWidth = isSelected || isLoopingNow ? '2px' : '1.5px';
+            wrapper.style.border = `${borderWidth} solid ${borderColor}`;
+
+            const topRow = document.createElement('div');
+            topRow.className = 'pad-top';
+            const revBadge = document.createElement('span');
+            revBadge.className = 'rev-badge' + (pad.reverse ? '' : ' hidden');
+            revBadge.textContent = '◀';
+            const loopBadge = document.createElement('span');
+            loopBadge.className = 'loop-badge' + (pad.loop ? '' : ' hidden');
+            loopBadge.textContent = '↻';
+            const lockBadge = document.createElement('span');
+            lockBadge.className = 'lock-badge' + (pad.locked ? '' : ' hidden');
+            lockBadge.innerHTML = '<svg width="8" height="8" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17 9V7a5 5 0 00-10 0v2H5v13h14V9h-2zM9 7a3 3 0 016 0v2H9V7z"/></svg>';
+            topRow.append(lockBadge, revBadge, loopBadge);
+
+            const playhead = document.createElement('div');
+            playhead.className = 'pad-playhead';
+
+            wrapper.append(topRow, playhead);
+
+            padDomCache.set(pad.id, {
+                el: wrapper,
+                revBadge,
+                loopBadge,
+                lockBadge,
+                playhead,
+                pulseTimer: null,
+                ringTimer: null,
+                bg: null,      // last background written by the loop animation
+                tx: '',        // last playhead transform
+                phOn: false
+            });
+
+            return wrapper;
+        }
+
+        padsLayer.addEventListener('pointerdown', (e) => {
+            const padEl = e.target.closest('.sound-pad');
+            if (!padEl) return;
+            const pad = getPadById(Number(padEl.dataset.padId));
+            if (pad) handlePadPointerDown(e, pad);
+        });
+
+        padsLayer.addEventListener('contextmenu', (e) => {
+            const padEl = e.target.closest('.sound-pad');
+            if (!padEl) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const pad = getPadById(Number(padEl.dataset.padId));
+            if (pad) openPadContextMenu(e, pad);
+        });
+
+        function updateSinglePadElement(pad) {
+            const cached = padDomCache.get(pad.id);
+            if (!cached) return;
+            const { el, revBadge, loopBadge, lockBadge } = cached;
+            const pos = normToPixel(pad);
+            const isPrimarySelected = pad.id === state.selectedPadId;
+            const isSelected = state.selectedPadIds.has(pad.id) || isPrimarySelected;
+            const isLoopingNow = audioEngine.isPadLooping(pad.id);
+            const sampleItem = getSampleById(pad.sampleId);
+
+            el.className = 'sound-pad' + (isPrimarySelected ? ' sel1' : isSelected ? ' sel' : '') + (pad.locked ? ' locked' : '');
+            el.style.left = `${pos.left}px`;
+            el.style.top = `${pos.top}px`;
+            el.title = sampleItem ? `${pad.name} (${sampleItem.name})` : (pad.pendingSample ? `${pad.name} (missing sample: ${pad.pendingSample.name})` : `${pad.name} (no sample assigned)`);
+
+            const borderColor = isSelected ? '#ef4444' : (isLoopingNow ? '#059669' : '#1e293b');
+            const borderWidth = isSelected || isLoopingNow ? '2px' : '1.5px';
+            el.style.border = `${borderWidth} solid ${borderColor}`;
+            if (!isLoopingNow) {
+                el.style.backgroundColor = '#ffffff';
+                cached.bg = null;
+            }
+
+            revBadge.classList.toggle('hidden', !pad.reverse);
+            loopBadge.classList.toggle('hidden', !pad.loop);
+            if (lockBadge) lockBadge.classList.toggle('hidden', !pad.locked);
+        }
+
+        // ------------------------------------------------------------------
+        // MAPA DE COLOR 2D: cada posición (X, Y) da un color de parpadeo distinto.
+        // Rueda de color centrada en la arena: el ángulo define el tono y la
+        // distancia al centro la saturación. Esquinas: arriba-izq rojo,
+        // arriba-der amarillo, abajo-der verde, abajo-izq azul.
+        // ------------------------------------------------------------------
+        const COLOR_MAP_HUES = [0, 30, 60, 90, 120, 180, 240, 300, 360]; // cada 45° desde la esquina sup. izq., en sentido horario
+
+        function hslToRgb(h, sat, light) {
+            const k = (n) => (n + h / 30) % 12;
+            const a = sat * Math.min(light, 1 - light);
+            const f = (n) => light - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+            return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
+        }
+
+        function getPadColorFromPosition(pad) {
+            const x = pad.normX;
+            const y = pad.normY; // +1 = arriba
+            const deg = Math.atan2(-y, x) * 180 / Math.PI; // sentido horario en pantalla
+            const t = (deg + 135 + 360) % 360; // 0 = esquina superior izquierda
+            const idx = Math.min(7, Math.floor(t / 45));
+            const f = (t - idx * 45) / 45;
+            const hue = COLOR_MAP_HUES[idx] + (COLOR_MAP_HUES[idx + 1] - COLOR_MAP_HUES[idx]) * f;
+            const r = Math.min(1, Math.hypot(x, y) / Math.SQRT2);
+            const [R, G, B] = hslToRgb(hue, 0.5 + 0.45 * r, 0.7);
+            return { r: R, g: G, b: B, css: `rgb(${R}, ${G}, ${B})` };
+        }
+
+        function animatePadPulse(pad) {
+            const cached = padDomCache.get(pad.id);
+            if (!cached) return;
+            const { el } = cached;
+
+            const flash = getPadColorFromPosition(pad);
+            el.style.backgroundColor = flash.css;
+            cached.bg = null;
+            el.classList.add('pulsing');
+
+            if (cached.pulseTimer) clearTimeout(cached.pulseTimer);
+            cached.pulseTimer = setTimeout(() => {
+                el.classList.remove('pulsing');
+                if (!animatedPadIds.has(pad.id) && !audioEngine.isPadLooping(pad.id)) {
+                    el.style.backgroundColor = '#ffffff';
+                }
+            }, 140);
+
+            if (cached.ringTimer) clearTimeout(cached.ringTimer);
+            const oldRing = el.querySelector('.pulse-ring');
+            if (oldRing) oldRing.remove();
+
+            const ring = document.createElement('div');
+            ring.className = 'pulse-ring';
+            ring.style.borderColor = `rgb(${Math.round(flash.r * 0.55)}, ${Math.round(flash.g * 0.55)}, ${Math.round(flash.b * 0.55)})`;
+            el.appendChild(ring);
+            cached.ringTimer = setTimeout(() => ring.remove(), 430);
+            wakeMetersLoop();
+        }
+
+        async function triggerPadAction(pad, options = {}) {
+            const { forceStart = false } = options;
+
+            if (!forceStart && audioEngine.isPadLooping(pad.id)) {
+                audioEngine.stopLoop(pad.id);
+                updateSinglePadElement(pad);
+                if (pad.id === state.selectedPadId) syncInspectorUI();
+                return;
+            }
+
+            let sampleItem = getSampleById(pad.sampleId);
+            if (!sampleItem && pad.pendingSample) {
+                showToast(`Missing sample "${pad.pendingSample.name}": load it and it will link automatically.`);
+                return;
+            }
+            if (!sampleItem) {
+                const fallbackId = state.lastSelectedSampleId || (state.sampleLibrary[0]?.id ?? null);
+                const fallbackSample = getSampleById(fallbackId);
+                if (fallbackSample) {
+                    state.lastSelectedSampleId = fallbackSample.id;
+                    pad.sampleId = fallbackSample.id;
+                    pad.name = fallbackSample.name.slice(0, 20);
+                    pad.trimStart = 0;
+                    pad.trimEnd = 1;
+                    sampleItem = fallbackSample;
+                    updateSinglePadElement(pad);
+                    if (pad.id === state.selectedPadId) syncInspectorUI();
+                    showToast(`Assigned "${fallbackSample.name}" to "${pad.name}"`);
+                }
+            }
+
+            if (!sampleItem) {
+                showToast(`"${pad.name}" has no sample assigned. Load or choose one in the right panel.`);
+                return;
+            }
+
+            if (pad.loop) {
+                await audioEngine.startLoop(
+                    pad,
+                    sampleItem,
+                    (p) => getPadAudioParams(p)
+                );
+                updateSinglePadElement(pad);
+                if (pad.id === state.selectedPadId) syncInspectorUI();
+                return;
+            }
+
+            const { semitones, pan } = getPadAudioParams(pad);
+            await audioEngine.triggerPad(pad, sampleItem, semitones, pan);
+            animatePadPulse(pad);
+        }
+
+        function turnOffPadInTrail(padId) {
+            const pad = getPadById(padId);
+            audioEngine.stopLoop(padId);
+            audioEngine.stopVoice(padId);
+            if (pad) {
+                updateSinglePadElement(pad);
+                if (pad.id === state.selectedPadId) syncInspectorUI();
+            }
+        }
+
+        function recordPadInSweepTrail(padId) {
+            state.sweepTrail = state.sweepTrail.filter(id => id !== padId);
+            state.sweepTrail.push(padId);
+
+            const trailLimit = Math.max(1, Math.min(SWEEP_TRAIL_LIMIT, MAX_ACTIVE_PADS, state.pads.length));
+            while (state.sweepTrail.length > trailLimit) {
+                const oldestId = state.sweepTrail.shift();
+                if (oldestId !== undefined && !state.sweepTrail.includes(oldestId)) {
+                    turnOffPadInTrail(oldestId);
+                }
+            }
+        }
+
+        async function activatePadInSweepTrail(pad, { forceStart = true } = {}) {
+            if (!pad) return;
+            recordPadInSweepTrail(pad.id);
+            await triggerPadAction(pad, { forceStart });
+        }
+
+        function findPadAtClientPoint(clientX, clientY) {
+            const b = getSafeArenaBounds();
+            const pt = clientToArenaLocal(clientX, clientY, b);
+
+            for (let i = state.pads.length - 1; i >= 0; i--) {
+                const pad = state.pads[i];
+                const pos = normToPixel(pad);
+                if (
+                    pt.x >= pos.left &&
+                    pt.x <= pos.left + FIXED_PAD_SIZE &&
+                    pt.y >= pos.top &&
+                    pt.y <= pos.top + FIXED_PAD_SIZE
+                ) {
+                    return pad;
+                }
+            }
+            return null;
+        }
+
+        // ============================================================================
+        // ARRASTRE DE PADS (INDIVIDUAL O GRUPO), BARRIDO CON ESTELA Y MARQUEE
+        // ============================================================================
+        function handlePadPointerDown(e, pad) {
+            e.stopPropagation();
+            if (e.button !== 2) {
+                closePadContextMenu();
+            }
+
+            const isMultiModifier = e.shiftKey || e.ctrlKey || e.metaKey;
+            const wantsMove = isMoveMode() || e.button === 1;
+
+            if (isMultiModifier) {
+                togglePadSelection(pad.id);
+                if (wantsMove && state.selectedPadIds.has(pad.id)) {
+                    startDraggingPad(e, pad);
+                }
+                return;
+            }
+
+            if (wantsMove && state.selectedPadIds.has(pad.id) && state.selectedPadIds.size > 1) {
+                const prevPrimary = state.selectedPadId;
+                state.selectedPadId = pad.id;
+                updatePadsByIds([prevPrimary, pad.id]);
+                syncInspectorUI();
+                startDraggingPad(e, pad);
+                return;
+            }
+
+            selectPad(pad.id);
+
+            if (wantsMove) {
+                startDraggingPad(e, pad);
+            } else if (e.button === 0) {
+                state.isSweepingPads = true;
+                state.sweepTrail = [];
+                activatePadInSweepTrail(pad, { forceStart: false });
+            }
+        }
+
+        function startDraggingPad(e, pad) {
+            if (pad.locked) {
+                showToast(`"${pad.name}" is locked · unlock it to move`);
+                return;
+            }
+            invalidateArenaBounds();
+            state.draggingPadId = pad.id;
+            spatialArena.classList.add('is-dragging');
+
+            if (!state.selectedPadIds.has(pad.id)) {
+                state.selectedPadIds = new Set([pad.id]);
+            }
+
+            const pos = normToPixel(pad);
+            const b = getSafeArenaBounds();
+            const pt = clientToArenaLocal(e.clientX, e.clientY, b);
+
+            state.dragOffset = {
+                x: pt.x - pos.centerX,
+                y: pt.y - pos.centerY
+            };
+
+            state.groupDragInitialPositions.clear();
+            let lockedInGroup = 0;
+            for (const id of state.selectedPadIds) {
+                const p = getPadById(id);
+                if (p && p.locked) {
+                    lockedInGroup++;
+                } else if (p) {
+                    const pPos = normToPixel(p);
+                    state.groupDragInitialPositions.set(id, {
+                        centerX: pPos.centerX,
+                        centerY: pPos.centerY
+                    });
+                }
+            }
+
+            if (lockedInGroup > 0) {
+                showToast(`${lockedInGroup} locked pad${lockedInGroup === 1 ? '' : 's'} stay${lockedInGroup === 1 ? 's' : ''} in place`);
+            }
+
+            showDragGuides(pos.centerX, pos.centerY, pad, e.clientX, e.clientY);
+        }
+
+        spatialArena.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
+            if (e.target.closest('.sound-pad')) return;
+
+            closePadContextMenu();
+            invalidateArenaBounds();
+            const b = getSafeArenaBounds();
+            const pt = clientToArenaLocal(e.clientX, e.clientY, b);
+
+            state.isMarqueeSelecting = true;
+            state.marqueeStart = { x: pt.x, y: pt.y };
+            state.marqueeAdditive = e.shiftKey || e.ctrlKey || e.metaKey;
+            state.marqueeBaseSelection = state.marqueeAdditive ? new Set(state.selectedPadIds) : new Set();
+
+            selectionMarquee.style.left = `${pt.x}px`;
+            selectionMarquee.style.top = `${pt.y}px`;
+            selectionMarquee.style.width = '0px';
+            selectionMarquee.style.height = '0px';
+            selectionMarquee.classList.remove('hidden');
+
+            if (!state.marqueeAdditive) {
+                const prevSelected = Array.from(state.selectedPadIds);
+                state.selectedPadIds.clear();
+                for (const id of prevSelected) {
+                    const p = getPadById(id);
+                    if (p) updateSinglePadElement(p);
+                }
+                syncInspectorUI();
+            }
+        });
+
+        window.addEventListener('pointermove', (e) => {
+            if (state.isSweepingPads && !state.draggingPadId && !state.isMarqueeSelecting) {
+                const hoveredPad = findPadAtClientPoint(e.clientX, e.clientY);
+                if (hoveredPad && state.sweepTrail[state.sweepTrail.length - 1] !== hoveredPad.id) {
+                    activatePadInSweepTrail(hoveredPad, { forceStart: true });
+                }
+                return;
+            }
+
+            if (state.isMarqueeSelecting) {
+                const b = getSafeArenaBounds();
+                const pt = clientToArenaLocal(e.clientX, e.clientY, b);
+                const currX = Math.max(0, Math.min(b.width, pt.x));
+                const currY = Math.max(0, Math.min(b.height, pt.y));
+
+                const left = Math.min(state.marqueeStart.x, currX);
+                const top = Math.min(state.marqueeStart.y, currY);
+                const width = Math.abs(currX - state.marqueeStart.x);
+                const height = Math.abs(currY - state.marqueeStart.y);
+
+                selectionMarquee.style.left = `${left}px`;
+                selectionMarquee.style.top = `${top}px`;
+                selectionMarquee.style.width = `${width}px`;
+                selectionMarquee.style.height = `${height}px`;
+
+                const prevSelection = state.selectedPadIds;
+                const nextSelection = new Set(state.marqueeBaseSelection);
+
+                for (const pad of state.pads) {
+                    const pos = normToPixel(pad);
+                    const intersects = !(
+                        pos.left + FIXED_PAD_SIZE < left ||
+                        pos.left > left + width ||
+                        pos.top + FIXED_PAD_SIZE < top ||
+                        pos.top > top + height
+                    );
+
+                    if (intersects) {
+                        nextSelection.add(pad.id);
+                    }
+                }
+
+                state.selectedPadIds = nextSelection;
+                if (nextSelection.size > 0 && !nextSelection.has(state.selectedPadId)) {
+                    state.selectedPadId = Array.from(nextSelection)[0];
+                }
+
+                let selectionChanged = false;
+                for (const pad of state.pads) {
+                    const wasSel = prevSelection.has(pad.id);
+                    const isSel = nextSelection.has(pad.id);
+                    if (wasSel !== isSel) {
+                        selectionChanged = true;
+                        updateSinglePadElement(pad);
+                    }
+                }
+                if (selectionChanged) syncInspectorUI();
+                return;
+            }
+
+            if (state.scrubbingTrimWindow) {
+                const targets = getTargetPads();
+                const primaryPad = getSelectedPad();
+                if (!primaryPad || targets.length === 0) return;
+                const rect = trimSliderContainer.getBoundingClientRect();
+                if (rect.width <= 0) return;
+
+                const deltaNorm = (e.clientX - state.scrubStartClientX) / rect.width;
+                const span = state.scrubInitialEnd - state.scrubInitialStart;
+
+                let newStart = state.scrubInitialStart + deltaNorm;
+                let newEnd = state.scrubInitialEnd + deltaNorm;
+
+                if (newStart < 0) {
+                    newStart = 0;
+                    newEnd = span;
+                }
+                if (newEnd > 1) {
+                    newEnd = 1;
+                    newStart = 1 - span;
+                }
+
+                const clampedStart = Math.max(0, newStart);
+                const clampedEnd = Math.min(1, newEnd);
+
+                targets.forEach(p => {
+                    p.trimStart = clampedStart;
+                    p.trimEnd = clampedEnd;
+                    const sampleItem = getSampleById(p.sampleId);
+                    if (sampleItem) {
+                        audioEngine.updateLoopRegion(p, sampleItem);
+                    }
+                });
+
+                syncTrimSliderUI(primaryPad);
+                return;
+            }
+
+            if (!state.draggingPadId) return;
+            const anchorPad = getPadById(state.draggingPadId);
+            if (!anchorPad) return;
+
+            const b = getSafeArenaBounds();
+            const pt = clientToArenaLocal(e.clientX, e.clientY, b);
+            const targetCenterX = pt.x - state.dragOffset.x;
+            const targetCenterY = pt.y - state.dragOffset.y;
+
+            const anchorInitial = state.groupDragInitialPositions.get(anchorPad.id);
+            if (!anchorInitial) return;
+
+            const deltaX = targetCenterX - anchorInitial.centerX;
+            const deltaY = targetCenterY - anchorInitial.centerY;
+
+            for (const [id, initPos] of state.groupDragInitialPositions.entries()) {
+                const pad = getPadById(id);
+                if (!pad) continue;
+
+                const { normX, normY } = pixelToNorm(initPos.centerX + deltaX, initPos.centerY + deltaY);
+                pad.normX = normX;
+                pad.normY = normY;
+
+                const { semitones, pan } = getPadAudioParams(pad);
+                audioEngine.updateLoopParams(pad, semitones, pan);
+                updateSinglePadElement(pad);
+            }
+
+            const updatedPos = normToPixel(anchorPad);
+            showDragGuides(updatedPos.centerX, updatedPos.centerY, anchorPad, e.clientX, e.clientY);
+        });
+
+        window.addEventListener('pointerup', () => {
+            if (state.isSweepingPads) {
+                state.isSweepingPads = false;
+                state.sweepTrail = [];
+            }
+            if (state.isMarqueeSelecting) {
+                state.isMarqueeSelecting = false;
+                selectionMarquee.classList.add('hidden');
+                if (state.selectedPadIds.size > 1) {
+                    showToast(`${state.selectedPadIds.size} pads selected (Move mode + drag to move them, or edit properties for all)`);
+                }
+            }
+            if (state.scrubbingTrimWindow) {
+                state.scrubbingTrimWindow = false;
+                trimActiveRegion.classList.remove('is-scrubbing-window');
+                document.body.classList.remove('is-scrubbing-window');
+            }
+            if (state.draggingPadId) {
+                state.draggingPadId = null;
+                state.groupDragInitialPositions.clear();
+                spatialArena.classList.remove('is-dragging');
+                hideDragGuides();
+            }
+        });
+
+        spatialArena.addEventListener('contextmenu', (e) => e.preventDefault());
+
+        function showDragGuides(cx, cy, pad, clientX, clientY) {
+            const { semitones, pan } = getPadAudioParams(pad);
+
+            guideLineX.style.left = `${cx}px`;
+            guideLineY.style.top = `${cy}px`;
+            guideLineX.classList.remove('hidden');
+            guideLineY.classList.remove('hidden');
+
+            tooltipPitch.textContent = formatPitch(semitones);
+            tooltipPan.textContent = formatPan(pan);
+
+            dragTooltip.style.left = `${Math.min(window.innerWidth - 210, clientX + 16)}px`;
+            dragTooltip.style.top = `${Math.max(54, clientY - 38)}px`;
+            dragTooltip.classList.remove('hidden');
+        }
+
+        function hideDragGuides() {
+            guideLineX.classList.add('hidden');
+            guideLineY.classList.add('hidden');
+            dragTooltip.classList.add('hidden');
+        }
+
+        // ============================================================================
+        // MENÚ CONTEXTUAL (CLIC DERECHO) Y CONMUTADORES DE ESTADO DEL PAD
+        // ============================================================================
+        function openPadContextMenu(e, pad) {
+            selectPad(pad.id);
+            state.contextMenuPadId = pad.id;
+
+            const idx = state.pads.findIndex(p => p.id === pad.id) + 1;
+            const { semitones, pan } = getPadAudioParams(pad);
+            const isLoopingNow = audioEngine.isPadLooping(pad.id);
+
+            ctxMenuPadTitle.textContent = `#${idx} ${pad.name}`;
+            ctxPitchValue.textContent = formatPitch(semitones);
+            ctxPanValue.textContent = formatPan(pan);
+
+            ctxLoopBadge.textContent = pad.loop ? 'ON' : 'OFF';
+            ctxLoopBadge.className = pad.loop ? 'tag on-green' : 'tag';
+
+            ctxReverseBadge.textContent = pad.reverse ? 'ON' : 'OFF';
+            ctxReverseBadge.className = pad.reverse ? 'tag on-violet' : 'tag';
+
+            ctxLockBadge.textContent = pad.locked ? 'ON' : 'OFF';
+            ctxLockBadge.className = pad.locked ? 'tag on-red' : 'tag';
+
+            ctxTriggerLabel.textContent = isLoopingNow
+                ? '■ Stop loop'
+                : (pad.loop ? '▶ Start loop now' : '▶ Trigger now');
+
+            padContextMenu.classList.remove('hidden');
+            const menuWidth = 176;
+            const menuHeight = 204;
+            const left = Math.min(window.innerWidth - menuWidth - 8, Math.max(8, e.clientX));
+            const top = Math.min(window.innerHeight - menuHeight - 8, Math.max(8, e.clientY));
+            padContextMenu.style.left = `${left}px`;
+            padContextMenu.style.top = `${top}px`;
+        }
+
+        function closePadContextMenu() {
+            state.contextMenuPadId = null;
+            padContextMenu.classList.add('hidden');
+        }
+
+        function setPadRetriggerState(pad, enableRetrigger) {
+            if (!pad) return;
+            pad.retrigger = Boolean(enableRetrigger);
+            updateSinglePadElement(pad);
+            if (pad.id === state.selectedPadId) syncInspectorUI();
+        }
+
+        function setPadLockedState(pad, enableLock) {
+            if (!pad) return;
+            pad.locked = Boolean(enableLock);
+            updateSinglePadElement(pad);
+            if (pad.id === state.selectedPadId) syncInspectorUI();
+        }
+
+        async function setPadReverseState(pad, enableReverse) {
+            if (!pad) return;
+            pad.reverse = Boolean(enableReverse);
+            const wasLooping = audioEngine.isPadLooping(pad.id);
+            const sampleItem = getSampleById(pad.sampleId);
+
+            if (wasLooping && sampleItem) {
+                await audioEngine.startLoop(pad, sampleItem, (p) => getPadAudioParams(p));
+            }
+            updateSinglePadElement(pad);
+            if (pad.id === state.selectedPadId) syncInspectorUI();
+        }
+
+        async function setPadLoopState(pad, enableLoop) {
+            if (!pad) return;
+            pad.loop = Boolean(enableLoop);
+            if (!pad.loop && audioEngine.isPadLooping(pad.id)) {
+                audioEngine.stopLoop(pad.id);
+            }
+            updateSinglePadElement(pad);
+            if (pad.id === state.selectedPadId) syncInspectorUI();
+        }
+
+        ctxToggleLoopBtn.addEventListener('click', async () => {
+            const pad = getPadById(state.contextMenuPadId);
+            if (!pad) return;
+            await setPadLoopState(pad, !pad.loop);
+            closePadContextMenu();
+        });
+
+        ctxToggleReverseBtn.addEventListener('click', async () => {
+            const pad = getPadById(state.contextMenuPadId);
+            if (!pad) return;
+            await setPadReverseState(pad, !pad.reverse);
+            closePadContextMenu();
+        });
+
+        ctxToggleLockBtn.addEventListener('click', () => {
+            const pad = getPadById(state.contextMenuPadId);
+            closePadContextMenu();
+            if (!pad) return;
+            setPadLockedState(pad, !pad.locked);
+            showToast(pad.locked ? `"${pad.name}" locked` : `"${pad.name}" unlocked`);
+        });
+
+        const CLONE_OFFSET_PX = FIXED_PAD_SIZE + 8;
+
+        function clonePad(pad) {
+            if (!pad) return;
+            if (state.pads.length >= MAX_PADS) {
+                showToast(`Maximum of ${MAX_PADS} pads reached.`);
+                return;
+            }
+
+            const b = getSafeArenaBounds();
+            const dxNorm = CLONE_OFFSET_PX / b.halfW;
+
+            let newX = pad.normX + dxNorm;
+            if (newX > 1) newX = pad.normX - dxNorm;
+            newX = Math.max(-1, Math.min(1, newX));
+
+            const copy = createPadObject({
+                name: pad.name,
+                sampleId: pad.sampleId,
+                normX: newX,
+                normY: pad.normY,
+                volumeDb: pad.volumeDb,
+                retrigger: pad.retrigger,
+                loop: pad.loop,
+                reverse: pad.reverse,
+                trimStart: pad.trimStart,
+                trimEnd: pad.trimEnd,
+                pendingSample: pad.pendingSample
+            });
+
+            state.pads.push(copy);
+            state.selectedPadId = copy.id;
+            state.selectedPadIds = new Set([copy.id]);
+            renderAllPads();
+            showToast(`Cloned "${pad.name}"`);
+        }
+
+        function removePadById(padId) {
+            const target = getPadById(padId);
+            if (!target) return;
+
+            audioEngine.stopLoop(target.id);
+            audioEngine.stopVoice(target.id);
+            state.sweepTrail = state.sweepTrail.filter(id => id !== target.id);
+            state.selectedPadIds.delete(target.id);
+
+            state.pads = state.pads.filter(p => p.id !== target.id);
+            if (state.selectedPadId === target.id) {
+                const remaining = Array.from(state.selectedPadIds);
+                state.selectedPadId = remaining.length > 0 ? remaining[0] : (state.pads[0]?.id ?? null);
+            }
+
+            renderAllPads();
+            showToast(`Killed "${target.name}"`);
+        }
+
+        ctxCloneBtn.addEventListener('click', () => {
+            const pad = getPadById(state.contextMenuPadId);
+            closePadContextMenu();
+            clonePad(pad);
+        });
+
+        ctxKillPadBtn.addEventListener('click', () => {
+            const pad = getPadById(state.contextMenuPadId);
+            closePadContextMenu();
+            if (pad) removePadById(pad.id);
+        });
+
+        ctxTriggerBtn.addEventListener('click', async () => {
+            const pad = getPadById(state.contextMenuPadId);
+            closePadContextMenu();
+            if (pad) await triggerPadAction(pad);
+        });
+
+        window.addEventListener('pointerdown', (e) => {
+            if (!padContextMenu.classList.contains('hidden') && !padContextMenu.contains(e.target)) {
+                closePadContextMenu();
+            }
+        });
+
+        // ============================================================================
+        // FORMA DE ONDA Y SLIDER DOBLE (START / END TRIM)
+        // ============================================================================
+        function extractWaveformPeaks(buffer, numBars = 120) {
+            const channelData = buffer.getChannelData(0);
+            const blockSize = Math.max(1, Math.floor(channelData.length / numBars));
+            const peaks = new Float32Array(numBars);
+            for (let i = 0; i < numBars; i++) {
+                let max = 0;
+                const start = i * blockSize;
+                const end = Math.min(channelData.length, start + blockSize);
+                for (let j = start; j < end; j++) {
+                    const v = Math.abs(channelData[j]);
+                    if (v > max) max = v;
+                }
+                peaks[i] = max;
+            }
+            return peaks;
+        }
+
+        let lastDrawnWaveformKey = '';
+        function drawWaveformForSample(sampleItem) {
+            const width = trimSliderContainer.clientWidth;
+            const height = trimSliderContainer.clientHeight;
+            if (!width || !height) return; // panel hidden: drawn when it is shown again
+            const dpr = window.devicePixelRatio || 1;
+            const key = `${sampleItem ? sampleItem.id : 'none'}:${width}x${height}@${dpr}`;
+            if (key === lastDrawnWaveformKey) return;
+            lastDrawnWaveformKey = key;
+
+            waveformCanvas.width = Math.round(width * dpr);
+            waveformCanvas.height = Math.round(height * dpr);
+            const ctx = waveformCanvas.getContext('2d');
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, width, height);
+
+            if (!sampleItem || !sampleItem.peaks) {
+                ctx.strokeStyle = '#cbd5e1';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(0, height / 2);
+                ctx.lineTo(width, height / 2);
+                ctx.stroke();
+                return;
+            }
+
+            const peaks = sampleItem.peaks;
+            const barWidth = width / peaks.length;
+            const centerY = height / 2;
+
+            // Degradado horizontal a lo largo de la muestra: violeta → rosa → naranja
+            const waveGradient = ctx.createLinearGradient(0, 0, width, 0);
+            waveGradient.addColorStop(0, '#7c3aed');
+            waveGradient.addColorStop(0.5, '#ec4899');
+            waveGradient.addColorStop(1, '#f97316');
+            ctx.fillStyle = waveGradient;
+            for (let i = 0; i < peaks.length; i++) {
+                const amp = Math.max(0.06, peaks[i]) * (height * 0.82);
+                const x = i * barWidth;
+                const w = Math.max(1, barWidth - 0.6);
+                ctx.fillRect(x, centerY - amp / 2, w, amp);
+            }
+        }
+
+        function syncTrimSliderUI(pad) {
+            if (!pad) return;
+            const startPct = pad.trimStart * 100;
+            const endPct = pad.trimEnd * 100;
+            const widthPct = Math.max(0, endPct - startPct);
+
+            trimStartSlider.value = Math.round(pad.trimStart * 1000);
+            trimEndSlider.value = Math.round(pad.trimEnd * 1000);
+
+            trimMaskLeft.style.width = `${startPct}%`;
+            trimActiveRegion.style.left = `${startPct}%`;
+            trimActiveRegion.style.width = `${widthPct}%`;
+            trimMaskRight.style.width = `${Math.max(0, 100 - endPct)}%`;
+
+            const sampleItem = getSampleById(pad.sampleId);
+            const totalDur = sampleItem ? sampleItem.duration : 0;
+            const startSec = pad.trimStart * totalDur;
+            const endSec = pad.trimEnd * totalDur;
+            const regionSec = Math.max(0, endSec - startSec);
+
+            trimStartTimeLabel.textContent = `${startSec.toFixed(2)}s (${Math.round(startPct)}%)`;
+            trimDurationLabel.textContent = `Dur: ${regionSec.toFixed(2)}s`;
+            trimEndTimeLabel.textContent = `${endSec.toFixed(2)}s (${Math.round(endPct)}%)`;
+
+            drawWaveformForSample(sampleItem);
+        }
+
+        // ============================================================================
+        // SINCRONIZACIÓN CON EL PANEL INSPECTOR Y LIBRERÍA DE SAMPLES
+        // ============================================================================
+        function rebuildSampleLibrarySelect() {
+            state.sampleById.clear();
+            for (let i = 0; i < state.sampleLibrary.length; i++) {
+                state.sampleById.set(state.sampleLibrary[i].id, state.sampleLibrary[i]);
+            }
+            const currentVal = soundLibrarySelect.value;
+            soundLibrarySelect.innerHTML = '';
+
+            const emptyOpt = document.createElement('option');
+            emptyOpt.value = '';
+            emptyOpt.textContent = state.sampleLibrary.length === 0
+                ? '— No audio loaded (use Load Sample(s)) —'
+                : '— No sample assigned —';
+            soundLibrarySelect.appendChild(emptyOpt);
+
+            state.sampleLibrary.forEach(sample => {
+                const opt = document.createElement('option');
+                opt.value = String(sample.id);
+                opt.textContent = `${sample.name} (${sample.duration.toFixed(2)}s)`;
+                soundLibrarySelect.appendChild(opt);
+            });
+
+            if (currentVal) {
+                soundLibrarySelect.value = currentVal;
+            }
+            libraryCountLabel.textContent = `${state.sampleLibrary.length} loaded`;
+            const hasSamples = state.sampleLibrary.length > 0;
+            clearSamplesBtn.disabled = !hasSamples;
+            if (!hasSamples) disarmClearSamples();
+        }
+
+        function selectPad(id) {
+            if (state.selectedPadId === id && state.selectedPadIds.size === 1 && state.selectedPadIds.has(id)) return;
+            const prev = new Set(state.selectedPadIds);
+            if (state.selectedPadId !== null) prev.add(state.selectedPadId);
+            prev.add(id);
+            state.selectedPadId = id;
+            state.selectedPadIds = new Set([id]);
+            updatePadsByIds(prev);
+            syncInspectorUI();
+        }
+
+        function togglePadSelection(id) {
+            const dirty = new Set([id]);
+            if (state.selectedPadId !== null) dirty.add(state.selectedPadId);
+            if (state.selectedPadIds.has(id)) {
+                state.selectedPadIds.delete(id);
+                if (state.selectedPadId === id) {
+                    const remaining = Array.from(state.selectedPadIds);
+                    state.selectedPadId = remaining.length > 0 ? remaining[remaining.length - 1] : (state.pads[0]?.id ?? null);
+                }
+            } else {
+                state.selectedPadIds.add(id);
+                state.selectedPadId = id;
+            }
+            if (state.selectedPadId !== null) dirty.add(state.selectedPadId);
+            updatePadsByIds(dirty);
+            syncInspectorUI();
+        }
+
+        function getSelectedPad() {
+            if (state.selectedPadId !== null) {
+                const found = getPadById(state.selectedPadId);
+                if (found) return found;
+            }
+            return null;
+        }
+
+        function syncInspectorUI() {
+            updatePitchAxisLabels();
+            const pad = getSelectedPad();
+            if (!pad) {
+                inspectorPadIndex.textContent = '-';
+                inspectorMultiCount.classList.add('hidden');
+                padNameInput.value = '';
+                inspectorLoopingTag.classList.add('hidden');
+                inspectorReverseTag.classList.add('hidden');
+                triggerSelectedBtn.className = 'btn btn-play';
+                triggerBtnIcon.textContent = '▶';
+                triggerBtnText.textContent = 'Trigger';
+                soundLibrarySelect.value = '';
+                audioSourceBadge.textContent = 'No pad';
+                audioSourceBadge.className = 'badge';
+                syncTrimSliderUI({ trimStart: 0, trimEnd: 1, sampleId: null });
+                return;
+            }
+
+            const targets = getTargetPads();
+            const multiCount = targets.length;
+            const idx = state.pads.findIndex(p => p.id === pad.id) + 1;
+            const isLoopingNow = audioEngine.isPadLooping(pad.id);
+            const sampleItem = getSampleById(pad.sampleId);
+
+            inspectorPadIndex.textContent = idx;
+            if (multiCount > 1) {
+                inspectorMultiCount.textContent = ` (+${multiCount - 1} sel.)`;
+                inspectorMultiCount.classList.remove('hidden');
+            } else {
+                inspectorMultiCount.classList.add('hidden');
+            }
+            padNameInput.value = pad.name;
+
+            inspectorLoopingTag.classList.toggle('hidden', !isLoopingNow);
+            inspectorReverseTag.classList.toggle('hidden', !pad.reverse);
+            triggerSelectedBtn.className = isLoopingNow ? 'btn btn-stop' : 'btn btn-play';
+            if (isLoopingNow) {
+                triggerBtnIcon.textContent = '■';
+                triggerBtnText.textContent = 'Stop';
+            } else {
+                triggerBtnIcon.textContent = '▶';
+                triggerBtnText.textContent = pad.loop ? 'Start Loop' : 'Trigger';
+            }
+
+            soundLibrarySelect.value = sampleItem ? String(sampleItem.id) : '';
+            if (sampleItem) {
+                audioSourceBadge.textContent = `${sampleItem.duration.toFixed(2)}s`;
+                audioSourceBadge.className = 'badge badge-blue';
+            } else {
+                audioSourceBadge.textContent = pad.pendingSample ? `Missing: ${pad.pendingSample.name.slice(0, 18)}` : 'No sample';
+                audioSourceBadge.className = 'badge badge-amber';
+            }
+
+            syncTrimSliderUI(pad);
+
+            volumeSlider.value = pad.volumeDb;
+            volumeValueDisplay.textContent = formatDb(pad.volumeDb);
+
+            const setSeg = (cls, attr, isOn) => {
+                document.querySelectorAll('.' + cls).forEach(btn => {
+                    const isOnBtn = btn.dataset[attr] === 'on';
+                    btn.className = cls + (isOnBtn === isOn ? (isOnBtn ? ' sel-on' : ' sel-off') : '');
+                });
+            };
+            setSeg('retrigger-toggle-btn', 'retriggerState', pad.retrigger);
+            setSeg('reverse-toggle-btn', 'reverseState', pad.reverse);
+            setSeg('loop-toggle-btn', 'loopState', pad.loop);
+            setSeg('lock-toggle-btn', 'lockState', pad.locked);
+
+            retriggerStatusPill.textContent = pad.retrigger ? 'RETRIGGER ON' : 'RETRIGGER OFF';
+            retriggerStatusPill.className = pad.retrigger ? 'badge badge-blue' : 'badge';
+            reverseStatusPill.textContent = pad.reverse ? 'REVERSE ON ◀' : 'NORMAL ▶';
+            reverseStatusPill.className = pad.reverse ? 'badge badge-violet' : 'badge';
+            loopStatusPill.textContent = pad.loop ? (isLoopingNow ? 'LOOP ACTIVE' : 'LOOP ON') : 'LOOP OFF';
+            loopStatusPill.className = pad.loop ? (isLoopingNow ? 'badge badge-green' : 'badge badge-amber') : 'badge';
+            lockStatusPill.textContent = pad.locked ? 'LOCKED' : 'UNLOCKED';
+            lockStatusPill.className = pad.locked ? 'badge badge-red' : 'badge';
+        }
+
+        // ============================================================================
+        // IMPORTACIÓN DE ARCHIVOS Y CARPETAS COMPLETA A LA LIBRERÍA
+        // ============================================================================
+        const AUDIO_EXTENSIONS = /\.(wav|mp3|ogg|flac|m4a|aac|aiff|aif|webm|opus)$/i;
+
+        async function importAudioFilesToLibrary(fileList, autoAssignMode = 'single') {
+            const files = Array.from(fileList || []).filter(f =>
+                (f.type && f.type.startsWith('audio/')) || AUDIO_EXTENSIONS.test(f.name)
+            );
+
+            if (files.length === 0) {
+                showToast('No valid audio files found.');
+                return;
+            }
+
+            files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+
+            await audioEngine.init();
+            const newlyAdded = [];
+
+            for (const file of files) {
+                try {
+                    const arrayBuffer = await file.arrayBuffer();
+                    const decoded = await audioEngine.ctx.decodeAudioData(arrayBuffer);
+                    if (!decoded || decoded.duration <= 0) continue;
+
+                    const cleanName = file.name.replace(/\.[^/.]+$/, '');
+                    const sampleItem = {
+                        id: state.nextSampleId++,
+                        name: cleanName,
+                        buffer: decoded,
+                        reversedBuffer: null,
+                        duration: decoded.duration,
+                        peaks: extractWaveformPeaks(decoded, 120)
+                    };
+                    state.sampleLibrary.push(sampleItem);
+                    newlyAdded.push(sampleItem);
+                } catch (err) {}
+            }
+
+            if (newlyAdded.length === 0) {
+                showToast('Could not decode any audio file.');
+                return;
+            }
+
+            rebuildSampleLibrarySelect();
+            const relinked = relinkPendingPads();
+            const targets = getTargetPads();
+            const selectedPad = getSelectedPad();
+            const firstSample = newlyAdded[0];
+            if (firstSample) state.lastSelectedSampleId = firstSample.id;
+
+            if (autoAssignMode === 'folder') {
+                if (relinked === 0) {
+                    const emptyPads = state.pads.filter(p => !getSampleById(p.sampleId) && !p.pendingSample);
+                    emptyPads.forEach((pad, idx) => {
+                        if (newlyAdded[idx]) {
+                            pad.sampleId = newlyAdded[idx].id;
+                            pad.name = newlyAdded[idx].name.slice(0, 20);
+                            pad.trimStart = 0;
+                            pad.trimEnd = 1;
+                        }
+                    });
+                    if (selectedPad && !getSampleById(selectedPad.sampleId) && !selectedPad.pendingSample) {
+                        selectedPad.sampleId = newlyAdded[0].id;
+                        selectedPad.name = newlyAdded[0].name.slice(0, 20);
+                        selectedPad.trimStart = 0;
+                        selectedPad.trimEnd = 1;
+                    }
+                }
+                refreshAllPads();
+                showToast(
+                    relinked > 0
+                        ? `Imported ${newlyAdded.length} sound${newlyAdded.length === 1 ? '' : 's'} · ${relinked} pad${relinked === 1 ? '' : 's'} linked to the session.`
+                        : `Imported ${newlyAdded.length} sounds: added to the library and assigned to empty pads.`
+                );
+            } else if (relinked > 0) {
+                refreshAllPads();
+                showToast(`${newlyAdded.length} audio file${newlyAdded.length === 1 ? '' : 's'} added · ${relinked} pad${relinked === 1 ? '' : 's'} linked to the session.`);
+            } else {
+                if (targets.length > 0) {
+                    targets.forEach(p => {
+                        if (audioEngine.isPadLooping(p.id)) audioEngine.stopLoop(p.id);
+                        p.sampleId = newlyAdded[0].id;
+                        p.pendingSample = null;
+                        p.name = newlyAdded[0].name.slice(0, 20);
+                        p.trimStart = 0;
+                        p.trimEnd = 1;
+                    });
+                    refreshAllPads();
+                    if (targets.length === 1 && selectedPad) {
+                        await triggerPadAction(selectedPad);
+                    }
+                }
+                showToast(
+                    targets.length > 1
+                        ? `Loaded "${newlyAdded[0].name}" into ${targets.length} selected pads`
+                        : (newlyAdded.length === 1
+                            ? `Loaded "${newlyAdded[0].name}" (${newlyAdded[0].duration.toFixed(2)}s)`
+                            : `${newlyAdded.length} audio files added to the library`)
+                );
+            }
+        }
+
+        // ============================================================================
+        // BORRAR SAMPLES Y GUARDAR / CARGAR SESIONES
+        // ============================================================================
+        let clearSamplesArmed = false;
+        let clearSamplesTimer = null;
+
+        function disarmClearSamples() {
+            clearSamplesArmed = false;
+            if (clearSamplesTimer) clearTimeout(clearSamplesTimer);
+            clearSamplesTimer = null;
+            clearSamplesBtn.textContent = 'delete all samples';
+            clearSamplesBtn.classList.remove('armed');
+        }
+
+        function deleteAllSamples() {
+            const count = state.sampleLibrary.length;
+            if (count === 0) return;
+
+            audioEngine.stopAll();
+
+            state.sampleLibrary = [];
+            state.lastSelectedSampleId = null;
+            state.pads.forEach(pad => { pad.sampleId = null; });
+
+            rebuildSampleLibrarySelect();
+            refreshAllPads();
+            showToast(`Deleted ${count} sample${count === 1 ? '' : 's'} from the library.`);
+        }
+
+        clearSamplesBtn.addEventListener('click', () => {
+            if (state.sampleLibrary.length === 0) return;
+            if (!clearSamplesArmed) {
+                clearSamplesArmed = true;
+                clearSamplesBtn.textContent = 'Sure?';
+                clearSamplesBtn.classList.add('armed');
+                clearSamplesTimer = setTimeout(disarmClearSamples, 3000);
+                return;
+            }
+            disarmClearSamples();
+            deleteAllSamples();
+        });
+
+        const SESSION_APP_ID = 'Lauki';
+        const SESSION_VERSION = 1;
+
+        const roundTo = (v, decimals) => {
+            const k = Math.pow(10, decimals);
+            return Math.round(v * k) / k;
+        };
+
+        const clampNum = (v, lo, hi, fallback) => {
+            const n = Number(v);
+            return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
+        };
+
+        function buildSessionData() {
+            const selectedIndex = Math.max(0, state.pads.findIndex(p => p.id === state.selectedPadId));
+            return {
+                app: SESSION_APP_ID,
+                version: SESSION_VERSION,
+                savedAt: new Date().toISOString(),
+                global: {
+                    pitchMin: state.pitchMin,
+                    pitchMax: state.pitchMax,
+                    masterVolumeDb: roundTo(state.masterVolumeDb, 1),
+                    backgroundColor: normalizeHexColor(state.backgroundColor, DEFAULT_BG_COLOR),
+                    snapToGrid: state.snapToGrid
+                },
+                selectedPadIndex: selectedIndex,
+                pads: state.pads.map(pad => {
+                    const item = getSampleById(pad.sampleId);
+                    const sample = item
+                        ? { name: item.name, duration: roundTo(item.duration, 4) }
+                        : (pad.pendingSample ? { name: pad.pendingSample.name, duration: pad.pendingSample.duration } : null);
+                    return {
+                        name: pad.name,
+                        sample,
+                        normX: roundTo(pad.normX, 4),
+                        normY: roundTo(pad.normY, 4),
+                        volumeDb: roundTo(pad.volumeDb, 1),
+                        retrigger: pad.retrigger,
+                        loop: pad.loop,
+                        reverse: pad.reverse,
+                        locked: pad.locked,
+                        trimStart: roundTo(pad.trimStart, 4),
+                        trimEnd: roundTo(pad.trimEnd, 4)
+                    };
+                })
+            };
+        }
+
+        async function saveSession() {
+            const json = JSON.stringify(buildSessionData(), null, 2);
+            const d = new Date();
+            const pad2 = (n) => String(n).padStart(2, '0');
+            const stamp = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}_${pad2(d.getHours())}${pad2(d.getMinutes())}`;
+            const fileName = `lauki-session-${stamp}.json`;
+
+            if (window.showSaveFilePicker) {
+                try {
+                    const handle = await window.showSaveFilePicker({
+                        suggestedName: fileName,
+                        types: [{ description: 'Lauki session', accept: { 'application/json': ['.json'] } }]
+                    });
+                    const writable = await handle.createWritable();
+                    await writable.write(json);
+                    await writable.close();
+                    showToast(`Session saved: ${handle.name}`);
+                    return;
+                } catch (err) {
+                    if (err && err.name === 'AbortError') return;
+                }
+            }
+
+            const blob = new Blob([json], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showToast(`Session saved: ${fileName}`);
+        }
+
+        function parseSessionData(data) {
+            if (!data || typeof data !== 'object' || data.app !== SESSION_APP_ID) return null;
+            if (!Array.isArray(data.pads) || data.pads.length === 0) return null;
+
+            const g = data.global && typeof data.global === 'object' ? data.global : {};
+            let pitchMin = Math.round(clampNum(g.pitchMin, PITCH_SLIDER_MIN, PITCH_SLIDER_MAX, -12));
+            let pitchMax = Math.round(clampNum(g.pitchMax, PITCH_SLIDER_MIN, PITCH_SLIDER_MAX, 12));
+            if (pitchMin >= pitchMax) { pitchMin = -12; pitchMax = 12; }
+
+            const pads = data.pads.slice(0, MAX_PADS).map((p, i) => {
+                p = p && typeof p === 'object' ? p : {};
+                const trimStart = clampNum(p.trimStart, 0, 1 - MIN_TRIM_GAP, 0);
+                const trimEnd = clampNum(p.trimEnd, trimStart + MIN_TRIM_GAP, 1, 1);
+                const sample = p.sample && typeof p.sample.name === 'string' && p.sample.name
+                    ? { name: p.sample.name.slice(0, 160), duration: clampNum(p.sample.duration, 0, 86400, 0) }
+                    : null;
+                return {
+                    name: (typeof p.name === 'string' && p.name ? p.name : `Pad ${i + 1}`).slice(0, 24),
+                    sample,
+                    normX: clampNum(p.normX, -1, 1, 0),
+                    normY: clampNum(p.normY, -1, 1, 0),
+                    volumeDb: clampNum(p.volumeDb, -60, 6, -1.4),
+                    retrigger: Boolean(p.retrigger),
+                    loop: p.loop === undefined ? true : Boolean(p.loop),
+                    reverse: Boolean(p.reverse),
+                    locked: Boolean(p.locked),
+                    trimStart,
+                    trimEnd
+                };
+            });
+
+            return {
+                pitchMin,
+                pitchMax,
+                masterVolumeDb: clampNum(g.masterVolumeDb, -60, 6, 0),
+                backgroundColor: normalizeHexColor(g.backgroundColor, DEFAULT_BG_COLOR),
+                snapToGrid: Boolean(g.snapToGrid),
+                selectedPadIndex: Math.round(clampNum(data.selectedPadIndex, 0, pads.length - 1, 0)),
+                pads
+            };
+        }
+
+        function findSampleForRef(ref) {
+            if (!ref || !ref.name) return null;
+            const wanted = ref.name.toLowerCase();
+            const candidates = state.sampleLibrary.filter(s => s.name.toLowerCase() === wanted);
+            if (candidates.length === 0) return null;
+            if (!ref.duration) return candidates[0];
+            return candidates.reduce((best, s) =>
+                Math.abs(s.duration - ref.duration) < Math.abs(best.duration - ref.duration) ? s : best
+            );
+        }
+
+        function relinkPendingPads() {
+            let count = 0;
+            state.pads.forEach(pad => {
+                if (pad.sampleId || !pad.pendingSample) return;
+                const item = findSampleForRef(pad.pendingSample);
+                if (item) {
+                    pad.sampleId = item.id;
+                    pad.pendingSample = null;
+                    count++;
+                }
+            });
+            return count;
+        }
+
+        function applySession(session) {
+            closePadContextMenu();
+            audioEngine.stopAll();
+
+            state.pitchMin = session.pitchMin;
+            state.pitchMax = session.pitchMax;
+
+            state.masterVolumeDb = session.masterVolumeDb;
+            masterVolumeSlider.value = state.masterVolumeDb;
+            masterVolumeDisplay.textContent = formatDb(state.masterVolumeDb);
+            audioEngine.setMasterVolumeDb(state.masterVolumeDb);
+
+            applyBackgroundColor(session.backgroundColor || DEFAULT_BG_COLOR);
+
+            state.snapToGrid = session.snapToGrid;
+            snapToggle.checked = state.snapToGrid;
+
+            let missing = 0;
+            state.pads = session.pads.map(p => {
+                const item = findSampleForRef(p.sample);
+                if (p.sample && !item) missing++;
+                return createPadObject({
+                    name: p.name,
+                    sampleId: item ? item.id : null,
+                    pendingSample: p.sample && !item ? p.sample : null,
+                    normX: p.normX,
+                    normY: p.normY,
+                    volumeDb: p.volumeDb,
+                    retrigger: p.retrigger,
+                    loop: p.loop,
+                    reverse: p.reverse,
+                    locked: p.locked,
+                    trimStart: p.trimStart,
+                    trimEnd: p.trimEnd
+                });
+            });
+
+            const selected = state.pads[session.selectedPadIndex] || state.pads[0];
+            state.selectedPadId = selected.id;
+            state.selectedPadIds = new Set([selected.id]);
+
+            syncPitchRangeUI();
+            renderAllPads();
+
+            const n = state.pads.length;
+            showToast(
+                missing > 0
+                    ? `Session loaded: ${n} pad${n === 1 ? '' : 's'}. ${missing} sample${missing === 1 ? '' : 's'} missing: import ${missing === 1 ? 'it' : 'them'} and ${missing === 1 ? 'it' : 'they'} will link automatically.`
+                    : `Session loaded: ${n} pad${n === 1 ? '' : 's'}.`
+            );
+        }
+
+        const saveSessionBtn = document.getElementById('saveSessionBtn');
+        const loadSessionBtn = document.getElementById('loadSessionBtn');
+        const sessionFileInput = document.getElementById('sessionFileInput');
+        const sessionSelect = document.getElementById('sessionSelect');
+
+        function rebuildSessionSelect() {
+            state.sessionById.clear();
+            for (let i = 0; i < state.sessionLibrary.length; i++) {
+                state.sessionById.set(state.sessionLibrary[i].id, state.sessionLibrary[i]);
+            }
+            sessionSelect.innerHTML = '';
+
+            const placeholderOpt = document.createElement('option');
+            placeholderOpt.value = '';
+            placeholderOpt.textContent = state.sessionLibrary.length === 0
+                ? '— No sessions loaded —'
+                : '— Choose a session —';
+            sessionSelect.appendChild(placeholderOpt);
+
+            state.sessionLibrary.forEach(item => {
+                const opt = document.createElement('option');
+                opt.value = String(item.id);
+                opt.textContent = `${item.name} (${item.session.pads.length} pad${item.session.pads.length === 1 ? '' : 's'})`;
+                sessionSelect.appendChild(opt);
+            });
+
+            sessionSelect.value = state.activeSessionId ? String(state.activeSessionId) : '';
+        }
+
+        async function loadSessionsToPulldown(fileList) {
+            const files = Array.from(fileList || []).filter(f =>
+                f.name.toLowerCase().endsWith('.json') || f.type === 'application/json'
+            );
+
+            if (files.length === 0) {
+                showToast('No valid session files selected.');
+                return;
+            }
+
+            files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+
+            const added = [];
+            for (const file of files) {
+                let data;
+                try {
+                    data = JSON.parse(await file.text());
+                } catch (err) {
+                    continue;
+                }
+                const session = parseSessionData(data);
+                if (!session) continue;
+
+                const cleanName = file.name.replace(/\.json$/i, '');
+                const existing = state.sessionLibrary.find(s => s.name === cleanName);
+                if (existing) {
+                    existing.session = session;
+                    added.push(existing);
+                } else {
+                    const entry = {
+                        id: state.nextSessionId++,
+                        name: cleanName,
+                        session
+                    };
+                    state.sessionLibrary.push(entry);
+                    added.push(entry);
+                }
+            }
+
+            if (added.length === 0) {
+                showToast('No valid Lauki sessions found in the selection.');
+                return;
+            }
+
+            if (added.length === 1) {
+                state.activeSessionId = added[0].id;
+                rebuildSessionSelect();
+                applySession(added[0].session);
+            } else {
+                rebuildSessionSelect();
+                showToast(`Loaded ${added.length} sessions into the pulldown menu.`);
+            }
+        }
+
+        saveSessionBtn.addEventListener('click', saveSession);
+        loadSessionBtn.addEventListener('click', () => sessionFileInput.click());
+        sessionFileInput.addEventListener('change', async (e) => {
+            const files = e.target.files;
+            if (files && files.length) {
+                await loadSessionsToPulldown(files);
+            }
+            sessionFileInput.value = '';
+        });
+
+        sessionSelect.addEventListener('change', (e) => {
+            const id = e.target.value ? parseInt(e.target.value, 10) : null;
+            if (!id) {
+                state.activeSessionId = null;
+                return;
+            }
+            const entry = state.sessionLibrary.find(s => s.id === id);
+            if (!entry) return;
+            state.activeSessionId = entry.id;
+            applySession(entry.session);
+        });
+
+        // ============================================================================
+        // EVENTOS DEL INSPECTOR (APLICAN A TODOS LOS PADS SELECCIONADOS)
+        // ============================================================================
+        randomiseLocBtn.addEventListener('click', randomiseSelectedLocations);
+        resetPadsBtn.addEventListener('click', resetPadPositions);
+
+        padNameInput.addEventListener('input', (e) => {
+            const targets = getTargetPads();
+            if (targets.length === 0) return;
+            const rawVal = e.target.value;
+            targets.forEach(pad => {
+                pad.name = rawVal || `Pad ${pad.id}`;
+                updateSinglePadElement(pad);
+            });
+        });
+
+        triggerSelectedBtn.addEventListener('click', () => {
+            const pad = getSelectedPad();
+            if (pad) triggerPadAction(pad);
+        });
+
+        soundLibrarySelect.addEventListener('change', async (e) => {
+            const targets = getTargetPads();
+            if (targets.length === 0) return;
+
+            const sampleId = e.target.value ? parseInt(e.target.value, 10) : null;
+            const sampleItem = getSampleById(sampleId);
+            if (sampleItem) {
+                state.lastSelectedSampleId = sampleItem.id;
+            }
+
+            targets.forEach(pad => {
+                if (audioEngine.isPadLooping(pad.id)) audioEngine.stopLoop(pad.id);
+                pad.sampleId = sampleId;
+                pad.pendingSample = null;
+                pad.trimStart = 0;
+                pad.trimEnd = 1;
+                if (sampleItem) {
+                    pad.name = sampleItem.name.slice(0, 20);
+                }
+            });
+
+            updatePadsByIds(targets.map(p => p.id));
+            syncInspectorUI();
+
+            if (sampleItem) {
+                if (targets.length === 1) {
+                    await triggerPadAction(targets[0]);
+                } else {
+                    showToast(`Assigned "${sampleItem.name}" to ${targets.length} selected pads`);
+                }
+            }
+        });
+
+        audioFileInput.addEventListener('change', async (e) => {
+            const files = e.target.files;
+            if (files && files.length) {
+                await importAudioFilesToLibrary(files, files.length > 1 ? 'folder' : 'single');
+            }
+            audioFileInput.value = '';
+        });
+
+        trimActiveRegion.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
+            const pad = getSelectedPad();
+            if (!pad) return;
+            e.preventDefault();
+            e.stopPropagation();
+
+            state.scrubbingTrimWindow = true;
+            state.scrubStartClientX = e.clientX;
+            state.scrubInitialStart = pad.trimStart;
+            state.scrubInitialEnd = pad.trimEnd;
+
+            trimActiveRegion.classList.add('is-scrubbing-window');
+            document.body.classList.add('is-scrubbing-window');
+        });
+
+        trimStartSlider.addEventListener('input', (e) => {
+            const targets = getTargetPads();
+            const primaryPad = getSelectedPad();
+            if (!primaryPad || targets.length === 0) return;
+
+            let val = parseInt(e.target.value, 10) / 1000;
+            if (val > primaryPad.trimEnd - MIN_TRIM_GAP) {
+                val = Math.max(0, primaryPad.trimEnd - MIN_TRIM_GAP);
+            }
+
+            targets.forEach(pad => {
+                pad.trimStart = val;
+                if (pad.trimEnd < val + MIN_TRIM_GAP) {
+                    pad.trimEnd = Math.min(1, val + MIN_TRIM_GAP);
+                }
+                const sampleItem = getSampleById(pad.sampleId);
+                if (sampleItem) {
+                    audioEngine.updateLoopRegion(pad, sampleItem);
+                }
+            });
+
+            syncTrimSliderUI(primaryPad);
+        });
+
+        trimEndSlider.addEventListener('input', (e) => {
+            const targets = getTargetPads();
+            const primaryPad = getSelectedPad();
+            if (!primaryPad || targets.length === 0) return;
+
+            let val = parseInt(e.target.value, 10) / 1000;
+            if (val < primaryPad.trimStart + MIN_TRIM_GAP) {
+                val = Math.min(1, primaryPad.trimStart + MIN_TRIM_GAP);
+            }
+
+            targets.forEach(pad => {
+                pad.trimEnd = val;
+                if (pad.trimStart > val - MIN_TRIM_GAP) {
+                    pad.trimStart = Math.max(0, val - MIN_TRIM_GAP);
+                }
+                const sampleItem = getSampleById(pad.sampleId);
+                if (sampleItem) {
+                    audioEngine.updateLoopRegion(pad, sampleItem);
+                }
+            });
+
+            syncTrimSliderUI(primaryPad);
+        });
+
+        function resetSelectedPadTrim() {
+            const targets = getTargetPads();
+            const primaryPad = getSelectedPad();
+            if (!primaryPad || targets.length === 0) return;
+
+            targets.forEach(pad => {
+                pad.trimStart = 0;
+                pad.trimEnd = 1;
+                const sampleItem = getSampleById(pad.sampleId);
+                if (sampleItem) {
+                    audioEngine.updateLoopRegion(pad, sampleItem);
+                }
+            });
+
+            syncTrimSliderUI(primaryPad);
+        }
+
+        resetTrimBtn.addEventListener('click', resetSelectedPadTrim);
+
+        trimSliderContainer.addEventListener('dblclick', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            state.scrubbingTrimWindow = false;
+            trimActiveRegion.classList.remove('is-scrubbing-window');
+            document.body.classList.remove('is-scrubbing-window');
+            resetSelectedPadTrim();
+            showToast('Region reset: 0% – 100%');
+        });
+
+        volumeSlider.addEventListener('input', (e) => {
+            const targets = getTargetPads();
+            if (targets.length === 0) return;
+            const newVol = parseFloat(e.target.value);
+            volumeValueDisplay.textContent = formatDb(newVol);
+
+            targets.forEach(pad => {
+                pad.volumeDb = newVol;
+                const { semitones, pan } = getPadAudioParams(pad);
+                audioEngine.updateLoopParams(pad, semitones, pan);
+            });
+        });
+
+        masterVolumeSlider.addEventListener('input', (e) => {
+            state.masterVolumeDb = parseFloat(e.target.value);
+            masterVolumeDisplay.textContent = formatDb(state.masterVolumeDb);
+            audioEngine.setMasterVolumeDb(state.masterVolumeDb);
+        });
+
+        document.querySelectorAll('.retrigger-toggle-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const targets = getTargetPads();
+                if (targets.length === 0) return;
+                const enableRetrigger = btn.dataset.retriggerState === 'on';
+                targets.forEach(pad => setPadRetriggerState(pad, enableRetrigger));
+            });
+        });
+
+        document.querySelectorAll('.lock-toggle-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const targets = getTargetPads();
+                if (targets.length === 0) return;
+                const enableLock = btn.dataset.lockState === 'on';
+                targets.forEach(pad => setPadLockedState(pad, enableLock));
+            });
+        });
+
+        document.querySelectorAll('.reverse-toggle-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const targets = getTargetPads();
+                if (targets.length === 0) return;
+                const enableReverse = btn.dataset.reverseState === 'on';
+                for (const pad of targets) {
+                    await setPadReverseState(pad, enableReverse);
+                }
+            });
+        });
+
+        document.querySelectorAll('.loop-toggle-btn').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const targets = getTargetPads();
+                if (targets.length === 0) return;
+                const enableLoop = btn.dataset.loopState === 'on';
+                for (const pad of targets) {
+                    await setPadLoopState(pad, enableLoop);
+                }
+            });
+        });
+
+        const PITCH_SLIDER_MIN = -36;
+        const PITCH_SLIDER_MAX = 36;
+        const PITCH_THUMB_PX = 12;
+
+        function pitchSliderPosExpr(v) {
+            const p = (v - PITCH_SLIDER_MIN) / (PITCH_SLIDER_MAX - PITCH_SLIDER_MIN);
+            return `${(p * 100).toFixed(3)}% + ${((0.5 - p) * PITCH_THUMB_PX).toFixed(2)}px`;
+        }
+
+        function syncPitchRangeUI() {
+            pitchMinSlider.value = state.pitchMin;
+            pitchMaxSlider.value = state.pitchMax;
+
+            const minExpr = pitchSliderPosExpr(state.pitchMin);
+            const maxExpr = pitchSliderPosExpr(state.pitchMax);
+            pitchRangeFill.style.left = `calc(${minExpr})`;
+            pitchRangeFill.style.width = `calc((${maxExpr}) - (${minExpr}))`;
+            pitchZeroTick.style.left = `calc(${pitchSliderPosExpr(0)})`;
+
+            pitchRangeLabel.textContent = `${fmtSt(state.pitchMin)} → ${fmtSt(state.pitchMax)}`;
+
+            const minOnTop = state.pitchMin >= 0;
+            pitchMinSlider.style.zIndex = minOnTop ? 4 : 3;
+            pitchMaxSlider.style.zIndex = minOnTop ? 3 : 4;
+
+            updatePitchAxisLabels();
+            renderPitchCentsGridLabels();
+        }
+
+        function applyPitchRangeChange() {
+            syncPitchRangeUI();
+            state.pads.forEach(pad => {
+                if (state.snapToGrid && !pad.locked) {
+                    const pos = normToPixel(pad);
+                    const { normY } = pixelToNorm(pos.centerX, pos.centerY);
+                    pad.normY = normY;
+                    updateSinglePadElement(pad);
+                }
+                if (audioEngine.isPadLooping(pad.id)) {
+                    const { semitones, pan } = getPadAudioParams(pad);
+                    audioEngine.updateLoopParams(pad, semitones, pan);
+                }
+            });
+        }
+
+        pitchMinSlider.addEventListener('input', (e) => {
+            let v = parseInt(e.target.value, 10);
+            if (v > state.pitchMax - 1) v = state.pitchMax - 1;
+            state.pitchMin = v;
+            applyPitchRangeChange();
+        });
+
+        pitchMaxSlider.addEventListener('input', (e) => {
+            let v = parseInt(e.target.value, 10);
+            if (v < state.pitchMin + 1) v = state.pitchMin + 1;
+            state.pitchMax = v;
+            applyPitchRangeChange();
+        });
+
+        pitchRangeContainer.addEventListener('dblclick', () => {
+            state.pitchMin = -12;
+            state.pitchMax = 12;
+            applyPitchRangeChange();
+            showToast('Pitch range reset: -12 → +12 st');
+        });
+
+        snapToggle.addEventListener('change', (e) => {
+            state.snapToGrid = e.target.checked;
+            if (state.snapToGrid) {
+                state.pads.forEach(pad => {
+                    if (pad.locked) return;
+                    const pos = normToPixel(pad);
+                    const { normY } = pixelToNorm(pos.centerX, pos.centerY);
+                    pad.normY = normY;
+                    updateSinglePadElement(pad);
+                    if (audioEngine.isPadLooping(pad.id)) {
+                        const { semitones, pan } = getPadAudioParams(pad);
+                        audioEngine.updateLoopParams(pad, semitones, pan);
+                    }
+                });
+            }
+            showToast(state.snapToGrid ? 'Snap to Grid on (pitch only)' : 'Free movement');
+        });
+
+        bgColorInput.addEventListener('input', (e) => {
+            applyBackgroundColor(e.target.value);
+        });
+
+        audioCtxStateBadge.addEventListener('click', async () => {
+            await audioEngine.init();
+            updateAudioDiagnostics();
+            showToast(`AudioContext: ${audioEngine.ctx?.state || 'running'}`);
+        });
+
+        let recStartStamp = null;
+
+        function setRecordingUi(active) {
+            recordWavBtn.classList.toggle('recording', active);
+            recDot.classList.toggle('hidden', !active);
+            recordWavLabel.textContent = active ? 'Stop Rec' : 'Rec WAV';
+        }
+
+        let recBusy = false;
+        recordWavBtn.addEventListener('click', async () => {
+            if (recBusy) return;
+            recBusy = true;
+            try { await toggleRecording(); } finally { recBusy = false; }
+        });
+
+        async function toggleRecording() {
+            if (!audioEngine.isRecording) {
+                recStartStamp = new Date();
+                await audioEngine.startRecording();
+                setRecordingUi(true);
+                showToast(`Recording → ${formatSessionWavFilename(recStartStamp)}`);
+                return;
+            }
+
+            const wavBlob = await audioEngine.stopRecordingAndBuildWav();
+            setRecordingUi(false);
+            const fileName = formatSessionWavFilename(recStartStamp || new Date());
+            recStartStamp = null;
+
+            if (!wavBlob || wavBlob.size <= 44) {
+                showToast('No recorded audio captured.');
+                return;
+            }
+
+            const savedName = await saveWavBlobWithFixedName(wavBlob, fileName);
+            showToast(savedName ? `Saved WAV: ${savedName}` : 'Recording discarded');
+        }
+
+        function addNewPad() {
+            if (state.pads.length >= MAX_PADS) {
+                showToast(`Maximum of ${MAX_PADS} pads reached.`);
+                return;
+            }
+            const idx = state.pads.length;
+            const angle = idx * 1.15;
+            const radius = 0.24;
+
+            const newPad = createPadObject({
+                name: `Pad ${state.nextPadId}`,
+                sampleId: null,
+                normX: +(Math.cos(angle) * radius).toFixed(2),
+                normY: +(Math.sin(angle) * radius).toFixed(2),
+                volumeDb: -1.4,
+                retrigger: false,
+                loop: true,
+                reverse: false,
+                trimStart: 0,
+                trimEnd: 1
+            });
+
+            state.pads.push(newPad);
+            state.selectedPadId = newPad.id;
+            state.selectedPadIds = new Set([newPad.id]);
+            renderAllPads();
+            showToast(`Added "${newPad.name}"`);
+        }
+
+        function deleteSelectedPad() {
+            const targets = getTargetPads();
+            if (targets.length === 0) {
+                showToast('No pads selected to delete.');
+                return;
+            }
+
+            const removeSet = new Set(targets.map(p => p.id));
+            targets.forEach(pad => {
+                audioEngine.stopLoop(pad.id);
+                audioEngine.stopVoice(pad.id);
+                state.sweepTrail = state.sweepTrail.filter(id => id !== pad.id);
+                state.selectedPadIds.delete(pad.id);
+            });
+
+            state.pads = state.pads.filter(p => !removeSet.has(p.id));
+            if (state.pads.length > 0) {
+                state.selectedPadId = state.pads[0].id;
+                state.selectedPadIds = new Set([state.pads[0].id]);
+            } else {
+                state.selectedPadId = null;
+                state.selectedPadIds.clear();
+            }
+
+            renderAllPads();
+            showToast(
+                targets.length === 1
+                    ? `Deleted "${targets[0].name}"`
+                    : `Deleted ${targets.length} pads`
+            );
+        }
+
+        function stopAllSounds() {
+            audioEngine.stopAll();
+            state.pads.forEach(p => updateSinglePadElement(p));
+            syncInspectorUI();
+            showToast('Everything stopped');
+        }
+
+        document.getElementById('addPadTopBtn').addEventListener('click', addNewPad);
+        document.getElementById('killPadTopBtn').addEventListener('click', deleteSelectedPad);
+        document.getElementById('stopAllBtn').addEventListener('click', stopAllSounds);
+
+        function isHelpOpen() {
+            return !helpOverlay.classList.contains('hidden');
+        }
+
+        function openHelp() {
+            closePadContextMenu();
+            helpOverlay.classList.remove('hidden');
+            helpCloseBtn.focus();
+        }
+
+        function closeHelp() {
+            helpOverlay.classList.add('hidden');
+            helpBtn.blur();
+            helpCloseBtn.blur();
+        }
+
+        helpBtn.addEventListener('click', () => (isHelpOpen() ? closeHelp() : openHelp()));
+        helpCloseBtn.addEventListener('click', closeHelp);
+        helpOverlay.addEventListener('pointerdown', (e) => {
+            if (e.target === helpOverlay) closeHelp();
+        });
+
+        function setGuidesVisible(visible) {
+            state.guidesVisible = Boolean(visible);
+            spatialArena.classList.toggle('guides-hidden', !state.guidesVisible);
+            toggleGuidesBtn.textContent = state.guidesVisible ? 'Hide Guides (G)' : 'Show Guides (G)';
+            toggleGuidesBtn.classList.toggle('active', !state.guidesVisible);
+        }
+
+        function toggleGuides() {
+            setGuidesVisible(!state.guidesVisible);
+            showToast(state.guidesVisible ? 'Guides shown' : 'Guides hidden');
+        }
+
+        toggleGuidesBtn.addEventListener('click', () => {
+            toggleGuides();
+            toggleGuidesBtn.blur();
+        });
+
+        function toggleMoveMode() {
+            state.moveToggleActive = !state.moveToggleActive;
+            updateMoveModeUI();
+            showToast(state.moveToggleActive ? 'Move mode ON · drag pads (press M or Space to turn off)' : 'Move mode OFF');
+        }
+
+        toggleMoveBtn.addEventListener('click', () => {
+            toggleMoveMode();
+            toggleMoveBtn.blur();
+        });
+
+        toggleInspectorBtn.addEventListener('click', () => {
+            const collapsed = document.body.classList.toggle('inspector-collapsed');
+            toggleInspectorBtn.setAttribute('aria-expanded', String(!collapsed));
+            toggleInspectorLabel.textContent = collapsed ? 'Show Panel' : 'Hide Panel';
+            invalidateArenaBounds();
+            renderPitchCentsGridLabels();
+            state.pads.forEach(pad => updateSinglePadElement(pad));
+            if (!collapsed) {
+                const pad = getSelectedPad();
+                if (pad) syncTrimSliderUI(pad);
+            }
+        });
+
+        window.addEventListener('keydown', (e) => {
+            // Esc always works (stop all / close help), even with a menu or field focused
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                if (isHelpOpen()) { closeHelp(); return; }
+                closePadContextMenu();
+                if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+                stopAllSounds();
+                return;
+            }
+            // Only text fields and menus swallow the other shortcuts; sliders and checkboxes keep them
+            const activeEl = document.activeElement;
+            const activeTag = activeEl?.tagName;
+            const isTextField = activeTag === 'INPUT' && !['range', 'checkbox', 'color', 'button', 'file'].includes(activeEl.type);
+            if (isTextField || activeTag === 'TEXTAREA' || activeTag === 'SELECT') {
+                if (e.key === 'Enter' && document.activeElement === padNameInput) {
+                    document.activeElement.blur();
+                }
+                return;
+            }
+
+            if (isHelpOpen()) {
+                if (e.key === 'Escape' || e.code === 'KeyH' || e.key === '?') {
+                    e.preventDefault();
+                    closeHelp();
+                }
+                return;
+            }
+
+            if ((e.code === 'KeyH' || e.key === '?') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                e.preventDefault();
+                openHelp();
+                return;
+            }
+
+            if (e.key === 'Delete' || e.key === 'Backspace') {  // Mac laptops have no Delete key
+                e.preventDefault();
+                closePadContextMenu();
+                deleteSelectedPad();
+                return;
+            }
+
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                closePadContextMenu();
+                stopAllSounds();
+                return;
+            }
+
+            if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                e.preventDefault();
+                toggleMoveMode();
+                return;
+            }
+
+            if (e.code === 'KeyG' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                e.preventDefault();
+                toggleGuides();
+                return;
+            }
+
+            if (e.code === 'Space') {
+                e.preventDefault();
+                if (!state.spacePressed) {
+                    state.spacePressed = true;
+                    spaceDownAt = performance.now();
+                    spaceUsedWithPointer = false;
+                    updateMoveModeUI();
+                }
+                return;
+            }
+
+        });
+
+        // Space: mantenido = modo mover mientras dure; pulsación corta (sin usar el puntero)
+        // = activa/desactiva el modo mover, como M. Así funciona con trackpad, que muchos
+        // portátiles desactivan mientras hay una tecla mantenida.
+        const SPACE_TAP_MAX_MS = 300;
+        let spaceDownAt = 0;
+        let spaceUsedWithPointer = false;
+
+        window.addEventListener('pointerdown', () => {
+            if (state.spacePressed) spaceUsedWithPointer = true;
+        }, true);
+
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'Space') {
+                // a focused button would otherwise also be "clicked" by Space
+                if (e.target && e.target.tagName === 'BUTTON') e.preventDefault();
+                const wasPressed = state.spacePressed;
+                state.spacePressed = false;
+                updateMoveModeUI();
+                const isTap = wasPressed && !spaceUsedWithPointer && (performance.now() - spaceDownAt) < SPACE_TAP_MAX_MS;
+                if (isTap) toggleMoveMode();
+            }
+        });
+
+        // ============================================================================
+        // VÚMETRO MASTER HORIZONTAL (BARRA SUPERIOR), PLAYHEAD Y REDIMENSIONADO
+        // ============================================================================
+        const vuCanvas = document.getElementById('vuMeterCanvas');
+        const vuCtx = vuCanvas.getContext('2d');
+        const VU = { MIN: -48, MAX: 6, W: 124, H: 26, LEFT: 14, RIGHT: 118, L_Y: 3, R_Y: 13, BAR_H: 6, GAP: 4 };
+        const VU_LABELS = [-48, -24, -12, 0, 6];
+        const VU_FALL_DB_PER_SEC = 22;
+        const VU_HOLD_MS = 1500;
+        const VU_FLOOR = -90;
+
+        const vuDpr = window.devicePixelRatio || 1;
+        vuCanvas.width = Math.round(VU.W * vuDpr);
+        vuCanvas.height = Math.round(VU.H * vuDpr);
+        vuCtx.setTransform(vuDpr, 0, 0, vuDpr, 0, 0);
+
+        const vuChannels = [
+            { id: 'L', y: VU.L_Y, disp: VU_FLOOR, hold: VU_FLOOR, holdUntil: 0, max: -Infinity, el: document.getElementById('peakReadL'), valEl: document.querySelector('#peakReadL .peak-val'), shown: '' },
+            { id: 'R', y: VU.R_Y, disp: VU_FLOOR, hold: VU_FLOOR, holdUntil: 0, max: -Infinity, el: document.getElementById('peakReadR'), valEl: document.querySelector('#peakReadR .peak-val'), shown: '' }
+        ];
+        let vuLastT = performance.now();
+
+        function vuX(db) {
+            const c = Math.max(VU.MIN, Math.min(VU.MAX, db));
+            return VU.LEFT + ((c - VU.MIN) / (VU.MAX - VU.MIN)) * (VU.RIGHT - VU.LEFT);
+        }
+
+        const vuGradient = (() => {
+            const g = vuCtx.createLinearGradient(VU.LEFT, 0, VU.RIGHT, 0);
+            [[-48, '#15803d'], [-18, '#22c55e'], [-9, '#a3e635'], [-6, '#facc15'], [-3, '#fb923c'], [0, '#ef4444'], [6, '#b91c1c']]
+                .forEach(([db, color]) => g.addColorStop((db - VU.MIN) / (VU.MAX - VU.MIN), color));
+            return g;
+        })();
+
+        function drawVuMeter() {
+            const c = vuCtx;
+            c.clearRect(0, 0, VU.W, VU.H);
+
+            c.font = '7px ui-monospace, Menlo, Consolas, monospace';
+            c.textBaseline = 'middle';
+            c.textAlign = 'left';
+            c.fillStyle = '#64748b';
+            c.fillText('L', 2, VU.L_Y + VU.BAR_H / 2);
+            c.fillText('R', 2, VU.R_Y + VU.BAR_H / 2);
+
+            for (const ch of vuChannels) {
+                c.fillStyle = '#171b22';
+                c.fillRect(VU.LEFT, ch.y, VU.RIGHT - VU.LEFT, VU.BAR_H);
+
+                if (ch.disp > VU.MIN) {
+                    const xRight = vuX(ch.disp);
+                    c.fillStyle = vuGradient;
+                    c.fillRect(VU.LEFT, ch.y, Math.max(0, xRight - VU.LEFT), VU.BAR_H);
+                }
+
+                if (ch.hold > VU.MIN) {
+                    c.fillStyle = ch.hold > 0 ? '#fecaca' : '#f8fafc';
+                    c.fillRect(vuX(ch.hold) - 1, ch.y, 2, VU.BAR_H);
+                }
+            }
+
+            c.fillStyle = 'rgba(255, 255, 255, 0.45)';
+            c.fillRect(Math.round(vuX(0)), VU.L_Y, 1, VU.R_Y + VU.BAR_H - VU.L_Y);
+
+            c.textAlign = 'center';
+            c.fillStyle = '#64748b';
+            for (const db of VU_LABELS) {
+                const x = Math.max(VU.LEFT + 5, Math.min(VU.RIGHT - 5, vuX(db)));
+                c.fillText(db > 0 ? `+${db}` : `${db}`, x, VU.H - 2.5);
+            }
+        }
+
+        function formatPeakDb(db) {
+            return db <= VU_FLOOR ? '-∞' : db.toFixed(1);
+        }
+
+        function updateVuMeter() {
+            const now = performance.now();
+            const dt = Math.min(0.1, (now - vuLastT) / 1000);
+            vuLastT = now;
+
+            const levels = audioEngine.getStereoPeakDb();
+
+            for (const ch of vuChannels) {
+                const v = ch.id === 'L' ? levels.l : levels.r;
+
+                if (v > ch.disp) ch.disp = v;
+                else ch.disp = Math.max(VU_FLOOR, ch.disp - VU_FALL_DB_PER_SEC * dt);
+
+                if (v >= ch.hold) {
+                    ch.hold = v;
+                    ch.holdUntil = now + VU_HOLD_MS;
+                } else if (now > ch.holdUntil) {
+                    ch.hold = Math.max(ch.disp, ch.hold - VU_FALL_DB_PER_SEC * dt);
+                }
+
+                if (v > ch.max) ch.max = v;
+
+                const text = formatPeakDb(ch.max);
+                if (text !== ch.shown) {
+                    ch.shown = text;
+                    ch.valEl.textContent = text;
+                    ch.valEl.style.color = ch.max > 0 ? '#dc2626' : '';
+                }
+            }
+
+            drawVuMeter();
+        }
+
+        vuChannels.forEach(ch => {
+            ch.el.addEventListener('click', () => {
+                vuChannels.forEach(other => {
+                    other.max = -Infinity;
+                    other.hold = VU_FLOOR;
+                    other.shown = '';
+                });
+                wakeMetersLoop();
+            });
+        });
+
+        function updateLoopSawtoothAnimations() {
+            const activeIds = audioEngine.activeLoops;
+
+            for (const padId of animatedPadIds) {
+                if (!activeIds.has(padId)) {
+                    const cached = padDomCache.get(padId);
+                    if (cached) {
+                        cached.el.style.backgroundColor = '#ffffff';
+                        cached.bg = null;
+                        cached.playhead.style.display = 'none';
+                        cached.phOn = false;
+                    }
+                    animatedPadIds.delete(padId);
+                }
+            }
+
+            if (activeIds.size === 0) return;
+
+            for (const [padId] of activeIds.entries()) {
+                const cached = padDomCache.get(padId);
+                if (!cached) continue;
+                const phase = audioEngine.getLoopPhase(padId);
+                if (phase === null) continue;
+
+                const pad = getPadById(padId);
+                const target = pad ? getPadColorFromPosition(pad) : { r: 167, g: 243, b: 208 };
+                const r = Math.round(255 + (target.r - 255) * phase);
+                const g = Math.round(255 + (target.g - 255) * phase);
+                const b = Math.round(255 + (target.b - 255) * phase);
+                const bg = `rgb(${r}, ${g}, ${b})`;
+                if (cached.bg !== bg) { cached.el.style.backgroundColor = bg; cached.bg = bg; }
+
+                const x = pad && pad.reverse ? 1 - phase : phase;
+                const tx = `translateX(${(x * 100).toFixed(1)}%)`;
+                if (cached.tx !== tx) { cached.playhead.style.transform = tx; cached.tx = tx; }
+                if (!cached.phOn) { cached.playhead.style.display = 'block'; cached.phOn = true; }
+                animatedPadIds.add(padId);
+            }
+        }
+
+        // Loop colours, playheads and meters run at AMBIENT_FPS: plenty for the eye, half the CPU of 60 fps.
+        const AMBIENT_FPS = 30;
+        let metersRafId = null;
+        let metersTimer = null;
+        let idleFrames = 0;
+
+        function hasActiveVisualOrAudioWork() {
+            if (audioEngine.activeLoops.size > 0 || audioEngine.activeVoices.size > 0) return true;
+            if (animatedPadIds.size > 0) return true;
+            for (let i = 0; i < vuChannels.length; i++) {
+                if (vuChannels[i].disp > VU.MIN || vuChannels[i].hold > VU.MIN) return true;
+            }
+            return false;
+        }
+
+        function wakeMetersLoop() {
+            idleFrames = 0;
+            if (metersRafId === null && metersTimer === null) {
+                vuLastT = performance.now();
+                metersRafId = requestAnimationFrame(updateMetersLoop);
+            }
+        }
+
+        audioEngine.onAudioActivity = wakeMetersLoop;
+
+        function updateMetersLoop() {
+            metersRafId = null;
+            const frameStart = performance.now();
+            updateLoopSawtoothAnimations();
+            updateVuMeter();
+
+            let more = hasActiveVisualOrAudioWork();
+            if (more) idleFrames = 0;
+            else more = ++idleFrames < 8;
+            if (more) {
+                const wait = Math.max(0, 1000 / AMBIENT_FPS - (performance.now() - frameStart) - 2);
+                metersTimer = setTimeout(() => {
+                    metersTimer = null;
+                    metersRafId = requestAnimationFrame(updateMetersLoop);
+                }, wait);
+            }
+        }
+
+        new ResizeObserver(() => {
+            invalidateArenaBounds();
+            renderPitchCentsGridLabels();
+            state.pads.forEach(pad => updateSinglePadElement(pad));
+        }).observe(spatialArena);
+        new ResizeObserver(() => {
+            const pad = getSelectedPad();
+            drawWaveformForSample(pad ? getSampleById(pad.sampleId) : null);
+        }).observe(trimSliderContainer);
+
+        // Drag & drop: audio files go to the library, .json files to the session menu
+        const hasDraggedFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
+        window.addEventListener('dragover', (e) => {
+            if (!hasDraggedFiles(e)) return;
+            e.preventDefault();
+            document.body.classList.add('dragging');
+        });
+        window.addEventListener('dragleave', (e) => {
+            if (!e.relatedTarget) document.body.classList.remove('dragging');
+        });
+        window.addEventListener('drop', async (e) => {
+            if (!hasDraggedFiles(e)) return;
+            e.preventDefault();
+            document.body.classList.remove('dragging');
+            const files = Array.from(e.dataTransfer.files || []);
+            const isJson = f => f.name.toLowerCase().endsWith('.json');
+            const audio = files.filter(f => !isJson(f));
+            const json = files.filter(isJson);
+            if (audio.length) await importAudioFilesToLibrary(audio, audio.length > 1 ? 'folder' : 'single');
+            if (json.length) await loadSessionsToPulldown(json);
+        });
+
+        window.addEventListener('load', () => {
+            populateInitialPadGrid();
+            state.selectedPadId = state.pads[0].id;
+            state.selectedPadIds = new Set([state.pads[0].id]);
+            masterVolumeSlider.value = state.masterVolumeDb;
+            masterVolumeDisplay.textContent = formatDb(state.masterVolumeDb);
+            applyBackgroundColor(state.backgroundColor);
+            syncPitchRangeUI();
+            rebuildSampleLibrarySelect();
+            rebuildSessionSelect();
+            renderAllPads();
+            updateMetersLoop();
+        });
+    </script>
+</body>
+</html>
