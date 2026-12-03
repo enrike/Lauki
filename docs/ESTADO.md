@@ -35,6 +35,6 @@ Objetivo: port de `lauki.html` (sampler espacial de ixi-audio) a JUCE/CMake. Sta
 
 ## Pendiente
 - Repo `github.com/enrike/Lauki`: push rechazado (403, Claude sin acceso de escritura). Commits hechos en local en `/home/user/lauki-repo`.
-- CPU en la máquina del usuario (Chrome/Linux, ordenador viejo): ~49 % con 12 loops antes de pasar a 10 fps. Medido aquí a 1920×1080 HiDPI, 12 loops: 38 % → 23 % (animación ON) / 14 % (OFF). El coste es dibujar, no el audio (~1 %). Probado y descartado: canvas único para los pads (más caro en Chrome: sube el canvas entero en cada frame).
+- CPU en la máquina del usuario (Chrome/Linux, ordenador viejo, GPU activa): reposo 4,9 %; varios loops 58,7 % con Pad animation ON → 17,8 % con OFF. Conclusión: el coste son las animaciones de los pads en el DOM; la versión web se queda así. Argumento a favor de UI nativa en JUCE. Medido aquí a 1920×1080 HiDPI, 12 loops: 38 % → 23 % (animación ON) / 14 % (OFF). El coste es dibujar, no el audio (~1 %). Probado y descartado: canvas único para los pads (más caro en Chrome: sube el canvas entero en cada frame).
 - Siguiente: Fase 3 (recomendar UI nativa vs WebView y portar a JUCE).
 - Repo de GitHub para guardar el trabajo (el contenedor es efímero; hace falta para la Fase 4).
