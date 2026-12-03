@@ -2312,8 +2312,9 @@ registerProcessor('lauki-rec',LaukiRec);`;
         const AUDIO_BADGE_WARN = 'badge badge-amber';
 
         function updateAudioDiagnostics() {
-            const st = audioEngine.ctx ? audioEngine.ctx.state : 'suspended';
-            audioCtxStateBadge.textContent = st;
+            const st = sharedAudioCtx ? sharedAudioCtx.state : 'suspended';
+            if (st === 'running') audioAutoSuspended = false;
+            audioCtxStateBadge.textContent = st === 'suspended' && audioAutoSuspended ? 'idle' : st;
             audioCtxStateBadge.className = st === 'running' ? AUDIO_BADGE_OK : AUDIO_BADGE_WARN;
         }
 
@@ -4536,6 +4537,7 @@ registerProcessor('lauki-rec',LaukiRec);`;
         function handleMidiMessage(e) {
             const d = e.data;
             if (!d || d.length < 3) return;
+            if (sharedAudioCtx && sharedAudioCtx.state !== 'running') audioEngine.init();
             if (audioEngine === newEngine) { newEngine.midi(d); return; }
             // Motor viejo: la UI hace el mismo mapeo
             const st = d[0] & 0xf0;
@@ -4840,8 +4842,10 @@ registerProcessor('lauki-rec',LaukiRec);`;
                 }
             }
 
-            drawVuMeter();
+            const key = vuChannels.map(ch => Math.round(vuX(ch.disp)) + ':' + Math.round(vuX(ch.hold)) + (ch.hold > 0 ? '!' : '')).join('|');
+            if (key !== vuLastKey) { vuLastKey = key; drawVuMeter(); }
         }
+        let vuLastKey = '';
 
         vuChannels.forEach(ch => {
             ch.el.addEventListener('click', () => {
@@ -4880,14 +4884,15 @@ registerProcessor('lauki-rec',LaukiRec);`;
 
                 const pad = getPadById(padId);
                 const target = pad ? getPadColorFromPosition(pad) : { r: 167, g: 243, b: 208 };
-                const r = Math.round(255 + (target.r - 255) * phase);
-                const g = Math.round(255 + (target.g - 255) * phase);
-                const b = Math.round(255 + (target.b - 255) * phase);
+                const q = Math.round(phase * 32) / 32; // 32 pasos de color bastan
+                const r = Math.round(255 + (target.r - 255) * q);
+                const g = Math.round(255 + (target.g - 255) * q);
+                const b = Math.round(255 + (target.b - 255) * q);
                 const bg = `rgb(${r}, ${g}, ${b})`;
                 if (cached.bg !== bg) { cached.el.style.backgroundColor = bg; cached.bg = bg; }
 
                 const x = pad && pad.reverse ? 1 - phase : phase;
-                const tx = `translateX(${(x * 100).toFixed(1)}%)`;
+                const tx = `translateX(${Math.round(x * FIXED_PAD_SIZE)}px)`; // pasos de 1 px
                 if (cached.tx !== tx) { cached.playhead.style.transform = tx; cached.tx = tx; }
                 if (!cached.phOn) { cached.playhead.style.display = 'block'; cached.phOn = true; }
                 animatedPadIds.add(padId);
@@ -4895,7 +4900,7 @@ registerProcessor('lauki-rec',LaukiRec);`;
         }
 
         // Loop colours, playheads and meters run at AMBIENT_FPS: plenty for the eye, half the CPU of 60 fps.
-        const AMBIENT_FPS = 20;
+        const AMBIENT_FPS = 15;
         let metersRafId = null;
         let metersTimer = null;
         let idleFrames = 0;
@@ -4908,6 +4913,25 @@ registerProcessor('lauki-rec',LaukiRec);`;
             }
             return false;
         }
+
+        // Ahorro de CPU: sin sonido durante 10 s → se suspende el AudioContext
+        // (el motor se reanuda solo con el siguiente disparo, MIDI o grabación).
+        // En el plugin no aplica: el host decide cuándo llama a processBlock.
+        const IDLE_SUSPEND_MS = 10000;
+        let audioAutoSuspended = false;
+        let lastAudioBusyAt = performance.now();
+        setInterval(() => {
+            const ctx = sharedAudioCtx;
+            if (!ctx || ctx.state !== 'running') return;
+            const busy = hasActiveVisualOrAudioWork() || legacyEngine.isRecording || newEngine.isRecording
+                || legacyEngine.activeLoops.size > 0 || legacyEngine.activeVoices.size > 0;
+            const now = performance.now();
+            if (busy) { lastAudioBusyAt = now; return; }
+            if (now - lastAudioBusyAt > IDLE_SUSPEND_MS) {
+                audioAutoSuspended = true;
+                ctx.suspend().then(updateAudioDiagnostics, () => {});
+            }
+        }, 2000);
 
         function wakeMetersLoop() {
             idleFrames = 0;

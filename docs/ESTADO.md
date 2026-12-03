@@ -4,7 +4,7 @@ Objetivo: port de `lauki.html` (sampler espacial de ixi-audio) a JUCE/CMake. Sta
 
 ## Fases
 - [x] **Fase 1 – Especificación** → `docs/fase1-especificacion.md`
-- [~] **Fase 2 – HTML nuevo** → `web/lauki.html` (primera versión hecha, pendiente de tu visto bueno)
+- [x] **Fase 2 – HTML nuevo** → `web/lauki.html` (aprobada por el usuario; queda revisar el consumo de CPU en su máquina)
 - [ ] Fase 3 – Port a C++/JUCE (antes: recomendar UI nativa vs WebView)
 - [ ] Fase 4 – GitHub Actions + firma/notarización macOS
 
@@ -30,8 +30,11 @@ Objetivo: port de `lauki.html` (sampler espacial de ixi-audio) a JUCE/CMake. Sta
 - WAV decodificados a su rate nativo; el DSP compensa `srArchivo/srSalida`.
 - Worklet cargado con `data:` URL (con `blob:` falla al abrir el HTML como `file://`).
 - Pruebas: `web/test/dsp-test.js` (Node, 19 pruebas: pan, pitch, rates, fades, loop, reverse, release, 12 pads, MIDI, 64 voces) y `web/test/browser-test.js` (Playwright: humo + A/B numérico).
-- Refresco de gráficos a 20 fps.
+- CPU: gráficos a 15 fps; pads y vúmetro solo tocan el DOM/canvas si cambia algún píxel; el AudioContext se suspende tras 10 s sin sonido (badge `idle`) y se reanuda solo al disparar, recibir MIDI o grabar.
+- Medido en Chromium sin pantalla (software): hilo de audio ≈ 1 %; el resto es dibujo. Original → nuevo: 1 loop 24 → 17 %, 12 loops 36 → 23 %, reposo 8 → 0 % (tras suspender). Scripts: `web/test/cpu-test.js`, `cpu-threads.js`, `ui-prof.js`, `suspend-test.js`.
 
 ## Pendiente
-- Que el usuario dé por buena la Fase 2 (escuchar el A/B).
+- Repo `github.com/enrike/Lauki`: push rechazado (403, Claude sin acceso de escritura). Commits hechos en local en `/home/user/lauki-repo`.
+- Saber cuánta CPU ve el usuario y en qué navegador/SO, para seguir optimizando si hace falta.
+- Siguiente: Fase 3 (recomendar UI nativa vs WebView y portar a JUCE).
 - Repo de GitHub para guardar el trabajo (el contenedor es efímero; hace falta para la Fase 4).
