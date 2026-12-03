@@ -491,6 +491,12 @@ input[type=text]:focus,input[type=number]:focus,select:focus{outline:0;border-co
                                 <button type="button" data-xfade-state="off" class="xfade-toggle-btn sel-off">OFF</button><button type="button" data-xfade-state="on" class="xfade-toggle-btn">ON</button>
                             </span>
                         </div>
+                        <div class="trow">
+                            <span class="tags"><span class="lbl" title="Colour fill and playhead on looping pads. Turn off to save CPU on slow computers">Pad animation</span></span>
+                            <span class="seg">
+                                <button type="button" data-anim-state="off" class="anim-toggle-btn">OFF</button><button type="button" data-anim-state="on" class="anim-toggle-btn sel-on">ON</button>
+                            </span>
+                        </div>
                     </div>
 
                     <div class="sec">
@@ -558,7 +564,7 @@ input[type=text]:focus,input[type=number]:focus,select:focus{outline:0;border-co
                     <li><strong>Session</strong> — <em>Save</em> writes all pads and settings to a <code>.json</code> file. The audio is not saved: samples are re-linked by file name, so load the same files and the pads find them automatically. <em>Load</em> (or dropping <code>.json</code> files) accepts several sessions; pick them from the menu.</li>
                     <li><strong>Vertical Pitch Range</strong> sets the pitch at the bottom and top edges (−36 to +36 st; double-click to reset to ±12). <strong>Snap to Grid</strong> snaps pitch only (never pan) to the tick marks on the left. <strong>Background</strong> changes the arena colour and <strong>Guides</strong> (<kbd>G</kbd>) shows or hides the grid, the ruler and the axis labels.</li>
                     <li><strong>delete all samples</strong> empties the library (click twice).</li>
-                    <li><strong>Loop crossfade</strong> smooths the jump at the loop point (5 ms, new engine only).</li>
+                    <li><strong>Loop crossfade</strong> smooths the jump at the loop point (5 ms, new engine only). <strong>Pad animation</strong> off saves CPU on slow computers (looping pads keep their green border).</li>
                     <li><strong>MIDI</strong>: enable it in the top bar. Note 36 plays pad 1, 37 pad 2… (like a click); CC 120/123 stops everything. <strong>Engine</strong> (<kbd>B</kbd>) switches between the new engine and the old one to compare them.</li>
                     <li>Top bar: the badge shows the audio engine state (if it says <em>suspended</em>, click it); L/R meters in dBFS with peak values (red above 0 dB, click to reset); master <strong>Vol</strong>; <strong>Rec WAV</strong> records the master output (16-bit stereo) until you press <strong>Stop Rec</strong>.</li>
                 </ul>
@@ -1187,6 +1193,7 @@ registerProcessor('lauki-dsp', LaukiDSP);
             contextMenuPadId: null,
             backgroundColor: DEFAULT_BG_COLOR,
             snapToGrid: false,
+            padAnimation: true, // relleno y playhead de los loops (apagarlo ahorra CPU)
             spacePressed: false,
             moveToggleActive: false,
             guidesVisible: true,
@@ -3788,7 +3795,8 @@ registerProcessor('lauki-rec',LaukiRec);`;
                     masterVolumeDb: roundTo(state.masterVolumeDb, 1),
                     backgroundColor: normalizeHexColor(state.backgroundColor, DEFAULT_BG_COLOR),
                     snapToGrid: state.snapToGrid,
-                    loopXfade: P.get('loopXfade') >= 0.5
+                    loopXfade: P.get('loopXfade') >= 0.5,
+                    padAnimation: state.padAnimation
                 },
                 params: P.all(),
                 selectedPadIndex: selectedIndex,
@@ -3887,6 +3895,7 @@ registerProcessor('lauki-rec',LaukiRec);`;
                 backgroundColor: normalizeHexColor(g.backgroundColor, DEFAULT_BG_COLOR),
                 snapToGrid: Boolean(g.snapToGrid),
                 loopXfade: Boolean(g.loopXfade),
+                padAnimation: g.padAnimation === undefined ? true : Boolean(g.padAnimation),
                 selectedPadIndex: Math.round(clampNum(data.selectedPadIndex, 0, pads.length - 1, 0)),
                 pads
             };
@@ -3936,6 +3945,8 @@ registerProcessor('lauki-rec',LaukiRec);`;
 
             P.set('loopXfade', session.loopXfade ? 1 : 0);
             syncXfadeUI();
+            state.padAnimation = session.padAnimation;
+            syncAnimUI();
 
             let missing = 0;
             state.pads = session.pads.map(p => {
@@ -4510,6 +4521,17 @@ registerProcessor('lauki-rec',LaukiRec);`;
             btn.addEventListener('click', () => { P.set('loopXfade', btn.dataset.xfadeState === 'on' ? 1 : 0); syncXfadeUI(); });
         });
 
+        // ---- Animación de pads (estado de UI, no es parámetro de audio) ----
+        function syncAnimUI() {
+            document.querySelectorAll('.anim-toggle-btn').forEach(btn => {
+                const isOnBtn = btn.dataset.animState === 'on';
+                btn.className = 'anim-toggle-btn' + (isOnBtn === state.padAnimation ? (isOnBtn ? ' sel-on' : ' sel-off') : '');
+            });
+        }
+        document.querySelectorAll('.anim-toggle-btn').forEach(btn => {
+            btn.addEventListener('click', () => { state.padAnimation = btn.dataset.animState === 'on'; syncAnimUI(); wakeMetersLoop(); });
+        });
+
         // ---- A/B: motor nuevo ↔ motor viejo ----
         const engineAbBtn = document.getElementById('engineAbBtn');
         function updateEngineUI() {
@@ -4858,8 +4880,9 @@ registerProcessor('lauki-rec',LaukiRec);`;
             });
         });
 
+        const NO_LOOPS = new Map();
         function updateLoopSawtoothAnimations() {
-            const activeIds = audioEngine.activeLoops;
+            const activeIds = state.padAnimation ? audioEngine.activeLoops : NO_LOOPS;
 
             for (const padId of animatedPadIds) {
                 if (!activeIds.has(padId)) {
@@ -4900,7 +4923,7 @@ registerProcessor('lauki-rec',LaukiRec);`;
         }
 
         // Loop colours, playheads and meters run at AMBIENT_FPS: plenty for the eye, half the CPU of 60 fps.
-        const AMBIENT_FPS = 15;
+        const AMBIENT_FPS = 10;
         let metersRafId = null;
         let metersTimer = null;
         let idleFrames = 0;
@@ -5007,6 +5030,7 @@ registerProcessor('lauki-rec',LaukiRec);`;
             rebuildSessionSelect();
             renderAllPads();
             syncXfadeUI();
+            syncAnimUI();
             updateEngineUI();
             updateMetersLoop();
         });

@@ -30,11 +30,11 @@ Objetivo: port de `lauki.html` (sampler espacial de ixi-audio) a JUCE/CMake. Sta
 - WAV decodificados a su rate nativo; el DSP compensa `srArchivo/srSalida`.
 - Worklet cargado con `data:` URL (con `blob:` falla al abrir el HTML como `file://`).
 - Pruebas: `web/test/dsp-test.js` (Node, 19 pruebas: pan, pitch, rates, fades, loop, reverse, release, 12 pads, MIDI, 64 voces) y `web/test/browser-test.js` (Playwright: humo + A/B numérico).
-- CPU: gráficos a 15 fps; pads y vúmetro solo tocan el DOM/canvas si cambia algún píxel; el AudioContext se suspende tras 10 s sin sonido (badge `idle`) y se reanuda solo al disparar, recibir MIDI o grabar.
+- CPU: gráficos a 10 fps; interruptor **Pad animation** (Settings, se guarda en la sesión) para quitar relleno/playhead en ordenadores lentos; pads y vúmetro solo tocan el DOM/canvas si cambia algún píxel; el AudioContext se suspende tras 10 s sin sonido (badge `idle`) y se reanuda solo al disparar, recibir MIDI o grabar.
 - Medido en Chromium sin pantalla (software): hilo de audio ≈ 1 %; el resto es dibujo. Original → nuevo: 1 loop 24 → 17 %, 12 loops 36 → 23 %, reposo 8 → 0 % (tras suspender). Scripts: `web/test/cpu-test.js`, `cpu-threads.js`, `ui-prof.js`, `suspend-test.js`.
 
 ## Pendiente
 - Repo `github.com/enrike/Lauki`: push rechazado (403, Claude sin acceso de escritura). Commits hechos en local en `/home/user/lauki-repo`.
-- Saber cuánta CPU ve el usuario y en qué navegador/SO, para seguir optimizando si hace falta.
+- CPU en la máquina del usuario (Chrome/Linux, ordenador viejo): ~49 % con 12 loops antes de pasar a 10 fps. Medido aquí a 1920×1080 HiDPI, 12 loops: 38 % → 23 % (animación ON) / 14 % (OFF). El coste es dibujar, no el audio (~1 %). Probado y descartado: canvas único para los pads (más caro en Chrome: sube el canvas entero en cada frame).
 - Siguiente: Fase 3 (recomendar UI nativa vs WebView y portar a JUCE).
 - Repo de GitHub para guardar el trabajo (el contenedor es efímero; hace falta para la Fase 4).
