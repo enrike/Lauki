@@ -1,0 +1,133 @@
+// Lauki — panel derecho: Pad, Pad Control, Settings & Samples
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include "../Model.h"
+#include "LaukiLookAndFeel.h"
+
+namespace lauki
+{
+
+class ArenaComponent;
+
+// Región del sample con forma de onda, tiradores Start/End y banda arrastrable
+class RegionEditor : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    void setData (const SampleItem* item, float ts, float te);
+    std::function<void (float, float)> onChange;
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+private:
+    std::array<float, NUM_PEAKS> peaks {};
+    bool hasPeaks = false;
+    float ts = 0, te = 1, startTs = 0, startTe = 1;
+    enum Mode { None, Start, End, Band } mode = None;
+    Mode hitTest (float x) const;
+    juce::Image cache;
+    int cacheKey = -1;
+    int sampleId = 0;
+};
+
+class InspectorContent : public juce::Component, private Model::Listener
+{
+public:
+    InspectorContent (Model&, juce::AudioProcessorValueTreeState&, ArenaComponent&);
+    ~InspectorContent() override;
+    void tick();                       // estado de reproducción (~15 Hz)
+    void syncFromModel();
+    void syncParams();                 // pitch range / crossfade desde el APVTS
+    int idealHeight() const { return contentHeight; }
+    std::function<void()> onToggleGuides, onLoadSamples, onSaveSession, onLoadSession;
+    void setGuidesText (bool visible) { guidesBtn.setButtonText (visible ? "Hide Guides (G)" : "Show Guides (G)"); }
+    void setMoveMode (bool on);
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+
+private:
+    void padsStructureChanged() override { syncFromModel(); }
+    void padsChanged (const std::vector<int>& ids) override;
+    void libraryChanged() override { rebuildSampleList(); syncFromModel(); }
+    void selectionChanged() override { syncFromModel(); }
+    void settingsChanged() override { syncFromModel(); }
+    void sessionsChanged() override { rebuildSessions(); }
+
+    void rebuildSampleList();
+    void rebuildSessions();
+    void applyToTargets (std::function<void (Pad&)> fn);
+    void setParam (const char* id, float v);
+    void updateTrimLabels (const Pad* p);
+
+    Model& model;
+    juce::AudioProcessorValueTreeState& apvts;
+    ArenaComponent& arena;
+
+    // tarjeta Pad
+    juce::Label padTitle, multiLabel;
+    Badge loopingTag, reverseTag, sourceBadge;
+    juce::TextEditor nameEdit;
+    juce::TextButton triggerBtn { "Trigger" };
+    juce::Label sampleLbl { {}, "Sample" }, regionLbl { {}, "Region (Start / End)" };
+    juce::ComboBox sampleBox;
+    juce::TextButton fullBtn { "Full" };
+    RegionEditor region;
+    juce::Label inLbl, durLbl, outLbl;
+    juce::Label volLbl { {}, "Vol." }, volValue;
+    juce::Slider volSlider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+    struct ToggleRow { juce::Label name; Badge pill; SegToggle seg; ToggleRow (juce::Colour c) : seg (c) {} };
+    ToggleRow retrigRow { juce::Colour (0xff2563eb) }, revRow { juce::Colour (0xff7c3aed) }, loopRow { juce::Colour (0xff059669) },
+              lockRow { juce::Colour (0xffbe123c) };
+
+    // tarjeta Pad Control
+    juce::TextButton newBtn { "+ New Pad" }, killBtn { "Kill Pad" }, moveBtn { "Move (M)" }, stopAllBtn { "Stop All (Esc)" },
+                     randBtn { "Randomise Loc" }, resetBtn { "Reset Positions" };
+
+    // tarjeta Settings & Samples
+    juce::Label libCount;
+    juce::TextButton clearBtn { "delete all samples" }, loadBtn { "Load Sample(s)" }, saveSessBtn { "Save" }, loadSessBtn { "Load" };
+    juce::Label sessionLbl { {}, "Session" }, pitchLbl { {}, "Vertical Pitch Range" }, pitchVal, pitchScale;
+    juce::ComboBox sessionBox;
+    juce::Slider pitchRange { juce::Slider::TwoValueHorizontal, juce::Slider::NoTextBox };
+    juce::ToggleButton snapToggle { "Snap to Grid" };
+    juce::Label bgLbl { {}, "Background" }, bgHex;
+    juce::TextButton bgBtn;
+    ToggleRow xfadeRow { juce::Colour (0xff1e293b) }, animRow { juce::Colour (0xff1e293b) };
+    juce::TextButton guidesBtn { "Hide Guides (G)" };
+
+    std::vector<juce::Rectangle<int>> cards;
+    std::vector<int> separators;
+    int contentHeight = 800;
+    bool clearArmed = false;
+    double clearArmedAt = 0;
+    int lastPadState = -1;
+    bool updating = false;
+};
+
+class InspectorComponent : public juce::Component
+{
+public:
+    InspectorComponent (Model& m, juce::AudioProcessorValueTreeState& a, ArenaComponent& ar) : content (m, a, ar)
+    {
+        viewport.setViewedComponent (&content, false);
+        viewport.setScrollBarsShown (true, false);
+        viewport.setScrollBarThickness (8);
+        addAndMakeVisible (viewport);
+    }
+    void paint (juce::Graphics& g) override { g.fillAll (Pal::panel); }
+    void resized() override
+    {
+        viewport.setBounds (getLocalBounds());
+        content.setSize (viewport.getMaximumVisibleWidth() > 0 ? getWidth() - (getHeight() < content.idealHeight() ? 8 : 0) : getWidth(),
+                         content.idealHeight());
+    }
+    InspectorContent content;
+private:
+    juce::Viewport viewport;
+};
+
+} // namespace lauki

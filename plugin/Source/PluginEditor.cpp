@@ -1,0 +1,321 @@
+#include "PluginEditor.h"
+
+using namespace juce;
+using namespace lauki;
+
+static constexpr double SPACE_TAP_MAX_MS = 300;
+
+// ---------------------------------------------------------------- ayuda
+static const char* HELP_TEXT = R"(THE IDEA
+Lauki is a sampler laid out on a 2D surface. Each square is a pad that plays a sample: its position sets how it sounds. Left <-> right = stereo pan (-1 to +1), bottom <-> top = pitch (from the minimum to the maximum of the Vertical Pitch Range, +/-12 semitones by default; the label in the centre shows the pitch there). The arena starts filled with empty pads.
+
+GET STARTED
+- Click Load Sample(s) or drop audio files onto the window. One file is assigned to the selected pad(s) and plays at once; several files are assigned in order to the pads that have no sample yet.
+- Click a pad to play it. A pad without a sample takes the last sample you chose or loaded.
+- To give a pad another sample, select it and choose one in the Sample menu of the right panel.
+
+PLAYING
+- With Loop on (the default), a click starts the loop and another click stops it. A looping pad has a green border, a red playhead and fills with colour over each cycle; the colour depends on where the pad is.
+- With Loop off, a click plays the region once and the pad flashes. Retrigger on cuts the previous sound of that pad; off lets them overlap.
+- Drag across pads to play them in a sweep.
+- Up to 12 pads sound at the same time: when a 13th starts, the oldest one stops.
+- Stop All (Esc) silences everything.
+- MIDI: note 36 plays pad 1, 37 pad 2... (like a click); CC 120/123 stops everything.
+
+PAD MENU (RIGHT-CLICK)
+Shows the pad's pitch and pan, and lets you switch Loop, Reverse and Lock position, Clone the pad (the copy appears next to it), Kill it, or start / stop it.
+
+MOVING PADS
+- Turn move mode on with M, the Move button or a short tap on Space, then drag. You can also hold Space while dragging, or drag with the middle mouse button.
+- While dragging, guide lines and a label show the exact pitch and pan. Moving a looping pad changes its sound live.
+- Lock a pad so it can't be moved by accident. Randomise Loc scatters the selected pads inside the area they cover (or all pads across the arena if none are selected); Reset Positions sends them back to where they started. Locked pads stay put.
+
+SELECTING
+- Click selects a pad. Shift / Ctrl / Cmd + click adds or removes pads; drag on empty space to box-select (with those keys it adds to the selection).
+- Changes in the right panel apply to every selected pad. In move mode, selected pads move together.
+- Del or Backspace removes the selected pads.
+
+PAD PANEL
+- Name and the Trigger / Start Loop / Stop button.
+- Region: the part of the sample the pad plays. Drag the dark handles to set Start and End, drag the blue band to move it, and press Full or double-click to reset.
+- Vol. (-60 to +6 dB), Retrigger, Reverse, Loop and Lock.
+
+SETTINGS & TOP BAR
+- Session: Save writes all pads and settings to a .json file (compatible with the web version). The audio is not saved: samples are re-linked by file path or name, so load the same files and the pads find them automatically. Load (or dropping .json files) accepts several sessions; pick them from the menu.
+- The plugin state saved by your DAW includes the pads and the paths of the samples, which are reloaded automatically.
+- Vertical Pitch Range sets the pitch at the bottom and top edges (-36 to +36 st; double-click to reset to +/-12). Snap to Grid snaps pitch only (never pan) to the tick marks on the left. Background changes the arena colour and Guides (G) shows or hides the grid, the ruler and the axis labels.
+- delete all samples empties the library (click twice).
+- Loop crossfade smooths the jump at the loop point (5 ms). Pad animation off saves CPU on slow computers (looping pads keep their green border).
+- Top bar: activity badge; L/R meters in dBFS with peak values (red above 0 dB, click to reset); master Vol; Rec WAV records the master output (24-bit stereo) to Music/Lauki until you press Stop Rec.
+
+SHORTCUTS
+M / tap Space ........ Move mode on / off
+Hold Space ........... Move pads while held
+Del / Backspace ...... Kill selected pad(s)
+Esc .................. Stop all sounds (closes this help when open)
+G .................... Show / hide guides
+H / ? ................ This help
+
+Made by www.ixi-audio.net for its 25th anniversary.
+This program is dedicated to the memory of Gordon Davies.
+Lauki is free software under the GNU GPL v3.)";
+
+HelpOverlay::HelpOverlay()
+{
+    body.setMultiLine (true, true);
+    body.setReadOnly (true);
+    body.setScrollbarsShown (true);
+    body.setCaretVisible (false);
+    body.setFont (uiFont (12.5f));
+    body.setColour (TextEditor::backgroundColourId, Colours::white);
+    body.setColour (TextEditor::outlineColourId, Colours::transparentBlack);
+    body.setColour (TextEditor::focusedOutlineColourId, Colours::transparentBlack);
+    body.setColour (TextEditor::textColourId, Pal::text2);
+    body.setText (String::fromUTF8 (HELP_TEXT), false);
+    addAndMakeVisible (body);
+    setBtnStyle (closeBtn, BtnStyle::Dark);
+    closeBtn.onClick = [this] { setVisible (false); };
+    addAndMakeVisible (closeBtn);
+}
+
+void HelpOverlay::paint (Graphics& g)
+{
+    g.fillAll (Colour (0xff0f172a).withAlpha (0.45f));
+    g.setColour (Colours::white); g.fillRoundedRectangle (panel.toFloat(), 8.0f);
+    g.setColour (Pal::dark); g.drawRoundedRectangle (panel.toFloat().reduced (0.5f), 8.0f, 1.0f);
+    g.setColour (Pal::darker); g.setFont (uiFont (15.0f, true));
+    g.drawText ("Lauki", panel.getX() + 16, panel.getY() + 10, 60, 22, Justification::centredLeft);
+    g.setColour (Pal::muted); g.setFont (uiFont (11.0f));
+    g.drawText ("quick help", panel.getX() + 66, panel.getY() + 10, 100, 22, Justification::centredLeft);
+    g.setFont (monoFont (9.0f));
+    g.drawText ("Esc to close", panel.getRight() - 116, panel.getY() + 10, 100, 22, Justification::centredRight);
+    g.setColour (Pal::borderLt);
+    g.fillRect (panel.getX(), panel.getY() + 40, panel.getWidth(), 1);
+    g.fillRect (panel.getX(), panel.getBottom() - 48, panel.getWidth(), 1);
+}
+
+void HelpOverlay::resized()
+{
+    panel = getLocalBounds().reduced (16).withSizeKeepingCentre (std::min (640, getWidth() - 32), std::min (720, (int) (getHeight() * 0.86)));
+    body.setBounds (panel.getX() + 12, panel.getY() + 44, panel.getWidth() - 24, panel.getHeight() - 96);
+    closeBtn.setBounds (panel.getRight() - 16 - 70, panel.getBottom() - 38, 70, 28);
+}
+
+// ---------------------------------------------------------------- Editor
+LaukiEditor::LaukiEditor (LaukiProcessor& p)
+    : AudioProcessorEditor (p), proc (p), topBar (p), arena (p.model), inspector (p.model, p.apvts, arena)
+{
+    setLookAndFeel (&lnf);
+    addAndMakeVisible (topBar);
+    addAndMakeVisible (arena);
+    addAndMakeVisible (inspector);
+    addChildComponent (help);
+
+    topBar.onHelp = [this] { help.setVisible (! help.isVisible()); if (help.isVisible()) help.toFront (false); };
+    topBar.onToggleInspector = [this] { toggleInspector(); };
+    arena.onMoveModeChanged = [this] (bool on) { topBar.setMoveMode (on); inspector.content.setMoveMode (on); topBar.resized(); };
+    auto& c = inspector.content;
+    c.onToggleGuides = [this] { toggleGuides(); };
+    c.onLoadSamples = [this] { chooseSamples(); };
+    c.onSaveSession = [this] { saveSession(); };
+    c.onLoadSession = [this] { loadSession(); };
+
+    addMouseListener (&pointerWatch, true);
+    setWantsKeyboardFocus (true);
+    setResizable (true, true);
+    setResizeLimits (760, 480, 4000, 3000);
+    setSize (1200, 760);
+    startTimerHz (15);
+}
+
+LaukiEditor::~LaukiEditor()
+{
+    removeMouseListener (&pointerWatch);
+    setLookAndFeel (nullptr);
+}
+
+void LaukiEditor::paint (Graphics& g) { g.fillAll (Pal::panel); }
+
+void LaukiEditor::paintOverChildren (Graphics& g)
+{
+    if (! dragging) return;
+    g.fillAll (Colour (0xe6e5e7eb));
+    g.setColour (Colour (0xff1b1d26));
+    g.setFont (uiFont (18.0f));
+    g.drawText ("Drop audio files or .json sessions", getLocalBounds(), Justification::centred);
+}
+
+void LaukiEditor::resized()
+{
+    auto r = getLocalBounds();
+    topBar.setBounds (r.removeFromTop (44));
+    if (inspectorVisible)
+    {
+        const int w = jlimit (290, 350, (int) (getWidth() * 0.24));
+        inspector.setBounds (r.removeFromRight (w));
+        r.removeFromRight (1);
+    }
+    arena.setBounds (r);
+    help.setBounds (getLocalBounds());
+}
+
+void LaukiEditor::toggleInspector()
+{
+    inspectorVisible = ! inspectorVisible;
+    inspector.setVisible (inspectorVisible);
+    topBar.setInspectorVisible (inspectorVisible);
+    resized();
+}
+
+void LaukiEditor::toggleGuides()
+{
+    proc.model.guidesVisible = ! proc.model.guidesVisible;
+    inspector.content.setGuidesText (proc.model.guidesVisible);
+    arena.invalidateGrid();
+}
+
+void LaukiEditor::timerCallback()
+{
+    topBar.tick();
+    arena.tick();
+    inspector.content.tick();
+    // parámetros que cambian desde el host (automatización, estado)
+    const float pmin = proc.apvts.getRawParameterValue ("pitchMin")->load();
+    const float pmax = proc.apvts.getRawParameterValue ("pitchMax")->load();
+    const float xf = proc.apvts.getRawParameterValue ("loopXfade")->load();
+    if (pmin != lastPitchMin || pmax != lastPitchMax || xf != lastXfade)
+    {
+        lastPitchMin = pmin; lastPitchMax = pmax; lastXfade = xf;
+        inspector.content.syncParams();
+        arena.invalidateGrid();
+    }
+    if (! focusedOnce && isShowing())   // una vez: los atajos funcionan sin hacer clic antes
+    {
+        focusedOnce = true;
+        grabKeyboardFocus();
+    }
+}
+
+bool LaukiEditor::keyPressed (const KeyPress& k)
+{
+    auto& model = proc.model;
+    const auto mods = k.getModifiers();
+    if (k == KeyPress::escapeKey)
+    {
+        if (help.isVisible()) { help.setVisible (false); return true; }
+        unfocusAllComponents();
+        model.stopAll();
+        return true;
+    }
+    // los campos de texto se quedan con las teclas
+    if (dynamic_cast<TextEditor*> (Component::getCurrentlyFocusedComponent()) != nullptr && ! help.isVisible()) return false;
+    const juce_wchar ch = k.getTextCharacter();
+    if (help.isVisible())
+    {
+        if (ch == 'h' || ch == 'H' || ch == '?') { help.setVisible (false); return true; }
+        return false;
+    }
+    if (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown()) return false;
+    if (ch == 'h' || ch == 'H' || ch == '?') { help.setVisible (true); help.toFront (false); return true; }
+    if (k == KeyPress::deleteKey || k == KeyPress::backspaceKey) { model.deleteSelectedPads(); return true; }
+    if (ch == 'm' || ch == 'M') { arena.toggleMoveMode(); return true; }
+    if (ch == 'g' || ch == 'G') { toggleGuides(); return true; }
+    if (k.getKeyCode() == KeyPress::spaceKey)
+    {
+        if (! spaceDown)
+        {
+            spaceDown = true;
+            spaceUsedWithPointer = false;
+            spaceDownAt = Time::getMillisecondCounterHiRes();
+            arena.setSpaceHeld (true);
+        }
+        return true;
+    }
+    return false;
+}
+
+bool LaukiEditor::keyStateChanged (bool)
+{
+    if (spaceDown && ! KeyPress::isKeyCurrentlyDown (KeyPress::spaceKey))
+    {
+        spaceDown = false;
+        arena.setSpaceHeld (false);
+        const bool tap = ! spaceUsedWithPointer && Time::getMillisecondCounterHiRes() - spaceDownAt < SPACE_TAP_MAX_MS;
+        if (tap) arena.toggleMoveMode();
+        return true;
+    }
+    return false;
+}
+
+// ---------------------------------------------------------------- ficheros
+bool LaukiEditor::isInterestedInFileDrag (const StringArray& files)
+{
+    for (auto& f : files)
+        if (File (f).hasFileExtension ("json;wav;mp3;ogg;flac;aiff;aif;m4a;aac;opus;webm") || File (f).isDirectory()) return true;
+    return false;
+}
+
+void LaukiEditor::filesDropped (const StringArray& paths, int, int)
+{
+    dragging = false;
+    repaint();
+    Array<File> files;
+    for (auto& p : paths)
+    {
+        File f (p);
+        if (f.isDirectory()) files.addArray (f.findChildFiles (File::findFiles, false));
+        else files.add (f);
+    }
+    openFiles (files);
+}
+
+void LaukiEditor::openFiles (const Array<File>& files)
+{
+    Array<File> audio, sessions;
+    for (auto& f : files) (f.hasFileExtension ("json") ? sessions : audio).add (f);
+    if (! sessions.isEmpty()) proc.model.loadSessionFiles (sessions);
+    if (! audio.isEmpty()) proc.model.importAudioFiles (audio);
+}
+
+void LaukiEditor::chooseSamples()
+{
+    chooser = std::make_unique<FileChooser> ("Load Sample(s)", File::getSpecialLocation (File::userMusicDirectory),
+                                             "*.wav;*.mp3;*.ogg;*.flac;*.aiff;*.aif;*.m4a;*.aac");
+    SafePointer<LaukiEditor> safe (this);
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectMultipleItems,
+                          [safe] (const FileChooser& fc)
+                          {
+                              if (safe != nullptr && ! fc.getResults().isEmpty()) safe->proc.model.importAudioFiles (fc.getResults());
+                          });
+}
+
+void LaukiEditor::saveSession()
+{
+    const String name = "lauki_session_" + Time::getCurrentTime().formatted ("%Y_%m_%d_%H_%M") + ".json";
+    chooser = std::make_unique<FileChooser> ("Save session", File::getSpecialLocation (File::userDocumentsDirectory).getChildFile (name), "*.json");
+    SafePointer<LaukiEditor> safe (this);
+    chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting,
+                          [safe] (const FileChooser& fc)
+                          {
+                              if (safe == nullptr) return;
+                              auto f = fc.getResult();
+                              if (f == File()) return;
+                              f = f.withFileExtension ("json");
+                              auto& m = safe->proc.model;
+                              if (f.replaceWithText (JSON::toString (m.toSessionJson())))
+                                  m.notifyToast ("Session saved: " + f.getFileName());
+                              else
+                                  m.notifyToast ("Could not write " + f.getFullPathName());
+                          });
+}
+
+void LaukiEditor::loadSession()
+{
+    chooser = std::make_unique<FileChooser> ("Load session(s)", File::getSpecialLocation (File::userDocumentsDirectory), "*.json");
+    SafePointer<LaukiEditor> safe (this);
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectMultipleItems,
+                          [safe] (const FileChooser& fc)
+                          {
+                              if (safe != nullptr && ! fc.getResults().isEmpty()) safe->proc.model.loadSessionFiles (fc.getResults());
+                          });
+}

@@ -1,0 +1,97 @@
+cmake_minimum_required(VERSION 3.22)
+
+project(Lauki VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# JUCE (AGPLv3, compatible con la GPLv3 de Lauki). Para usar una copia local:
+#   cmake -B build -DFETCHCONTENT_SOURCE_DIR_JUCE=/ruta/a/JUCE
+include(FetchContent)
+FetchContent_Declare(JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG 9.0.6
+    GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(JUCE)
+
+juce_add_plugin(Lauki
+    PRODUCT_NAME "Lauki"
+    COMPANY_NAME "ixi audio"
+    COMPANY_WEBSITE "https://www.ixi-audio.net"
+    BUNDLE_ID net.ixi-audio.lauki
+    PLUGIN_MANUFACTURER_CODE Ixia
+    PLUGIN_CODE Lauk
+    FORMATS Standalone VST3 LV2
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+    VST3_CATEGORIES Instrument Sampler
+    LV2URI "https://www.ixi-audio.net/lauki"
+    COPY_PLUGIN_AFTER_BUILD FALSE)
+
+set(LAUKI_SOURCES
+    plugin/Source/dsp/LaukiDSP.cpp
+    plugin/Source/Model.cpp
+    plugin/Source/PluginProcessor.cpp
+    plugin/Source/PluginEditor.cpp
+    plugin/Source/ui/LaukiLookAndFeel.cpp
+    plugin/Source/ui/ArenaComponent.cpp
+    plugin/Source/ui/InspectorComponent.cpp
+    plugin/Source/ui/TopBar.cpp)
+target_sources(Lauki PRIVATE ${LAUKI_SOURCES})
+
+set(LAUKI_DEFINITIONS
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_USE_MP3AUDIOFORMAT=1
+    JUCE_USE_FLAC=1
+    JUCE_USE_OGGVORBIS=1
+    JUCE_REPORT_APP_USAGE=0
+    JUCE_STRICT_REFCOUNTEDPOINTER=1)
+target_compile_definitions(Lauki PUBLIC ${LAUKI_DEFINITIONS})
+
+target_link_libraries(Lauki
+    PRIVATE
+        juce::juce_audio_utils
+        juce::juce_audio_formats
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_lto_flags
+        juce::juce_recommended_warning_flags)
+
+# Pruebas del DSP (no dependen de JUCE)
+option(LAUKI_BUILD_TESTS "Build DSP tests" ON)
+if(LAUKI_BUILD_TESTS)
+    add_executable(lauki_dsp_tests plugin/tests/dsp_tests.cpp plugin/Source/dsp/LaukiDSP.cpp)
+    enable_testing()
+    add_test(NAME dsp_44k COMMAND lauki_dsp_tests 44100)
+    add_test(NAME dsp_48k COMMAND lauki_dsp_tests 48000)
+    add_test(NAME dsp_96k COMMAND lauki_dsp_tests 96000)
+
+    # Prueba de integración: Processor + Model + Editor (necesita un servidor X, p. ej. xvfb-run)
+    juce_add_gui_app(lauki_plugin_tests PRODUCT_NAME "lauki_plugin_tests")
+    target_sources(lauki_plugin_tests PRIVATE
+        plugin/tests/plugin_tests.cpp
+        ${LAUKI_SOURCES})
+    target_compile_definitions(lauki_plugin_tests PRIVATE ${LAUKI_DEFINITIONS} JUCE_STANDALONE_APPLICATION=1)
+    target_link_libraries(lauki_plugin_tests PRIVATE
+        juce::juce_audio_utils juce::juce_audio_formats
+        juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+    add_test(NAME plugin_integration COMMAND lauki_plugin_tests)
+
+    # Host de prueba: carga los binarios VST3 y LV2 compilados (como un DAW)
+    juce_add_gui_app(lauki_host_tests PRODUCT_NAME "lauki_host_tests")
+    target_sources(lauki_host_tests PRIVATE plugin/tests/host_tests.cpp)
+    target_compile_definitions(lauki_host_tests PRIVATE
+        JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(lauki_host_tests PRIVATE
+        juce::juce_audio_processors juce::juce_audio_formats juce::juce_gui_basics
+        juce::juce_recommended_config_flags)
+    add_dependencies(lauki_host_tests Lauki_VST3 Lauki_LV2)
+    add_test(NAME host_vst3_lv2 COMMAND lauki_host_tests
+        "$<GENEX_EVAL:$<TARGET_PROPERTY:Lauki_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>"
+        "$<GENEX_EVAL:$<TARGET_PROPERTY:Lauki_LV2,JUCE_PLUGIN_ARTEFACT_FILE>>")
+endif()

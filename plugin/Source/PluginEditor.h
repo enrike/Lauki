@@ -1,0 +1,73 @@
+// Lauki — Editor nativo (== la parte de UI del HTML)
+#pragma once
+
+#include "PluginProcessor.h"
+#include "ui/LaukiLookAndFeel.h"
+#include "ui/TopBar.h"
+#include "ui/ArenaComponent.h"
+#include "ui/InspectorComponent.h"
+
+class HelpOverlay : public juce::Component
+{
+public:
+    HelpOverlay();
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent& e) override { if (! panel.contains (e.getPosition())) setVisible (false); }
+private:
+    juce::Rectangle<int> panel;
+    juce::TextEditor body;
+    juce::TextButton closeBtn { "Close" };
+};
+
+class LaukiEditor : public juce::AudioProcessorEditor,
+                    public juce::FileDragAndDropTarget,
+                    private juce::Timer
+{
+public:
+    explicit LaukiEditor (LaukiProcessor&);
+    ~LaukiEditor() override;
+
+    void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
+    void resized() override;
+    bool keyPressed (const juce::KeyPress&) override;
+    bool keyStateChanged (bool isKeyDown) override;
+
+    bool isInterestedInFileDrag (const juce::StringArray&) override;
+    void fileDragEnter (const juce::StringArray&, int, int) override { dragging = true; repaint(); }
+    void fileDragExit (const juce::StringArray&) override { dragging = false; repaint(); }
+    void filesDropped (const juce::StringArray&, int, int) override;
+
+private:
+    void timerCallback() override;
+    void toggleInspector();
+    void toggleGuides();
+    void openFiles (const juce::Array<juce::File>& files);
+    void chooseSamples();
+    void saveSession();
+    void loadSession();
+
+    LaukiProcessor& proc;
+    lauki::LaukiLookAndFeel lnf;
+    lauki::TopBar topBar;
+    lauki::ArenaComponent arena;
+    lauki::InspectorComponent inspector;
+    HelpOverlay help;
+    juce::TooltipWindow tooltips { this, 600 };
+    std::unique_ptr<juce::FileChooser> chooser;
+
+    bool inspectorVisible = true, dragging = false, focusedOnce = false;
+    bool spaceDown = false, spaceUsedWithPointer = false;
+    double spaceDownAt = 0;
+    float lastPitchMin = 1e9f, lastPitchMax = 1e9f, lastXfade = -1;
+
+    struct PointerWatch : juce::MouseListener
+    {
+        LaukiEditor& e;
+        explicit PointerWatch (LaukiEditor& x) : e (x) {}
+        void mouseDown (const juce::MouseEvent&) override { if (e.spaceDown) e.spaceUsedWithPointer = true; }
+    } pointerWatch { *this };
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LaukiEditor)
+};

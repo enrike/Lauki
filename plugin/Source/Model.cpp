@@ -1,0 +1,918 @@
+#include "Model.h"
+
+#include <cmath>
+
+namespace lauki
+{
+
+using namespace juce;
+
+static constexpr auto relaxed = std::memory_order_relaxed;
+static const char* SESSION_APP_ID = "Lauki";
+static constexpr int SESSION_VERSION = 2;
+
+// ================================================================ parámetros
+AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
+{
+    AudioProcessorValueTreeState::ParameterLayout layout;
+    for (const auto& d : PARAMS)
+    {
+        const ParameterID pid { d.id, 1 };
+        switch (d.kind)
+        {
+            case ParamDef::Float:
+                layout.add (std::make_unique<AudioParameterFloat> (pid, d.name,
+                    NormalisableRange<float> (d.min, d.max, d.step), d.def,
+                    AudioParameterFloatAttributes().withLabel (d.unit)
+                        .withStringFromValueFunction ([] (float v, int) { return v <= -60.0f ? String ("-inf") : String (v, 1); })));
+                break;
+            case ParamDef::Int:
+                layout.add (std::make_unique<AudioParameterInt> (pid, d.name, (int) d.min, (int) d.max, (int) d.def,
+                    AudioParameterIntAttributes().withLabel (d.unit)));
+                break;
+            case ParamDef::Bool:
+                layout.add (std::make_unique<AudioParameterBool> (pid, d.name, d.def > 0.5f));
+                break;
+        }
+    }
+    return layout;
+}
+
+static void setParam (AudioProcessorValueTreeState& apvts, const char* id, float value)
+{
+    if (auto* p = apvts.getParameter (id))
+    {
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (p->convertTo0to1 (value));
+        p->endChangeGesture();
+    }
+}
+
+// ================================================================ formatos
+String formatDb (float db)
+{
+    if (db <= -60.0f) return String::fromUTF8 ("-\xe2\x88\x9e dB");
+    return (db > 0 ? "+" : "") + String (db, 1) + " dB";
+}
+
+String formatPitch (float st)
+{
+    const int cents = (int) std::lround (st * 100.0f);
+    return (st > 0 ? "+" : "") + String (st, 1) + " st (" + (cents > 0 ? "+" : "") + String (cents) + " ct)";
+}
+
+String formatPan (float pan)
+{
+    if (std::abs (pan) < 0.02f) return "C (0.00)";
+    const int pct = (int) std::lround (std::abs (pan) * 100.0f);
+    return pan < 0 ? "L " + String (pct) + "% (" + String (pan, 2) + ")"
+                   : "R " + String (pct) + "% (+" + String (pan, 2) + ")";
+}
+
+static String colourToHex (Colour c) { return "#" + c.toDisplayString (false).toLowerCase(); }
+static Colour hexToColour (const String& s, Colour fallback)
+{
+    auto t = s.trim().toLowerCase();
+    if (t.startsWithChar ('#')) t = t.substring (1);
+    if (t.length() == 3) t = String::charToString (t[0]) + t[0] + t[1] + t[1] + t[2] + t[2];
+    if (t.length() != 6 || ! t.containsOnly ("0123456789abcdef")) return fallback;
+    return Colour::fromString ("ff" + t);
+}
+
+static double clampNum (const var& v, double lo, double hi, double fallback)
+{
+    if (! (v.isDouble() || v.isInt() || v.isInt64() || v.isBool())) return fallback;
+    const double n = (double) v;
+    return std::isfinite (n) ? jlimit (lo, hi, n) : fallback;
+}
+
+// ================================================================ Model
+Model::Model (LaukiDSP& d, AudioProcessorValueTreeState& a) : dsp (d), apvts (a)
+{
+    formats.registerBasicFormats();
+    for (int s = MAX_PADS - 1; s >= 0; --s) freeSlots.push_back (s);
+    for (int s = MAX_SAMPLES - 1; s >= 0; --s) freeSampleSlots.push_back (s);
+    populateInitialGrid();
+    startTimerHz (15);
+}
+
+Model::~Model()
+{
+    stopTimer();
+    loader.removeAllJobs (true, 5000);
+}
+
+Pad* Model::getPad (int id)
+{
+    for (auto& p : pads) if (p.id == id) return &p;
+    return nullptr;
+}
+
+int Model::padIndex (int id) const
+{
+    for (size_t i = 0; i < pads.size(); ++i) if (pads[i].id == id) return (int) i + 1;
+    return 0;
+}
+
+SampleItem* Model::getSample (int id)
+{
+    if (id <= 0) return nullptr;
+    for (auto& s : library) if (s->id == id) return s.get();
+    return nullptr;
+}
+
+std::vector<Pad*> Model::targetPads()
+{
+    std::vector<Pad*> out;
+    for (auto& p : pads) if (selectedIds.count (p.id)) out.push_back (&p);
+    return out;
+}
+
+float Model::pitchMin() const { return apvts.getRawParameterValue ("pitchMin")->load(); }
+float Model::pitchMax() const { return std::max (apvts.getRawParameterValue ("pitchMax")->load(), pitchMin() + 1.0f); }
+float Model::semitonesOf (const Pad& p) const { return pitchMin() + (p.y + 1.0f) * 0.5f * (pitchMax() - pitchMin()); }
+float Model::normYForSemitones (float st) const
+{
+    const float span = pitchMax() - pitchMin();
+    return span <= 0 ? 0.0f : jlimit (-1.0f, 1.0f, (st - pitchMin()) / span * 2.0f - 1.0f);
+}
+
+// ---------------------------------------------------------------- puente DSP
+int Model::allocSlot()
+{
+    if (freeSlots.empty()) return -1;
+    const int s = freeSlots.back();
+    freeSlots.pop_back();
+    return s;
+}
+
+void Model::freeSlot (int s) { if (s >= 0) freeSlots.push_back (s); }
+
+void Model::padChanged (Pad& p)
+{
+    if (p.slot < 0) p.slot = allocSlot();
+    if (p.slot < 0) return;
+    auto& t = dsp.pads;
+    const int s = p.slot;
+    const auto* item = getSample (p.sampleId);
+    t.x[s].store (p.x, relaxed);
+    t.y[s].store (p.y, relaxed);
+    t.gain[s].store (dbToGain (p.volumeDb), relaxed);
+    t.loop[s].store (p.loop ? 1 : 0, relaxed);
+    t.rev[s].store (p.reverse ? 1 : 0, relaxed);
+    t.retrig[s].store (p.retrigger ? 1 : 0, relaxed);
+    t.ts[s].store (p.trimStart, relaxed);
+    t.te[s].store (p.trimEnd, relaxed);
+    t.smp[s].store (item != nullptr ? item->dspSlot : -1, relaxed);
+    t.used[s].store (1, std::memory_order_release);
+}
+
+void Model::padsChanged (const std::vector<int>& ids)
+{
+    for (int id : ids) if (auto* p = getPad (id)) padChanged (*p);
+    listeners.call ([&ids] (Listener& l) { l.padsChanged (ids); });
+}
+
+void Model::syncPads()
+{
+    std::set<int> alive;
+    for (auto& p : pads) alive.insert (p.id);
+    // slots de pads borrados
+    std::vector<int> used (MAX_PADS, -1);
+    for (auto& p : pads) if (p.slot >= 0) used[(size_t) p.slot] = p.id;
+    for (int s = 0; s < MAX_PADS; ++s)
+    {
+        if (used[(size_t) s] >= 0 || ! dsp.pads.used[s].load (relaxed)) continue;
+        dsp.pads.used[s].store (0, relaxed);
+        sendCmd (Command::PadDel, s, 0);
+        freeSlot (s);
+    }
+    for (auto it = activeLoops.begin(); it != activeLoops.end();)
+        it = alive.count (it->first) ? std::next (it) : activeLoops.erase (it);
+    for (auto it = activeVoices.begin(); it != activeVoices.end();)
+        it = alive.count (*it) ? std::next (it) : activeVoices.erase (it);
+    for (size_t i = 0; i < pads.size(); ++i)
+    {
+        padChanged (pads[i]);
+        dsp.order[(int) i].store (pads[i].slot, relaxed);
+    }
+    dsp.orderLen.store ((int32_t) pads.size(), std::memory_order_release);
+    listeners.call ([] (Listener& l) { l.padsStructureChanged(); });
+}
+
+void Model::sendCmd (Command::Type t, int slot, int arg)
+{
+    Command c { t, slot, arg, cseqSent + 1 };
+    if (dsp.pushCommand (c)) ++cseqSent;
+}
+
+float Model::getLoopPhase (int id) const
+{
+    auto it = activeLoops.find (id);
+    if (it == activeLoops.end()) return -1.0f;
+    const double ph = it->second.ph + it->second.dps * (Time::getMillisecondCounterHiRes() - it->second.t) / 1000.0;
+    return (float) jlimit (0.0, 0.9999, ph - std::floor (ph));
+}
+
+void Model::takePeaks (float& l, float& r)
+{
+    l = dsp.status.peakL.exchange (0.0f, relaxed);
+    r = dsp.status.peakR.exchange (0.0f, relaxed);
+}
+
+void Model::timerCallback()
+{
+    auto& st = dsp.status;
+    const auto serial = st.serial.load (std::memory_order_acquire);
+    if (serial != lastSerial)
+    {
+        lastSerial = serial;
+        const double now = Time::getMillisecondCounterHiRes();
+        const bool trust = st.cseq.load (relaxed) >= cseqSent;
+        std::vector<int> changed;
+        for (auto& p : pads)
+        {
+            if (p.slot < 0) continue;
+            const float ph = st.loopPhase[p.slot].load (relaxed);
+            const bool had = activeLoops.count (p.id) > 0;
+            if (trust)
+            {
+                if (ph >= 0) { activeLoops[p.id] = { ph, st.loopDps[p.slot].load (relaxed), now }; if (! had) changed.push_back (p.id); }
+                else if (had) { activeLoops.erase (p.id); changed.push_back (p.id); }
+                if (st.oneShot[p.slot].load (relaxed)) activeVoices.insert (p.id); else activeVoices.erase (p.id);
+            }
+            else if (had && ph >= 0)
+            {
+                activeLoops[p.id] = { ph, st.loopDps[p.slot].load (relaxed), now };
+            }
+        }
+        if (! changed.empty()) listeners.call ([&changed] (Listener& l) { l.padsChanged (changed); });
+
+        if (! graveyard.empty() && serial >= graveyardSerial + 2 && st.retiredRefs.load (relaxed) == 0)
+            graveyard.clear();
+    }
+    // destellos de pads disparados por MIDI
+    auto t = st.flashTail.load (relaxed);
+    const auto h = st.flashHead.load (std::memory_order_acquire);
+    for (; t != h; ++t)
+    {
+        const int slot = st.flash[t % st.flash.size()].load (relaxed);
+        for (auto& p : pads)
+            if (p.slot == slot) { const int id = p.id; listeners.call ([id] (Listener& l) { l.padFlash (id); }); }
+    }
+    st.flashTail.store (t, std::memory_order_release);
+}
+
+// ---------------------------------------------------------------- acciones
+void Model::triggerPadAction (int id, bool forceStart)
+{
+    Pad* pad = getPad (id);
+    if (pad == nullptr) return;
+    if (! forceStart && isPadLooping (id)) { stopLoop (id); return; }
+
+    SampleItem* item = getSample (pad->sampleId);
+    if (item == nullptr && pad->pending)
+    {
+        notifyToast ("Missing sample \"" + pad->pending->name + "\": load it and it will link automatically.");
+        return;
+    }
+    if (item == nullptr)
+    {
+        SampleItem* fb = getSample (lastSelectedSampleId);
+        if (fb == nullptr && ! library.empty()) fb = library.front().get();
+        if (fb != nullptr)
+        {
+            lastSelectedSampleId = fb->id;
+            pad->sampleId = fb->id;
+            pad->name = fb->name.substring (0, 20);
+            pad->trimStart = 0; pad->trimEnd = 1;
+            item = fb;
+            notifyToast ("Assigned \"" + fb->name + "\" to \"" + pad->name + "\"");
+        }
+    }
+    if (item == nullptr)
+    {
+        notifyToast ("\"" + pad->name + "\" has no sample assigned. Load or choose one in the right panel.");
+        return;
+    }
+    padChanged (*pad);
+    sendCmd (Command::Trig, pad->slot, 1);
+    if (pad->loop) activeLoops[id] = { 0.0f, 0.0f, Time::getMillisecondCounterHiRes() };
+    else
+    {
+        activeVoices.insert (id);
+        listeners.call ([id] (Listener& l) { l.padFlash (id); });
+    }
+    padsChanged ({ id });
+}
+
+void Model::stopLoop (int id)
+{
+    if (! isPadLooping (id)) return;
+    if (auto* p = getPad (id)) sendCmd (Command::Stop, p->slot, 1);
+    activeLoops.erase (id);
+    listeners.call ([id] (Listener& l) { l.padsChanged ({ id }); });
+}
+
+void Model::stopVoice (int id)
+{
+    if (auto* p = getPad (id)) sendCmd (Command::Stop, p->slot, 2);
+    activeVoices.erase (id);
+}
+
+void Model::stopAll()
+{
+    sendCmd (Command::StopAll, -1, 0);
+    std::vector<int> ids;
+    for (auto& [id, info] : activeLoops) ids.push_back (id);
+    activeLoops.clear();
+    activeVoices.clear();
+    listeners.call ([&ids] (Listener& l) { l.padsChanged (ids); });
+}
+
+void Model::selectPad (int id)
+{
+    if (selectedPadId == id && selectedIds.size() == 1 && selectedIds.count (id)) return;
+    selectedPadId = id;
+    selectedIds = { id };
+    notifySelection();
+}
+
+void Model::togglePadSelection (int id)
+{
+    if (selectedIds.count (id))
+    {
+        selectedIds.erase (id);
+        if (selectedPadId == id)
+            selectedPadId = ! selectedIds.empty() ? *selectedIds.rbegin() : (! pads.empty() ? pads.front().id : -1);
+    }
+    else
+    {
+        selectedIds.insert (id);
+        selectedPadId = id;
+    }
+    notifySelection();
+}
+
+void Model::setSelection (std::set<int> ids, int primary)
+{
+    selectedIds = std::move (ids);
+    if (primary >= 0) selectedPadId = primary;
+    else if (! selectedIds.empty() && ! selectedIds.count (selectedPadId)) selectedPadId = *selectedIds.begin();
+    notifySelection();
+}
+
+Pad& Model::createPad (const String& name, float x, float y)
+{
+    Pad p;
+    p.id = nextPadId++;
+    p.name = name.isNotEmpty() ? name : "Pad " + String (p.id);
+    p.x = p.homeX = x;
+    p.y = p.homeY = y;
+    pads.push_back (p);
+    return pads.back();
+}
+
+void Model::populateInitialGrid()
+{
+    // Mismo algoritmo que el HTML, sobre un tamaño de referencia fijo (estado determinista)
+    const float W = REFERENCE_ARENA_W, H = REFERENCE_ARENA_H, half = FIXED_PAD_SIZE / 2.0f;
+    const float step = FIXED_PAD_SIZE + INITIAL_GRID_GAP;
+    const float safeLeft = std::max (PERIMETER_MARGIN, LEFT_SCALE_CLEARANCE) + half;
+    const float safeRight = W - PERIMETER_MARGIN - half;
+    const float safeTop = std::max (PERIMETER_MARGIN, VERTICAL_LABEL_CLEARANCE) + half;
+    const float safeBottom = H - std::max (PERIMETER_MARGIN, VERTICAL_LABEL_CLEARANCE) - half;
+    const float usableW = std::max ((float) FIXED_PAD_SIZE, safeRight - safeLeft);
+    const float usableH = std::max ((float) FIXED_PAD_SIZE, safeBottom - safeTop);
+    const int cols = std::max (1, (int) std::floor ((usableW - FIXED_PAD_SIZE) / step) + 1);
+    const int rows = std::max (1, (int) std::floor ((usableH - FIXED_PAD_SIZE) / step) + 1);
+    const float gridW = (cols - 1) * step + FIXED_PAD_SIZE, gridH = (rows - 1) * step + FIXED_PAD_SIZE;
+    const float startCx = (safeLeft + safeRight) / 2 - gridW / 2 + half;
+    const float startCy = (safeTop + safeBottom) / 2 - gridH / 2 + half;
+    const float left = half, right = W - half, top = half, bottom = H - half;
+    const float cx0 = (left + right) / 2, cy0 = (top + bottom) / 2, halfW = (right - left) / 2, halfH = (bottom - top) / 2;
+
+    pads.clear();
+    nextPadId = 1;
+    for (int r = 0; r < rows; ++r)
+        for (int c = 0; c < cols && (int) pads.size() < MAX_PADS; ++c)
+        {
+            const float cx = startCx + c * step, cy = startCy + r * step;
+            createPad ("Pad " + String (nextPadId), jlimit (-1.0f, 1.0f, (cx - cx0) / halfW), jlimit (-1.0f, 1.0f, -(cy - cy0) / halfH));
+        }
+    selectedPadId = pads.empty() ? -1 : pads.front().id;
+    selectedIds = { selectedPadId };
+    syncPads();
+}
+
+void Model::addNewPad()
+{
+    if ((int) pads.size() >= MAX_PADS) { notifyToast ("Maximum of " + String (MAX_PADS) + " pads reached."); return; }
+    const double angle = (double) pads.size() * 1.15, radius = 0.24;
+    auto& p = createPad ("Pad " + String (nextPadId),
+                         (float) std::round (std::cos (angle) * radius * 100) / 100.0f,
+                         (float) std::round (std::sin (angle) * radius * 100) / 100.0f);
+    const int id = p.id;
+    selectedPadId = id;
+    selectedIds = { id };
+    syncPads();
+    notifySelection();
+    notifyToast ("Added \"" + getPad (id)->name + "\"");
+}
+
+void Model::clonePad (int id, float dxNorm)
+{
+    Pad* src = getPad (id);
+    if (src == nullptr) return;
+    if ((int) pads.size() >= MAX_PADS) { notifyToast ("Maximum of " + String (MAX_PADS) + " pads reached."); return; }
+    Pad copy = *src;
+    float nx = src->x + dxNorm;
+    if (nx > 1) nx = src->x - dxNorm;
+    copy.id = nextPadId++;
+    copy.x = copy.homeX = jlimit (-1.0f, 1.0f, nx);
+    copy.homeY = copy.y;
+    copy.locked = false;
+    copy.slot = -1;
+    const String name = copy.name;
+    pads.push_back (copy);
+    selectedPadId = copy.id;
+    selectedIds = { copy.id };
+    syncPads();
+    notifySelection();
+    notifyToast ("Cloned \"" + name + "\"");
+}
+
+void Model::removePads (const std::vector<int>& ids)
+{
+    if (ids.empty()) return;
+    std::set<int> rm (ids.begin(), ids.end());
+    for (int id : ids) { stopLoop (id); stopVoice (id); selectedIds.erase (id); }
+    pads.erase (std::remove_if (pads.begin(), pads.end(), [&rm] (const Pad& p) { return rm.count (p.id) > 0; }), pads.end());
+    if (rm.count (selectedPadId) || getPad (selectedPadId) == nullptr)
+    {
+        selectedPadId = ! selectedIds.empty() ? *selectedIds.begin() : (! pads.empty() ? pads.front().id : -1);
+        if (selectedIds.empty() && selectedPadId >= 0) selectedIds = { selectedPadId };
+    }
+    syncPads();
+    notifySelection();
+}
+
+void Model::deleteSelectedPads()
+{
+    auto targets = targetPads();
+    if (targets.empty()) { notifyToast ("No pads selected to delete."); return; }
+    std::vector<int> ids;
+    for (auto* p : targets) ids.push_back (p->id);
+    const String firstName = targets.front()->name;
+    selectedIds.clear();
+    removePads (ids);
+    notifyToast (ids.size() == 1 ? "Deleted \"" + firstName + "\"" : "Deleted " + String ((int) ids.size()) + " pads");
+}
+
+void Model::resetPadPositions()
+{
+    if (pads.empty()) { notifyToast ("No pads on the arena."); return; }
+    int moved = 0, locked = 0;
+    std::vector<int> ids;
+    for (auto& p : pads)
+    {
+        if (p.locked) { ++locked; continue; }
+        p.x = p.homeX; p.y = p.homeY;
+        ids.push_back (p.id);
+        ++moved;
+    }
+    padsChanged (ids);
+    notifyToast ("Reset " + String (moved) + " pad" + (moved == 1 ? "" : "s") + " to initial position"
+                 + (locked > 0 ? String::fromUTF8 (" \xc2\xb7 ") + String (locked) + " locked kept in place" : String()));
+}
+
+void Model::randomiseLocations (float minX, float maxX, float minY, float maxY, bool hasSelection)
+{
+    if (pads.empty()) { notifyToast ("No pads on the arena."); return; }
+    std::vector<Pad*> region;
+    if (hasSelection) region = targetPads(); else for (auto& p : pads) region.push_back (&p);
+    std::vector<int> ids;
+    int lockedSkipped = 0;
+    auto& rnd = Random::getSystemRandom();
+    for (auto* p : region)
+    {
+        if (p->locked) { ++lockedSkipped; continue; }
+        p->x = jlimit (-1.0f, 1.0f, minX + rnd.nextFloat() * std::max (0.0f, maxX - minX));
+        p->y = jlimit (-1.0f, 1.0f, minY + rnd.nextFloat() * std::max (0.0f, maxY - minY));
+        ids.push_back (p->id);
+    }
+    if (ids.empty()) { notifyToast ("All target pads are locked."); return; }
+    padsChanged (ids);
+    const int n = (int) ids.size();
+    notifyToast ((hasSelection ? "Randomised " + String (n) + " selected pad" + (n == 1 ? "" : "s") + " within selected area"
+                               : "Randomised all " + String (n) + " pad" + (n == 1 ? "" : "s") + " across the arena")
+                 + (lockedSkipped > 0 ? String::fromUTF8 (" \xc2\xb7 ") + String (lockedSkipped) + " locked kept in place" : String()));
+}
+
+void Model::setPadReverse (Pad& p, bool on)
+{
+    // El motor nuevo cambia de sentido sin reiniciar el loop
+    p.reverse = on;
+    padsChanged ({ p.id });
+}
+
+void Model::setPadLoop (Pad& p, bool on)
+{
+    p.loop = on;
+    if (! on && isPadLooping (p.id)) stopLoop (p.id);
+    padsChanged ({ p.id });
+}
+
+void Model::assignSampleToTargets (int sampleId)
+{
+    auto targets = targetPads();
+    if (targets.empty()) return;
+    SampleItem* item = getSample (sampleId);
+    if (item != nullptr) lastSelectedSampleId = item->id;
+    std::vector<int> ids;
+    for (auto* p : targets)
+    {
+        if (isPadLooping (p->id)) stopLoop (p->id);
+        p->sampleId = item != nullptr ? item->id : 0;
+        p->pending.reset();
+        p->trimStart = 0; p->trimEnd = 1;
+        if (item != nullptr) p->name = item->name.substring (0, 20);
+        ids.push_back (p->id);
+    }
+    padsChanged (ids);
+    if (item != nullptr)
+    {
+        if (targets.size() == 1) triggerPadAction (targets.front()->id);
+        else notifyToast ("Assigned \"" + item->name + "\" to " + String ((int) targets.size()) + " selected pads");
+    }
+}
+
+// ---------------------------------------------------------------- librería
+static bool isAudioFile (const File& f)
+{
+    return f.hasFileExtension ("wav;mp3;ogg;flac;aiff;aif;m4a;aac;opus;webm");
+}
+
+void Model::importAudioFiles (const Array<File>& filesIn)
+{
+    Array<File> files;
+    for (auto& f : filesIn) if (f.existsAsFile() && isAudioFile (f)) files.add (f);
+    if (files.isEmpty()) { notifyToast ("No valid audio files found."); return; }
+    struct NaturalSort { static int compareElements (const File& a, const File& b) { return a.getFileName().compareNatural (b.getFileName()); } };
+    NaturalSort sorter;
+    files.sort (sorter);
+    loadFilesAsync (files, true);
+}
+
+void Model::loadFilesAsync (Array<File> files, bool userImport)
+{
+    WeakReference<Model> weak (this);
+    auto* fmt = &formats;
+    loader.addJob ([weak, files, userImport, fmt]
+    {
+        auto items = std::make_shared<std::vector<std::unique_ptr<SampleItem>>>();
+        for (auto& f : files)
+        {
+            std::unique_ptr<AudioFormatReader> reader (fmt->createReaderFor (f));
+            if (reader == nullptr || reader->lengthInSamples < 2 || reader->sampleRate <= 0) continue;
+            const int len = (int) std::min<int64> (reader->lengthInSamples, (int64) std::numeric_limits<int>::max() / 2);
+            const int nch = std::min (2, (int) reader->numChannels);
+            AudioBuffer<float> buf (nch, len);
+            if (! reader->read (&buf, 0, len, 0, true, nch > 1)) continue;
+            auto item = std::make_unique<SampleItem>();
+            item->name = f.getFileNameWithoutExtension();
+            item->path = f.getFullPathName();
+            item->duration = len / reader->sampleRate;
+            auto d = std::make_unique<SampleData>();
+            d->len = len; d->sr = reader->sampleRate; d->stereo = nch > 1;
+            d->c0.assign (buf.getReadPointer (0), buf.getReadPointer (0) + len);
+            if (nch > 1) d->c1.assign (buf.getReadPointer (1), buf.getReadPointer (1) + len);
+            const int block = std::max (1, len / NUM_PEAKS);
+            for (int i = 0; i < NUM_PEAKS; ++i)
+            {
+                float mx = 0;
+                for (int j = i * block, e = std::min (len, j + block); j < e; ++j) mx = std::max (mx, std::abs (d->c0[(size_t) j]));
+                item->peaks[(size_t) i] = mx;
+            }
+            item->data = std::move (d);
+            items->push_back (std::move (item));
+        }
+        const int numFiles = files.size();
+        MessageManager::callAsync ([weak, items, userImport, numFiles]
+        {
+            if (auto* m = weak.get()) m->onFilesLoaded (std::move (*items), userImport, numFiles);
+        });
+    });
+}
+
+void Model::onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, bool userImport, int numFiles)
+{
+    if (items.empty())
+    {
+        if (userImport) notifyToast ("Could not decode any audio file.");
+        return;
+    }
+    std::vector<SampleItem*> added;
+    for (auto& it : items)
+    {
+        if (freeSampleSlots.empty()) break;
+        it->id = nextSampleId++;
+        it->dspSlot = freeSampleSlots.back();
+        freeSampleSlots.pop_back();
+        dsp.samples[it->dspSlot].store (it->data.get(), std::memory_order_release);
+        added.push_back (it.get());
+        library.push_back (std::move (it));
+    }
+    const int relinked = relinkPendingPads();
+    listeners.call ([] (Listener& l) { l.libraryChanged(); });
+    std::vector<int> all;
+    for (auto& p : pads) all.push_back (p.id);
+
+    if (! userImport || added.empty()) { padsChanged (all); return; }
+
+    lastSelectedSampleId = added.front()->id;
+    const int n = (int) added.size();
+    if (numFiles > 1)
+    {
+        if (relinked == 0)
+        {
+            size_t idx = 0;
+            for (auto& p : pads)
+            {
+                if (getSample (p.sampleId) != nullptr || p.pending) continue;
+                if (idx >= added.size()) break;
+                p.sampleId = added[idx]->id; p.name = added[idx]->name.substring (0, 20);
+                p.trimStart = 0; p.trimEnd = 1;
+                ++idx;
+            }
+        }
+        padsChanged (all);
+        notifyToast (relinked > 0 ? "Imported " + String (n) + " sound" + (n == 1 ? "" : "s") + String::fromUTF8 (" \xc2\xb7 ") + String (relinked) + " pads linked to the session."
+                                  : "Imported " + String (n) + " sounds: added to the library and assigned to empty pads.");
+    }
+    else if (relinked > 0)
+    {
+        padsChanged (all);
+        notifyToast (String (n) + " audio file added" + String::fromUTF8 (" \xc2\xb7 ") + String (relinked) + " pads linked to the session.");
+    }
+    else
+    {
+        auto targets = targetPads();
+        for (auto* p : targets)
+        {
+            if (isPadLooping (p->id)) stopLoop (p->id);
+            p->sampleId = added.front()->id; p->pending.reset();
+            p->name = added.front()->name.substring (0, 20);
+            p->trimStart = 0; p->trimEnd = 1;
+        }
+        padsChanged (all);
+        if (targets.size() == 1) triggerPadAction (targets.front()->id);
+        notifyToast (targets.size() > 1 ? "Loaded \"" + added.front()->name + "\" into " + String ((int) targets.size()) + " selected pads"
+                                        : "Loaded \"" + added.front()->name + "\" (" + String (added.front()->duration, 2) + "s)");
+    }
+}
+
+SampleItem* Model::findSampleForRef (const SampleRef& ref)
+{
+    if (ref.name.isEmpty()) return nullptr;
+    SampleItem* best = nullptr;
+    for (auto& s : library)
+    {
+        if (! s->name.equalsIgnoreCase (ref.name)) continue;
+        if (best == nullptr || (ref.duration > 0 && std::abs (s->duration - ref.duration) < std::abs (best->duration - ref.duration)))
+            best = s.get();
+    }
+    return best;
+}
+
+int Model::relinkPendingPads()
+{
+    int count = 0;
+    for (auto& p : pads)
+    {
+        if (p.sampleId > 0 || ! p.pending) continue;
+        if (auto* item = findSampleForRef (*p.pending)) { p.sampleId = item->id; p.pending.reset(); ++count; }
+    }
+    return count;
+}
+
+void Model::deleteAllSamples()
+{
+    const int count = (int) library.size();
+    if (count == 0) return;
+    stopAll();
+    for (auto& it : library)
+    {
+        it->data->retired.store (true, relaxed);
+        dsp.samples[it->dspSlot].store (nullptr, std::memory_order_release);
+        freeSampleSlots.push_back (it->dspSlot);
+        graveyard.push_back (std::move (it));
+    }
+    graveyardSerial = dsp.status.serial.load (relaxed);
+    library.clear();
+    lastSelectedSampleId = 0;
+    std::vector<int> ids;
+    for (auto& p : pads) { p.sampleId = 0; ids.push_back (p.id); }
+    padsChanged (ids);
+    listeners.call ([] (Listener& l) { l.libraryChanged(); });
+    notifyToast ("Deleted " + String (count) + " sample" + (count == 1 ? "" : "s") + " from the library.");
+}
+
+// ---------------------------------------------------------------- sesiones
+var Model::toSessionJson() const
+{
+    auto root = std::make_unique<DynamicObject>();
+    root->setProperty ("app", SESSION_APP_ID);
+    root->setProperty ("version", SESSION_VERSION);
+    root->setProperty ("savedAt", Time::getCurrentTime().toISO8601 (true));
+    auto global = std::make_unique<DynamicObject>();
+    global->setProperty ("pitchMin", (int) pitchMin());
+    global->setProperty ("pitchMax", (int) apvts.getRawParameterValue ("pitchMax")->load());
+    global->setProperty ("masterVolumeDb", std::round (apvts.getRawParameterValue ("masterVolume")->load() * 10) / 10);
+    global->setProperty ("backgroundColor", colourToHex (background));
+    global->setProperty ("snapToGrid", snapToGrid);
+    global->setProperty ("loopXfade", apvts.getRawParameterValue ("loopXfade")->load() >= 0.5f);
+    global->setProperty ("padAnimation", padAnimation);
+    root->setProperty ("global", var (global.release()));
+    auto params = std::make_unique<DynamicObject>();
+    for (const auto& d : PARAMS) params->setProperty (d.id, apvts.getRawParameterValue (d.id)->load());
+    root->setProperty ("params", var (params.release()));
+    root->setProperty ("selectedPadIndex", std::max (0, padIndex (selectedPadId) - 1));
+    Array<var> padArr;
+    auto r4 = [] (double v) { return std::round (v * 10000) / 10000; };
+    for (const auto& p : pads)
+    {
+        auto o = std::make_unique<DynamicObject>();
+        o->setProperty ("name", p.name);
+        const SampleItem* item = nullptr;
+        for (auto& s : library) if (s->id == p.sampleId) item = s.get();
+        if (item != nullptr || p.pending)
+        {
+            auto s = std::make_unique<DynamicObject>();
+            s->setProperty ("name", item ? item->name : p.pending->name);
+            s->setProperty ("duration", r4 (item ? item->duration : p.pending->duration));
+            const String path = item ? item->path : p.pending->path;
+            if (path.isNotEmpty()) s->setProperty ("path", path);
+            o->setProperty ("sample", var (s.release()));
+        }
+        else o->setProperty ("sample", var());
+        o->setProperty ("normX", r4 (p.x));
+        o->setProperty ("normY", r4 (p.y));
+        o->setProperty ("volumeDb", std::round (p.volumeDb * 10) / 10);
+        o->setProperty ("retrigger", p.retrigger);
+        o->setProperty ("loop", p.loop);
+        o->setProperty ("reverse", p.reverse);
+        o->setProperty ("locked", p.locked);
+        o->setProperty ("trimStart", r4 (p.trimStart));
+        o->setProperty ("trimEnd", r4 (p.trimEnd));
+        padArr.add (var (o.release()));
+    }
+    root->setProperty ("pads", padArr);
+    return var (root.release());
+}
+
+void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing)
+{
+    stopAll();
+    pads.clear();
+    nextPadId = 1;
+    int missing = 0;
+    Array<File> toLoad;
+    const auto* arr = padsVar.getArray();
+    for (int i = 0; arr != nullptr && i < arr->size() && i < MAX_PADS; ++i)
+    {
+        const var& v = arr->getReference (i);
+        const float ts = (float) clampNum (v["trimStart"], 0, 1 - MIN_TRIM_GAP, 0);
+        const float te = (float) clampNum (v["trimEnd"], ts + MIN_TRIM_GAP, 1, 1);
+        String name = v["name"].toString();
+        if (name.isEmpty()) name = "Pad " + String (i + 1);
+        auto& p = createPad (name.substring (0, 24), (float) clampNum (v["normX"], -1, 1, 0), (float) clampNum (v["normY"], -1, 1, 0));
+        p.volumeDb = (float) clampNum (v["volumeDb"], -60, 6, -1.4);
+        p.retrigger = (bool) v["retrigger"];
+        p.loop = v["loop"].isVoid() ? true : (bool) v["loop"];
+        p.reverse = (bool) v["reverse"];
+        p.locked = (bool) v["locked"];
+        p.trimStart = ts; p.trimEnd = te;
+        const var& s = v["sample"];
+        if (s.isObject() && s["name"].toString().isNotEmpty())
+        {
+            SampleRef ref { s["name"].toString().substring (0, 160), clampNum (s["duration"], 0, 86400, 0), s["path"].toString() };
+            if (auto* item = findSampleForRef (ref)) p.sampleId = item->id;
+            else
+            {
+                p.pending = ref;
+                ++missing;
+                const File f (ref.path);
+                if (ref.path.isNotEmpty() && File::isAbsolutePath (ref.path) && f.existsAsFile() && ! toLoad.contains (f)) toLoad.add (f);
+            }
+        }
+    }
+    const int idx = jlimit (0, std::max (0, (int) pads.size() - 1), selectedIndex);
+    selectedPadId = pads.empty() ? -1 : pads[(size_t) idx].id;
+    selectedIds.clear();
+    if (selectedPadId >= 0) selectedIds.insert (selectedPadId);
+    syncPads();
+    notifySelection();
+    notifySettings();
+    if (! toLoad.isEmpty() && loadMissing) loadFilesAsync (toLoad, false);
+    const int n = (int) pads.size();
+    notifyToast (missing > 0 && toLoad.isEmpty()
+                     ? "Session loaded: " + String (n) + " pads. " + String (missing) + " sample" + (missing == 1 ? "" : "s") + " missing: import them and they will link automatically."
+                     : "Session loaded: " + String (n) + " pad" + (n == 1 ? "" : "s") + ".");
+}
+
+bool Model::applySessionJson (const var& data, String& error)
+{
+    if (! data.isObject() || data["app"].toString() != SESSION_APP_ID) { error = "Not a Lauki session."; return false; }
+    if (data["pads"].getArray() == nullptr || data["pads"].getArray()->isEmpty()) { error = "The session has no pads."; return false; }
+    const var& g = data["global"];
+    int pmin = (int) std::lround (clampNum (g["pitchMin"], -36, 36, -12));
+    int pmax = (int) std::lround (clampNum (g["pitchMax"], -36, 36, 12));
+    if (pmin >= pmax) { pmin = -12; pmax = 12; }
+    setParam (apvts, "pitchMin", (float) pmin);
+    setParam (apvts, "pitchMax", (float) pmax);
+    setParam (apvts, "masterVolume", (float) clampNum (g["masterVolumeDb"], -60, 6, 0));
+    setParam (apvts, "loopXfade", (bool) g["loopXfade"] ? 1.0f : 0.0f);
+    background = hexToColour (g["backgroundColor"].toString(), Colours::white);
+    snapToGrid = (bool) g["snapToGrid"];
+    padAnimation = g["padAnimation"].isVoid() ? true : (bool) g["padAnimation"];
+    restorePads (data["pads"], (int) clampNum (data["selectedPadIndex"], 0, MAX_PADS, 0));
+    return true;
+}
+
+void Model::loadSessionFiles (const Array<File>& files)
+{
+    int added = 0, lastIdx = -1;
+    for (auto& f : files)
+    {
+        if (! f.hasFileExtension ("json")) continue;
+        const var data = JSON::parse (f.loadFileAsString());
+        if (! data.isObject() || data["app"].toString() != SESSION_APP_ID || data["pads"].getArray() == nullptr) continue;
+        const String name = f.getFileNameWithoutExtension();
+        int idx = -1;
+        for (size_t i = 0; i < sessions.size(); ++i) if (sessions[i].name == name) idx = (int) i;
+        if (idx < 0) { sessions.push_back ({ name, data }); idx = (int) sessions.size() - 1; }
+        else sessions[(size_t) idx].data = data;
+        lastIdx = idx;
+        ++added;
+    }
+    if (added == 0) { notifyToast ("No valid Lauki sessions found in the selection."); return; }
+    if (added == 1)
+    {
+        activeSession = lastIdx;
+        String err;
+        applySessionJson (sessions[(size_t) lastIdx].data, err);
+    }
+    else notifyToast ("Loaded " + String (added) + " sessions into the pulldown menu.");
+    listeners.call ([] (Listener& l) { l.sessionsChanged(); });
+}
+
+// ---------------------------------------------------------------- estado del plugin
+ValueTree Model::toValueTree() const
+{
+    ValueTree v ("MODEL");
+    v.setProperty ("guidesVisible", guidesVisible, nullptr);
+    v.setProperty ("session", JSON::toString (toSessionJson(), true), nullptr);
+    ValueTree lib ("LIBRARY");
+    for (auto& s : library)
+    {
+        ValueTree e ("SAMPLE");
+        e.setProperty ("name", s->name, nullptr);
+        e.setProperty ("path", s->path, nullptr);
+        e.setProperty ("duration", s->duration, nullptr);
+        lib.appendChild (e, nullptr);
+    }
+    v.appendChild (lib, nullptr);
+    return v;
+}
+
+void Model::fromValueTree (const ValueTree& v)
+{
+    if (! v.hasType ("MODEL")) return;
+    guidesVisible = (bool) v.getProperty ("guidesVisible", true);
+    const var data = JSON::parse (v.getProperty ("session").toString());
+    if (data.isObject())
+    {
+        const var& g = data["global"];
+        background = hexToColour (g["backgroundColor"].toString(), Colours::white);
+        snapToGrid = (bool) g["snapToGrid"];
+        padAnimation = g["padAnimation"].isVoid() ? true : (bool) g["padAnimation"];
+        restorePads (data["pads"], (int) clampNum (data["selectedPadIndex"], 0, MAX_PADS, 0), false);
+    }
+    // Recargar la librería completa (también samples no usados por ningún pad) + los que pidan los pads
+    StringArray paths;
+    for (auto e : v.getChildWithName ("LIBRARY")) paths.add (e.getProperty ("path").toString());
+    for (auto& p : pads) if (p.pending) paths.add (p.pending->path);
+    Array<File> files;
+    for (auto& path : paths)
+    {
+        bool already = false;
+        for (auto& s : library) already |= s->path == path;
+        if (already || path.isEmpty() || ! File::isAbsolutePath (path)) continue;
+        const File f (path);
+        if (f.existsAsFile() && ! files.contains (f)) files.add (f);
+    }
+    if (! files.isEmpty()) loadFilesAsync (files, false);
+}
+
+} // namespace lauki

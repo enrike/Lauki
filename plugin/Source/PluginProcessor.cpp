@@ -1,0 +1,161 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+using namespace juce;
+
+LaukiProcessor::LaukiProcessor()
+    : AudioProcessor (BusesProperties().withOutput ("Output", AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "PARAMS", lauki::createParameterLayout())
+{
+    pMaster   = apvts.getRawParameterValue ("masterVolume");
+    pPitchMin = apvts.getRawParameterValue ("pitchMin");
+    pPitchMax = apvts.getRawParameterValue ("pitchMax");
+    pXfade    = apvts.getRawParameterValue ("loopXfade");
+    midiEvents.reserve (4096);
+    writerThread.startThread();
+}
+
+LaukiProcessor::~LaukiProcessor()
+{
+    stopRecording();
+    writerThread.stopThread (2000);
+}
+
+void LaukiProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+{
+    currentSampleRate = sampleRate;
+    midiEvents.reserve ((size_t) std::max (4096, samplesPerBlock));
+    monoScratch.setSize (2, std::max (1, samplesPerBlock) * 2, false, true, false);
+    dsp.prepare (sampleRate);
+}
+
+void LaukiProcessor::releaseResources() {}
+
+bool LaukiProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    const auto out = layouts.getMainOutputChannelSet();
+    return out == AudioChannelSet::stereo() || out == AudioChannelSet::mono();
+}
+
+void LaukiProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
+{
+    ScopedNoDenormals noDenormals;
+    const int n = buffer.getNumSamples();
+    for (int ch = 0; ch < buffer.getNumChannels(); ++ch) buffer.clear (ch, 0, n);
+
+    // MIDI → eventos con posición (precisión de muestra); sin reservar memoria
+    midiEvents.clear();
+    for (const auto meta : midi)
+    {
+        if (midiEvents.size() == midiEvents.capacity()) break;
+        const auto* d = meta.data;
+        if (meta.numBytes < 1) continue;
+        midiEvents.push_back ({ jlimit (0, n - 1, meta.samplePosition), d[0],
+                                (uint8_t) (meta.numBytes > 1 ? d[1] : 0), (uint8_t) (meta.numBytes > 2 ? d[2] : 0) });
+    }
+
+    lauki::Params p;
+    p.masterDb = pMaster->load (std::memory_order_relaxed);
+    p.pitchMin = pPitchMin->load (std::memory_order_relaxed);
+    p.pitchMax = std::max (pPitchMax->load (std::memory_order_relaxed), p.pitchMin + 1.0f);
+    p.loopXfade = pXfade->load (std::memory_order_relaxed) >= 0.5f;
+
+    float* L = buffer.getWritePointer (0);
+    float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
+    if (R != nullptr)
+        dsp.process (L, R, n, p, midiEvents.data(), (int) midiEvents.size());
+    else
+    {
+        // salida mono: mezclar L+R a la mitad (buffer preparado en prepareToPlay)
+        if (monoScratch.getNumSamples() < n) { buffer.clear(); return; }
+        monoScratch.clear (0, n);
+        float* sL = monoScratch.getWritePointer (0);
+        float* sR = monoScratch.getWritePointer (1);
+        dsp.process (sL, sR, n, p, midiEvents.data(), (int) midiEvents.size());
+        for (int i = 0; i < n; ++i) L[i] = 0.5f * (sL[i] + sR[i]);
+    }
+
+    if (recording.load (std::memory_order_relaxed))
+    {
+        const SpinLock::ScopedTryLockType lock (writerLock);
+        if (lock.isLocked() && threadedWriter != nullptr)
+        {
+            const float* chans[2] = { L, R != nullptr ? R : L };
+            if (threadedWriter->write (chans, n)) recordedSamples.fetch_add (n, std::memory_order_relaxed);
+        }
+    }
+    midi.clear();
+}
+
+// ---------------------------------------------------------------- grabación
+bool LaukiProcessor::startRecording (File& fileOut, String& error)
+{
+    stopRecording();
+    auto dir = File::getSpecialLocation (File::userMusicDirectory).getChildFile ("Lauki");
+    if (! dir.createDirectory()) { error = "Cannot create " + dir.getFullPathName(); return false; }
+    fileOut = dir.getChildFile ("lauki_" + Time::getCurrentTime().formatted ("%Y_%m_%d_%H_%M_%S") + ".wav")
+                 .getNonexistentSibling();
+    std::unique_ptr<OutputStream> stream = std::make_unique<FileOutputStream> (fileOut);
+    if (static_cast<FileOutputStream*> (stream.get())->failedToOpen()) { error = "Cannot write " + fileOut.getFullPathName(); return false; }
+    WavAudioFormat wav;
+    auto writer = wav.createWriterFor (stream, AudioFormatWriterOptions{}
+                                                   .withSampleRate (currentSampleRate)
+                                                   .withNumChannels (2)
+                                                   .withBitsPerSample (24));
+    if (writer == nullptr) { error = "Cannot create WAV writer"; return false; }
+    auto tw = std::make_unique<AudioFormatWriter::ThreadedWriter> (writer.release(), writerThread, 65536);
+    {
+        const SpinLock::ScopedLockType lock (writerLock);
+        threadedWriter = std::move (tw);
+    }
+    recordedSamples = 0;
+    recording = true;
+    return true;
+}
+
+void LaukiProcessor::stopRecording()
+{
+    recording = false;
+    std::unique_ptr<AudioFormatWriter::ThreadedWriter> old;
+    {
+        const SpinLock::ScopedLockType lock (writerLock);
+        old = std::move (threadedWriter);
+    }
+    old.reset(); // vacía el buffer y cierra el fichero
+}
+
+double LaukiProcessor::recordingSeconds() const
+{
+    return (double) recordedSamples.load() / currentSampleRate;
+}
+
+// ---------------------------------------------------------------- estado
+void LaukiProcessor::getStateInformation (MemoryBlock& destData)
+{
+    ValueTree root ("LAUKISTATE");
+    root.setProperty ("version", 1, nullptr);
+    root.appendChild (apvts.copyState(), nullptr);
+    root.appendChild (model.toValueTree(), nullptr);
+    if (auto xml = root.createXml()) copyXmlToBinary (*xml, destData);
+}
+
+void LaukiProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    auto xml = getXmlFromBinary (data, sizeInBytes);
+    if (xml == nullptr) return;
+    auto root = ValueTree::fromXml (*xml);
+    if (! root.hasType ("LAUKISTATE")) return;
+    auto params = root.getChildWithName (apvts.state.getType());
+    if (params.isValid()) apvts.replaceState (params);
+    auto m = root.getChildWithName ("MODEL");
+    if (m.isValid())
+    {
+        // el host puede llamar desde otro hilo: el modelo vive en el hilo de mensajes
+        if (MessageManager::getInstance()->isThisTheMessageThread()) model.fromValueTree (m);
+        else MessageManager::callAsync ([this, m] { model.fromValueTree (m); });
+    }
+}
+
+AudioProcessorEditor* LaukiProcessor::createEditor() { return new LaukiEditor (*this); }
+
+AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new LaukiProcessor(); }

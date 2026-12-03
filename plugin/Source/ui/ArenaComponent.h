@@ -1,0 +1,107 @@
+// Lauki — mesa espacial: rejilla de pitch/pan, pads, barrido, arrastre, selección, menú contextual
+#pragma once
+
+#include "../Model.h"
+#include "LaukiLookAndFeel.h"
+
+namespace lauki
+{
+
+class Toast : public juce::Component, private juce::Timer
+{
+public:
+    Toast() { setInterceptsMouseClicks (false, false); }
+    void show (const juce::String& msg);
+    void paint (juce::Graphics&) override;
+    std::function<void()> relayout;
+    juce::String text;
+private:
+    void timerCallback() override;
+    double shownAt = 0;
+    float alpha = 1;
+};
+
+class ArenaComponent : public juce::Component,
+                       public juce::TooltipClient,
+                       private Model::Listener
+{
+public:
+    explicit ArenaComponent (Model&);
+    ~ArenaComponent() override;
+
+    void tick();                        // animaciones (~15 Hz desde el Editor)
+    void showToast (const juce::String& s);
+
+    // modo mover (M, Space, botón Move)
+    bool isMoveMode() const { return spaceHeld || moveToggle; }
+    void toggleMoveMode() { moveToggle = ! moveToggle; moveModeChanged(); }
+    void setSpaceHeld (bool held);
+    std::function<void (bool)> onMoveModeChanged;
+
+    void randomise();                   // botón Randomise Loc
+    void cloneSelected (int id);
+    void invalidateGrid() { gridImage = {}; repaint(); }
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    juce::String getTooltip() override;
+
+private:
+    // Model::Listener
+    void padsStructureChanged() override { lastRects.clear(); repaint(); }
+    void padsChanged (const std::vector<int>& ids) override;
+    void selectionChanged() override { repaint(); }
+    void settingsChanged() override { invalidateGrid(); }
+    void toast (const juce::String& s) override { showToast (s); }
+    void padFlash (int id) override;
+
+    struct Bounds { float w, h, left, right, top, bottom, cx, cy, halfW, halfH; };
+    Bounds bounds() const;
+    juce::Point<float> normToPixel (float nx, float ny) const;
+    juce::Point<float> pixelToNorm (float px, float py) const;
+    juce::Rectangle<int> padRect (const Pad& p, float grow = 0) const;
+    Pad* padAt (juce::Point<float> pt);
+    int pitchStepCents() const;
+
+    void buildGrid();
+    void paintPad (juce::Graphics&, const Pad&, double now);
+    void repaintPad (const Pad& p);
+    void moveModeChanged();
+
+    void startDrag (const juce::MouseEvent&, Pad& p);
+    void activateInSweep (Pad& p, bool forceStart);
+    void openContextMenu (Pad& p, juce::Point<int> screenPos);
+
+    Model& model;
+    juce::Image gridImage;
+    float gridPitchMin = 0, gridPitchMax = 0;
+    juce::Colour gridBg;
+    bool gridGuides = true;
+
+    // interacción
+    bool spaceHeld = false, moveToggle = false;
+    bool sweeping = false, marquee = false;
+    int draggingId = -1;
+    juce::Point<float> dragOffset, marqueeStart, marqueeEnd, mousePos;
+    std::set<int> marqueeBase;
+    std::unordered_map<int, juce::Point<float>> groupStart;
+    std::vector<int> sweepTrail;
+
+    // animación
+    struct Anim { int q = -1, ph = -1; };
+    std::unordered_map<int, Anim> animState;            // pads en loop dibujados con color/cabezal
+    std::unordered_map<int, double> flashes;            // id → instante del destello
+    std::unordered_map<int, juce::Rectangle<int>> lastRects;
+
+    Toast toastComp;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ArenaComponent)
+};
+
+juce::Colour padColourFromPosition (float x, float y);
+
+} // namespace lauki

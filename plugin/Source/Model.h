@@ -1,0 +1,211 @@
+// Lauki — modelo (hilo de mensajes).
+// Equivale al estado `state` del HTML + el puente `NewEngine` hacia el DSP.
+// Vive en el AudioProcessor (persiste aunque se cierre el Editor).
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_formats/juce_audio_formats.h>
+
+#include <optional>
+#include <set>
+#include <unordered_map>
+
+#include "dsp/LaukiDSP.h"
+
+namespace lauki
+{
+
+// ---------------------------------------------------------------- parámetros
+// Tabla única de parámetros (== PARAMS del HTML) → AudioProcessorValueTreeState
+struct ParamDef
+{
+    const char* id;
+    const char* name;
+    float min, max, def, step;
+    const char* unit;
+    enum Kind { Float, Int, Bool } kind;
+};
+
+inline constexpr ParamDef PARAMS[] = {
+    { "masterVolume", "Master Volume",   -60.0f, 6.0f,  0.0f,   0.1f, "dB",     ParamDef::Float },
+    { "pitchMin",     "Pitch Range Min", -36.0f, 36.0f, -12.0f, 1.0f, "st",     ParamDef::Int },
+    { "pitchMax",     "Pitch Range Max", -36.0f, 36.0f, 12.0f,  1.0f, "st",     ParamDef::Int },
+    { "loopXfade",    "Loop Crossfade",  0.0f,   1.0f,  0.0f,   1.0f, "on/off", ParamDef::Bool },
+};
+
+juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+// ---------------------------------------------------------------- constantes de UI
+constexpr int FIXED_PAD_SIZE = 28;
+constexpr int INITIAL_GRID_GAP = 10;
+constexpr int PERIMETER_MARGIN = 20;
+constexpr int LEFT_SCALE_CLEARANCE = 56;
+constexpr int VERTICAL_LABEL_CLEARANCE = 44;
+constexpr float MIN_TRIM_GAP = 0.01f;
+constexpr int SWEEP_TRAIL_LIMIT = 24;
+constexpr int REFERENCE_ARENA_W = 860;   // rejilla inicial determinista
+constexpr int REFERENCE_ARENA_H = 620;
+constexpr int NUM_PEAKS = 120;
+
+juce::String formatDb (float db);
+juce::String formatPitch (float st);
+juce::String formatPan (float pan);
+
+struct SampleRef
+{
+    juce::String name;
+    double duration = 0;
+    juce::String path;
+};
+
+struct Pad
+{
+    int id = 0;
+    juce::String name;
+    int sampleId = 0;               // 0 = sin sample
+    float x = 0, y = 0;             // −1..1  (x = pan, y → pitch)
+    float homeX = 0, homeY = 0;
+    float volumeDb = -1.4f;
+    bool retrigger = false, loop = true, reverse = false, locked = false;
+    float trimStart = 0, trimEnd = 1;
+    std::optional<SampleRef> pending;
+    int slot = -1;                  // slot del DSP
+};
+
+struct SampleItem
+{
+    int id = 0;
+    juce::String name, path;
+    double duration = 0;
+    std::unique_ptr<SampleData> data;
+    std::array<float, NUM_PEAKS> peaks {};
+    int dspSlot = -1;
+};
+
+struct LoopInfo { float ph = 0, dps = 0; double t = 0; };
+
+class Model : private juce::Timer
+{
+public:
+    Model (LaukiDSP& dsp, juce::AudioProcessorValueTreeState& apvts);
+    ~Model() override;
+
+    struct Listener
+    {
+        virtual ~Listener() = default;
+        virtual void padsStructureChanged() {}                         // altas/bajas/orden
+        virtual void padsChanged (const std::vector<int>& /*ids*/) {}  // posición, flags, sonido
+        virtual void libraryChanged() {}
+        virtual void selectionChanged() {}
+        virtual void settingsChanged() {}
+        virtual void sessionsChanged() {}
+        virtual void toast (const juce::String&) {}
+        virtual void padFlash (int /*padId*/) {}
+    };
+    void addListener (Listener* l) { listeners.add (l); }
+    void removeListener (Listener* l) { listeners.remove (l); }
+
+    // ---- datos ----
+    std::vector<Pad> pads;
+    std::vector<std::unique_ptr<SampleItem>> library;
+    int selectedPadId = -1;
+    std::set<int> selectedIds;
+    int lastSelectedSampleId = 0;
+    bool snapToGrid = false, guidesVisible = true, padAnimation = true;
+    juce::Colour background { 0xffffffff };
+
+    Pad* getPad (int id);
+    int padIndex (int id) const;          // 1-based (como en la UI), 0 = no existe
+    SampleItem* getSample (int id);
+    Pad* selectedPad() { return getPad (selectedPadId); }
+    std::vector<Pad*> targetPads();       // pads seleccionados
+
+    float pitchMin() const;
+    float pitchMax() const;
+    float semitonesOf (const Pad& p) const;
+    float normYForSemitones (float st) const;
+
+    // ---- puente con el DSP (== NewEngine) ----
+    void padChanged (Pad& p);                         // escribe la tabla del DSP
+    void padsChanged (const std::vector<int>& ids);   // padChanged + aviso a la UI
+    void syncPads();                                  // altas/bajas/orden
+    bool isPadLooping (int id) const { return activeLoops.count (id) > 0; }
+    bool isPadSounding (int id) const { return activeLoops.count (id) > 0 || activeVoices.count (id) > 0; }
+    float getLoopPhase (int id) const;
+    const std::unordered_map<int, LoopInfo>& loops() const { return activeLoops; }
+    bool hasActivity() const { return ! activeLoops.empty() || ! activeVoices.empty(); }
+    void takePeaks (float& l, float& r);
+
+    // ---- acciones (== funciones del HTML) ----
+    void triggerPadAction (int id, bool forceStart = false);
+    void stopLoop (int id);
+    void stopVoice (int id);
+    void stopAll();
+    void selectPad (int id);
+    void togglePadSelection (int id);
+    void setSelection (std::set<int> ids, int primary);
+    void addNewPad();
+    void clonePad (int id, float dxNorm);
+    void removePads (const std::vector<int>& ids);
+    void deleteSelectedPads();
+    void randomiseLocations (float minX, float maxX, float minY, float maxY, bool hasSelection);
+    void resetPadPositions();
+    void setPadReverse (Pad& p, bool on);
+    void setPadLoop (Pad& p, bool on);
+    void assignSampleToTargets (int sampleId);
+    void populateInitialGrid();
+
+    // ---- librería ----
+    void importAudioFiles (const juce::Array<juce::File>& files);
+    void deleteAllSamples();
+    int relinkPendingPads();
+
+    // ---- sesiones / estado ----
+    juce::ValueTree toValueTree() const;
+    void fromValueTree (const juce::ValueTree& v);
+    juce::var toSessionJson() const;
+    bool applySessionJson (const juce::var& data, juce::String& error);
+    struct SessionEntry { juce::String name; juce::var data; };
+    std::vector<SessionEntry> sessions;
+    int activeSession = -1;
+    void loadSessionFiles (const juce::Array<juce::File>& files);
+
+    void notifySettings() { listeners.call ([] (Listener& l) { l.settingsChanged(); }); }
+    void notifySelection() { listeners.call ([] (Listener& l) { l.selectionChanged(); }); }
+    void notifyToast (const juce::String& s) { listeners.call ([&s] (Listener& l) { l.toast (s); }); }
+
+    juce::AudioFormatManager formats;
+
+private:
+    void timerCallback() override;
+    Pad& createPad (const juce::String& name, float x, float y);
+    int allocSlot();
+    void freeSlot (int s);
+    void sendCmd (Command::Type t, int slot, int arg);
+    void loadFilesAsync (juce::Array<juce::File> files, bool userImport);
+    void onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, bool userImport, int numFiles);
+    SampleItem* findSampleForRef (const SampleRef& ref);
+    void restorePads (const juce::var& padsVar, int selectedIndex, bool loadMissing = true);
+
+    LaukiDSP& dsp;
+    juce::AudioProcessorValueTreeState& apvts;
+    juce::ListenerList<Listener> listeners;
+
+    int nextPadId = 1, nextSampleId = 1;
+    std::vector<int> freeSlots, freeSampleSlots;
+    int32_t cseqSent = 0;
+    uint32_t lastSerial = 0;
+    std::unordered_map<int, LoopInfo> activeLoops;
+    std::set<int> activeVoices;
+
+    // Samples retirados: se liberan cuando el DSP confirma que ninguna voz los usa
+    std::vector<std::unique_ptr<SampleItem>> graveyard;
+    uint32_t graveyardSerial = 0;
+
+    juce::ThreadPool loader { juce::ThreadPoolOptions{}.withNumberOfThreads (1).withThreadName ("Lauki loader") };
+
+    JUCE_DECLARE_WEAK_REFERENCEABLE (Model)
+    JUCE_DECLARE_NON_COPYABLE (Model)
+};
+
+} // namespace lauki

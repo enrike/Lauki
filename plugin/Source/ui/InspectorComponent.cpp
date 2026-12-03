@@ -1,0 +1,644 @@
+#include "InspectorComponent.h"
+#include "ArenaComponent.h"
+
+namespace lauki
+{
+using namespace juce;
+
+// ---------------------------------------------------------------- RegionEditor
+void RegionEditor::setData (const SampleItem* item, float s, float e)
+{
+    const int id = item != nullptr ? item->id : 0;
+    if (id != sampleId) { sampleId = id; cache = {}; }
+    hasPeaks = item != nullptr;
+    if (item != nullptr) peaks = item->peaks;
+    if (s != ts || e != te || cache.isNull()) { ts = s; te = e; repaint(); }
+}
+
+RegionEditor::Mode RegionEditor::hitTest (float x) const
+{
+    const float w = (float) getWidth();
+    const float xs = ts * w, xe = te * w;
+    if (std::abs (x - xs) <= 7 && x <= xe - 2) return Start;
+    if (std::abs (x - xe) <= 7) return End;
+    if (std::abs (x - xs) <= 7) return Start;
+    if (x > xs && x < xe) return Band;
+    return x < xs ? Start : End;
+}
+
+void RegionEditor::paint (Graphics& g)
+{
+    const int w = getWidth(), h = getHeight();
+    const int key = sampleId * 100000 + w * 100 + h;
+    if (cache.isNull() || cacheKey != key)
+    {
+        cacheKey = key;
+        const float sc = (float) Component::getApproximateScaleFactorForComponent (this);
+        cache = Image (Image::ARGB, std::max (1, roundToInt (w * sc)), std::max (1, roundToInt (h * sc)), true);
+        Graphics cg (cache);
+        cg.addTransform (AffineTransform::scale (sc));
+        cg.fillAll (Pal::slate100);
+        if (! hasPeaks)
+        {
+            cg.setColour (Colour (0xffcbd5e1));
+            cg.drawHorizontalLine (h / 2, 0.0f, (float) w);
+        }
+        else
+        {
+            ColourGradient grad (Colour (0xff7c3aed), 0, 0, Colour (0xfff97316), (float) w, 0, false);
+            grad.addColour (0.5, Colour (0xffec4899));
+            cg.setGradientFill (grad);
+            const float bw = (float) w / NUM_PEAKS, cy = h * 0.5f;
+            for (int i = 0; i < NUM_PEAKS; ++i)
+            {
+                const float amp = std::max (0.06f, peaks[(size_t) i]) * (h * 0.82f);
+                cg.fillRect (i * bw, cy - amp / 2, std::max (1.0f, bw - 0.5f), amp);
+            }
+        }
+    }
+    g.drawImage (cache, getLocalBounds().toFloat());
+    const float xs = ts * w, xe = te * w;
+    g.setColour (Colour (0xff0f172a).withAlpha (0.35f));
+    g.fillRect (0.0f, 0.0f, xs, (float) h);
+    g.fillRect (xe, 0.0f, w - xe, (float) h);
+    g.setColour (Pal::blueLt.withAlpha (mode == Band ? 0.16f : 0.1f));
+    g.fillRect (xs, 0.0f, xe - xs, (float) h);
+    for (float x : { xs, xe })
+    {
+        auto r = Rectangle<float> (12.0f, (float) h).withCentre ({ jlimit (6.0f, w - 6.0f, x), h * 0.5f });
+        g.setColour (Pal::darker); g.fillRect (r);
+        g.setColour (Colours::white); g.drawRect (r, 1.0f);
+    }
+    g.setColour (Colour (0xffcbd5e1));
+    g.drawRect (getLocalBounds(), 1);
+}
+
+void RegionEditor::mouseMove (const MouseEvent& e)
+{
+    const auto m = hitTest (e.position.x);
+    setMouseCursor (m == Band ? MouseCursor::DraggingHandCursor : MouseCursor::LeftRightResizeCursor);
+}
+
+void RegionEditor::mouseDown (const MouseEvent& e)
+{
+    mode = hitTest (e.position.x);
+    startTs = ts; startTe = te;
+    if (mode != Band) mouseDrag (e);
+}
+
+void RegionEditor::mouseDrag (const MouseEvent& e)
+{
+    const float w = (float) std::max (1, getWidth());
+    float s = ts, en = te;
+    if (mode == Start) s = jlimit (0.0f, en - MIN_TRIM_GAP, e.position.x / w);
+    else if (mode == End) en = jlimit (s + MIN_TRIM_GAP, 1.0f, e.position.x / w);
+    else if (mode == Band)
+    {
+        const float span = startTe - startTs, d = (float) e.getDistanceFromDragStartX() / w;
+        s = startTs + d; en = startTe + d;
+        if (s < 0) { s = 0; en = span; }
+        if (en > 1) { en = 1; s = 1 - span; }
+    }
+    else return;
+    if (s != ts || en != te) { ts = s; te = en; repaint(); if (onChange) onChange (ts, te); }
+}
+
+void RegionEditor::mouseDoubleClick (const MouseEvent&)
+{
+    ts = 0; te = 1; repaint();
+    if (onChange) onChange (0, 1);
+}
+
+// ---------------------------------------------------------------- InspectorContent
+static void styleLabel (Label& l, float size, bool bold, Colour c, bool mono = false)
+{
+    l.setFont (mono ? monoFont (size, bold) : uiFont (size, bold));
+    l.setColour (Label::textColourId, c);
+    l.setBorderSize ({ 0, 0, 0, 0 });
+    l.setInterceptsMouseClicks (false, false);
+}
+
+InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, ArenaComponent& ar)
+    : model (m), apvts (a), arena (ar)
+{
+    styleLabel (padTitle, 10, true, Pal::muted);
+    styleLabel (multiLabel, 10, true, Pal::blue);
+    for (auto* c : std::initializer_list<Component*> { &padTitle, &multiLabel, &loopingTag, &reverseTag, &sourceBadge })
+        addAndMakeVisible (c);
+    loopingTag.set ("LOOPING", Badge::Green);
+    reverseTag.set (String::fromUTF8 ("\xe2\x97\x80 REV"), Badge::Violet);
+
+    nameEdit.setFont (uiFont (12.0f, true));
+    nameEdit.setColour (TextEditor::textColourId, Pal::dark);
+    nameEdit.setColour (TextEditor::highlightColourId, Pal::blueLt.withAlpha (0.3f));
+    nameEdit.setColour (TextEditor::highlightedTextColourId, Pal::dark);
+    nameEdit.setColour (CaretComponent::caretColourId, Pal::dark);
+    nameEdit.setInputRestrictions (24);
+    nameEdit.setIndents (7, 5);
+    nameEdit.onTextChange = [this]
+    {
+        if (updating) return;
+        const String v = nameEdit.getText();
+        applyToTargets ([&v] (Pad& p) { p.name = v.isNotEmpty() ? v : "Pad " + String (p.id); });
+    };
+    nameEdit.onReturnKey = [this] { unfocusAllComponents(); };
+    nameEdit.onEscapeKey = [this] { unfocusAllComponents(); };
+    addAndMakeVisible (nameEdit);
+
+    setBtnStyle (triggerBtn, BtnStyle::Play);
+    triggerBtn.onClick = [this] { if (auto* p = model.selectedPad()) model.triggerPadAction (p->id); };
+    addAndMakeVisible (triggerBtn);
+
+    styleLabel (sampleLbl, 11, true, Pal::text2);
+    addAndMakeVisible (sampleLbl);
+    sampleBox.setTextWhenNothingSelected (String::fromUTF8 ("\xe2\x80\x94 Choose or import audio \xe2\x80\x94"));
+    sampleBox.onChange = [this]
+    {
+        if (updating) return;
+        model.assignSampleToTargets (sampleBox.getSelectedId() > 1 ? sampleBox.getSelectedId() - 1 : 0);
+    };
+    addAndMakeVisible (sampleBox);
+
+    styleLabel (regionLbl, 11, true, Pal::text2);
+    regionLbl.setTooltip ("Double-click the region to reset to 0-100%");
+    addAndMakeVisible (regionLbl);
+    setBtnStyle (fullBtn, BtnStyle::Small);
+    fullBtn.setTooltip ("Reset to full region (0% - 100%). Also: double-click the region");
+    fullBtn.onClick = [this] { applyToTargets ([] (Pad& p) { p.trimStart = 0; p.trimEnd = 1; }); };
+    addAndMakeVisible (fullBtn);
+    region.setTooltip ("Drag the handles to set Start/End, drag the band to move the region. Double-click: reset 0-100%");
+    region.onChange = [this] (float s, float e) { applyToTargets ([s, e] (Pad& p) { p.trimStart = s; p.trimEnd = e; }); };
+    addAndMakeVisible (region);
+    for (auto* l : { &inLbl, &durLbl, &outLbl }) { styleLabel (*l, 9, true, Pal::text2, true); addAndMakeVisible (*l); }
+    durLbl.setColour (Label::textColourId, Colour (0xff1d4ed8));
+    durLbl.setJustificationType (Justification::centred);
+    outLbl.setJustificationType (Justification::centredRight);
+
+    styleLabel (volLbl, 11, true, Pal::text2);
+    styleLabel (volValue, 10, true, Pal::text2, true);
+    volValue.setJustificationType (Justification::centredRight);
+    volSlider.setRange (-60.0, 6.0, 0.1);
+    volSlider.setDoubleClickReturnValue (true, -1.4);
+    volSlider.onValueChange = [this]
+    {
+        volValue.setText (formatDb ((float) volSlider.getValue()), dontSendNotification);
+        if (updating) return;
+        const float v = (float) volSlider.getValue();
+        applyToTargets ([v] (Pad& p) { p.volumeDb = v; });
+    };
+    for (auto* c : std::initializer_list<Component*> { &volLbl, &volValue, &volSlider }) addAndMakeVisible (c);
+
+    auto initRow = [this] (ToggleRow& r, const String& name, const String& tip)
+    {
+        r.name.setText (name, dontSendNotification);
+        styleLabel (r.name, 11, true, Pal::text2);
+        r.name.setTooltip (tip);
+        r.name.setInterceptsMouseClicks (true, false);
+        addAndMakeVisible (r.name);
+        addAndMakeVisible (r.pill);
+        addAndMakeVisible (r.seg);
+    };
+    initRow (retrigRow, "Retrigger", "Cut the previous voice when triggered again");
+    initRow (revRow, "Reverse", "Reverse playback");
+    initRow (loopRow, "Loop", "Continuous loop");
+    initRow (lockRow, "Lock", "Lock the pad's position: it cannot be moved until unlocked");
+    retrigRow.seg.onChange = [this] (bool on) { applyToTargets ([on] (Pad& p) { p.retrigger = on; }); };
+    revRow.seg.onChange = [this] (bool on) { for (auto* p : model.targetPads()) model.setPadReverse (*p, on); syncFromModel(); };
+    loopRow.seg.onChange = [this] (bool on) { for (auto* p : model.targetPads()) model.setPadLoop (*p, on); syncFromModel(); };
+    lockRow.seg.onChange = [this] (bool on) { applyToTargets ([on] (Pad& p) { p.locked = on; }); };
+
+    // Pad Control
+    setBtnStyle (newBtn, BtnStyle::Dark);
+    setBtnStyle (killBtn, BtnStyle::Danger);
+    setBtnStyle (stopAllBtn, BtnStyle::Danger);
+    killBtn.setTooltip ("Kill selected pad(s) (Del)");
+    moveBtn.setTooltip ("Toggle move mode (M or tap Space), then drag pads. Holding Space or middle-click also works");
+    stopAllBtn.setTooltip ("Stop all active loops and sounds (Esc)");
+    randBtn.setTooltip ("Randomise locations inside the selected pads' region, or across the whole arena if none are selected (locked pads stay in place)");
+    resetBtn.setTooltip ("Move every pad back to its initial position (locked pads stay in place)");
+    newBtn.onClick = [this] { model.addNewPad(); };
+    killBtn.onClick = [this] { model.deleteSelectedPads(); };
+    moveBtn.onClick = [this] { arena.toggleMoveMode(); };
+    stopAllBtn.onClick = [this] { model.stopAll(); };
+    randBtn.onClick = [this] { arena.randomise(); };
+    resetBtn.onClick = [this] { model.resetPadPositions(); };
+    for (auto* b : { &newBtn, &killBtn, &moveBtn, &stopAllBtn, &randBtn, &resetBtn }) addAndMakeVisible (b);
+
+    // Settings & Samples
+    styleLabel (libCount, 9, false, Pal::faint, true);
+    addAndMakeVisible (libCount);
+    setBtnStyle (clearBtn, BtnStyle::SmallDanger);
+    clearBtn.setTooltip ("Remove every sample from the library (click twice)");
+    clearBtn.onClick = [this]
+    {
+        if (! clearArmed)
+        {
+            clearArmed = true; clearArmedAt = Time::getMillisecondCounterHiRes();
+            clearBtn.setButtonText ("click again to delete");
+            setBtnStyle (clearBtn, BtnStyle::DangerArmed);
+            return;
+        }
+        clearArmed = false;
+        clearBtn.setButtonText ("delete all samples");
+        setBtnStyle (clearBtn, BtnStyle::SmallDanger);
+        model.deleteAllSamples();
+    };
+    addAndMakeVisible (clearBtn);
+    setBtnStyle (loadBtn, BtnStyle::Dark);
+    loadBtn.setTooltip ("Load one audio file, or select several to add them all");
+    loadBtn.onClick = [this] { if (onLoadSamples) onLoadSamples(); };
+    addAndMakeVisible (loadBtn);
+
+    styleLabel (sessionLbl, 11, true, Pal::text2);
+    sessionLbl.setTooltip ("Global and per-pad parameters (audio is not included: samples are re-linked by name or path)");
+    addAndMakeVisible (sessionLbl);
+    setBtnStyle (saveSessBtn, BtnStyle::SmallDark);
+    setBtnStyle (loadSessBtn, BtnStyle::Small);
+    saveSessBtn.setTooltip ("Save global and all pad parameters to a session file");
+    loadSessBtn.setTooltip ("Load one or several session files");
+    saveSessBtn.onClick = [this] { if (onSaveSession) onSaveSession(); };
+    loadSessBtn.onClick = [this] { if (onLoadSession) onLoadSession(); };
+    addAndMakeVisible (saveSessBtn);
+    addAndMakeVisible (loadSessBtn);
+    sessionBox.setTextWhenNothingSelected (String::fromUTF8 ("\xe2\x80\x94 No sessions loaded \xe2\x80\x94"));
+    sessionBox.onChange = [this]
+    {
+        if (updating) return;
+        const int idx = sessionBox.getSelectedId() - 1;
+        if (idx < 0 || idx >= (int) model.sessions.size()) return;
+        model.activeSession = idx;
+        String err;
+        if (! model.applySessionJson (model.sessions[(size_t) idx].data, err)) model.notifyToast (err);
+    };
+    addAndMakeVisible (sessionBox);
+
+    styleLabel (pitchLbl, 11, true, Pal::text2);
+    styleLabel (pitchVal, 10, true, Pal::text2, true);
+    pitchVal.setJustificationType (Justification::centredRight);
+    styleLabel (pitchScale, 9, false, Pal::muted, true);
+    pitchRange.setRange (-36, 36, 1);
+    pitchRange.setTooltip ("Bottom = minimum, Top = maximum. Double-click: reset to +/-12 st");
+    pitchRange.onValueChange = [this]
+    {
+        if (updating) return;
+        int lo = (int) pitchRange.getMinValue(), hi = (int) pitchRange.getMaxValue();
+        if (hi <= lo) { if (pitchRange.getThumbBeingDragged() == 1) lo = hi - 1; else hi = lo + 1; }
+        setParam ("pitchMin", (float) lo);
+        setParam ("pitchMax", (float) hi);
+        syncParams();
+    };
+    pitchRange.onDragEnd = [this] { syncParams(); };
+    for (auto* c : std::initializer_list<Component*> { &pitchLbl, &pitchVal, &pitchRange }) addAndMakeVisible (c);
+    pitchRange.addMouseListener (this, false);
+
+    snapToggle.onClick = [this] { model.snapToGrid = snapToggle.getToggleState(); };
+    addAndMakeVisible (snapToggle);
+    styleLabel (bgLbl, 11, true, Pal::text2);
+    styleLabel (bgHex, 9, false, Pal::faint, true);
+    addAndMakeVisible (bgLbl);
+    addAndMakeVisible (bgHex);
+    bgBtn.setTooltip ("Spatial arena background colour");
+    bgBtn.onClick = [this]
+    {
+        auto cs = std::make_unique<ColourSelector> (ColourSelector::showColourspace | ColourSelector::showSliders);
+        cs->setCurrentColour (model.background, dontSendNotification);
+        cs->setSize (240, 260);
+        struct L : ChangeListener
+        {
+            InspectorContent& o;
+            explicit L (InspectorContent& x) : o (x) {}
+            void changeListenerCallback (ChangeBroadcaster* b) override
+            {
+                o.model.background = static_cast<ColourSelector*> (b)->getCurrentColour().withAlpha (1.0f);
+                o.arena.invalidateGrid();
+                o.syncFromModel();
+            }
+        };
+        static std::unique_ptr<L> listener;
+        listener = std::make_unique<L> (*this);
+        cs->addChangeListener (listener.get());
+        CallOutBox::launchAsynchronously (std::move (cs), bgBtn.getScreenBounds(), nullptr);
+    };
+    addAndMakeVisible (bgBtn);
+
+    initRow (xfadeRow, "Loop crossfade", "5 ms equal-power crossfade at the loop point (max 10% of the region)");
+    initRow (animRow, "Pad animation", "Colour fill and playhead on looping pads. Turn off to save CPU on slow computers");
+    animRow.pill.setVisible (false);
+    xfadeRow.seg.onChange = [this] (bool on) { setParam ("loopXfade", on ? 1.0f : 0.0f); syncParams(); };
+    animRow.seg.onChange = [this] (bool on) { model.padAnimation = on; arena.repaint(); };
+
+    guidesBtn.setTooltip ("Show or hide the background grid, the left ruler and the pitch/pan labels (G)");
+    guidesBtn.onClick = [this] { if (onToggleGuides) onToggleGuides(); };
+    addAndMakeVisible (guidesBtn);
+
+    model.addListener (this);
+    rebuildSampleList();
+    rebuildSessions();
+    setSize (300, 800);
+    resized();
+    syncFromModel();
+    syncParams();
+}
+
+InspectorContent::~InspectorContent() { model.removeListener (this); }
+
+void InspectorContent::setParam (const char* id, float v)
+{
+    if (auto* p = apvts.getParameter (id))
+    {
+        const float n = p->convertTo0to1 (v);
+        if (std::abs (p->getValue() - n) < 1.0e-6f) return;
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (n);
+        p->endChangeGesture();
+    }
+}
+
+void InspectorContent::applyToTargets (std::function<void (Pad&)> fn)
+{
+    std::vector<int> ids;
+    for (auto* p : model.targetPads()) { fn (*p); ids.push_back (p->id); }
+    if (ids.empty()) return;
+    model.padsChanged (ids);
+    syncFromModel();
+}
+
+void InspectorContent::padsChanged (const std::vector<int>& ids)
+{
+    if (std::find (ids.begin(), ids.end(), model.selectedPadId) != ids.end()) syncFromModel();
+}
+
+void InspectorContent::rebuildSampleList()
+{
+    const ScopedValueSetter<bool> svs (updating, true);
+    sampleBox.clear (dontSendNotification);
+    sampleBox.addItem (String::fromUTF8 ("\xe2\x80\x94 Choose or import audio \xe2\x80\x94"), 1);
+    for (auto& s : model.library)
+        sampleBox.addItem (s->name + " (" + String (s->duration, 2) + "s)", s->id + 1);
+    const int n = (int) model.library.size();
+    libCount.setText (String (n) + " loaded", dontSendNotification);
+    clearBtn.setEnabled (n > 0);
+}
+
+void InspectorContent::rebuildSessions()
+{
+    const ScopedValueSetter<bool> svs (updating, true);
+    sessionBox.clear (dontSendNotification);
+    for (size_t i = 0; i < model.sessions.size(); ++i) sessionBox.addItem (model.sessions[i].name, (int) i + 1);
+    if (model.activeSession >= 0) sessionBox.setSelectedId (model.activeSession + 1, dontSendNotification);
+}
+
+void InspectorContent::updateTrimLabels (const Pad* p)
+{
+    const SampleItem* s = p != nullptr ? model.getSample (p->sampleId) : nullptr;
+    const double dur = s != nullptr ? s->duration : 0.0;
+    const float ts = p ? p->trimStart : 0, te = p ? p->trimEnd : 1;
+    inLbl.setText ("In " + String (ts * dur, 2) + "s (" + String (roundToInt (ts * 100)) + "%)", dontSendNotification);
+    durLbl.setText ("Dur: " + String ((te - ts) * dur, 2) + "s", dontSendNotification);
+    outLbl.setText ("Out " + String (te * dur, 2) + "s (" + String (roundToInt (te * 100)) + "%)", dontSendNotification);
+}
+
+void InspectorContent::syncParams()
+{
+    const ScopedValueSetter<bool> svs (updating, true);
+    const int lo = (int) apvts.getRawParameterValue ("pitchMin")->load();
+    const int hi = (int) model.pitchMax();
+    pitchRange.setMinAndMaxValues (lo, hi, dontSendNotification);
+    auto f = [] (int v) { return (v > 0 ? "+" : "") + String (v); };
+    pitchVal.setText (f (lo) + String::fromUTF8 (" \xe2\x86\x92 ") + f (hi) + " st", dontSendNotification);
+    const bool xf = apvts.getRawParameterValue ("loopXfade")->load() >= 0.5f;
+    xfadeRow.seg.setOn (xf);
+    xfadeRow.pill.set (xf ? "5 ms ON" : "5 ms OFF", xf ? Badge::Green : Badge::Grey);
+}
+
+void InspectorContent::syncFromModel()
+{
+    const ScopedValueSetter<bool> svs (updating, true);
+    Pad* pad = model.selectedPad();
+    const auto targets = model.targetPads();
+    if (pad == nullptr)
+    {
+        padTitle.setText ("PAD #-", dontSendNotification);
+        multiLabel.setText ({}, dontSendNotification);
+        nameEdit.setText ({}, false);
+        loopingTag.setVisible (false); reverseTag.setVisible (false);
+        sourceBadge.set ("No pad", Badge::Grey);
+        sampleBox.setSelectedId (1, dontSendNotification);
+        region.setData (nullptr, 0, 1);
+        updateTrimLabels (nullptr);
+        lastPadState = -1;
+    }
+    else
+    {
+        padTitle.setText ("PAD #" + String (model.padIndex (pad->id)), dontSendNotification);
+        multiLabel.setText (targets.size() > 1 ? "(+" + String ((int) targets.size() - 1) + " sel.)" : String(), dontSendNotification);
+        if (! nameEdit.hasKeyboardFocus (true) && nameEdit.getText() != pad->name) nameEdit.setText (pad->name, false);
+        const SampleItem* s = model.getSample (pad->sampleId);
+        if (s != nullptr) sourceBadge.set (String (s->duration, 2) + "s", Badge::Blue);
+        else sourceBadge.set (pad->pending ? "Missing: " + pad->pending->name.substring (0, 18) : "No sample", Badge::Amber);
+        sampleBox.setSelectedId (s != nullptr ? s->id + 1 : 1, dontSendNotification);
+        region.setData (s, pad->trimStart, pad->trimEnd);
+        updateTrimLabels (pad);
+        volSlider.setValue (pad->volumeDb, dontSendNotification);
+        volValue.setText (formatDb (pad->volumeDb), dontSendNotification);
+        retrigRow.seg.setOn (pad->retrigger);
+        retrigRow.pill.set (pad->retrigger ? "RETRIGGER ON" : "RETRIGGER OFF", pad->retrigger ? Badge::Blue : Badge::Grey);
+        revRow.seg.setOn (pad->reverse);
+        revRow.pill.set (pad->reverse ? String::fromUTF8 ("REVERSE \xe2\x97\x80") : String::fromUTF8 ("NORMAL \xe2\x96\xb6"), pad->reverse ? Badge::Violet : Badge::Grey);
+        loopRow.seg.setOn (pad->loop);
+        loopRow.pill.set (pad->loop ? "LOOP ON" : "ONE-SHOT", pad->loop ? Badge::Amber : Badge::Grey);
+        lockRow.seg.setOn (pad->locked);
+        lockRow.pill.set (pad->locked ? "LOCKED" : "UNLOCKED", pad->locked ? Badge::Red : Badge::Grey);
+        lastPadState = -1;
+    }
+    snapToggle.setToggleState (model.snapToGrid, dontSendNotification);
+    animRow.seg.setOn (model.padAnimation);
+    bgHex.setText ("#" + model.background.toDisplayString (false).toLowerCase(), dontSendNotification);
+    bgBtn.setColour (TextButton::buttonColourId, model.background);
+    setGuidesText (model.guidesVisible);
+    tick();
+    repaint();
+}
+
+void InspectorContent::mouseDoubleClick (const MouseEvent& e)
+{
+    if (e.eventComponent != &pitchRange) return;
+    setParam ("pitchMin", -12.0f);
+    setParam ("pitchMax", 12.0f);
+    syncParams();
+}
+
+void InspectorContent::setMoveMode (bool on)
+{
+    setBtnStyle (moveBtn, on ? BtnStyle::Active : BtnStyle::Normal);
+}
+
+void InspectorContent::tick()
+{
+    Pad* pad = model.selectedPad();
+    const bool looping = pad != nullptr && model.isPadLooping (pad->id);
+    const int state = pad == nullptr ? 0 : (looping ? 1 : (pad->loop ? 2 : 3)) + (pad->reverse ? 10 : 0);
+    if (state != lastPadState)
+    {
+        lastPadState = state;
+        loopingTag.setVisible (looping);
+        reverseTag.setVisible (pad != nullptr && pad->reverse);
+        setBtnStyle (triggerBtn, looping ? BtnStyle::Stop : BtnStyle::Play);
+        triggerBtn.setButtonText (looping ? String::fromUTF8 ("\xe2\x96\xa0 Stop")
+                                          : String::fromUTF8 ("\xe2\x96\xb6 ") + (pad != nullptr && pad->loop ? "Start Loop" : "Trigger"));
+        resized();
+    }
+    if (clearArmed && Time::getMillisecondCounterHiRes() - clearArmedAt > 3000)
+    {
+        clearArmed = false;
+        clearBtn.setButtonText ("delete all samples");
+        setBtnStyle (clearBtn, BtnStyle::SmallDanger);
+    }
+}
+
+void InspectorContent::paint (Graphics& g)
+{
+    for (auto& c : cards)
+    {
+        g.setColour (Colours::white); g.fillRoundedRectangle (c.toFloat(), 4.0f);
+        g.setColour (Pal::border); g.drawRoundedRectangle (c.toFloat().reduced (0.5f), 4.0f, 1.0f);
+    }
+    g.setColour (Pal::sep);
+    for (const int y : separators)   // la x la da la tarjeta que contiene el separador
+        for (auto& c : cards) if (y > c.getY() && y < c.getBottom()) g.fillRect (c.getX() + 10, y, c.getWidth() - 20, 1);
+    // escala del rango de pitch
+    g.setColour (Pal::muted);
+    g.setFont (monoFont (9.0f));
+    const auto sr = pitchScale.getBounds();
+    g.drawText ("-36", sr, Justification::centredLeft);
+    g.drawText ("0 st", sr, Justification::centred);
+    g.drawText ("+36", sr, Justification::centredRight);
+    g.setColour (Pal::muted);
+    g.setFont (uiFont (10.0f, true));
+    if (cards.size() >= 3)
+    {
+        g.drawText ("PAD CONTROL", cards[1].getX() + 10, cards[1].getY() + 10, 200, 14, Justification::centredLeft);
+        g.drawText ("SETTINGS & SAMPLES", cards[2].getX() + 10, cards[2].getY() + 10, 200, 14, Justification::centredLeft);
+    }
+}
+
+void InspectorContent::resized()
+{
+    const int W = getWidth();
+    cards.clear();
+    separators.clear();
+    int y = 8;
+    const int x0 = 8, cw = W - 16, ix = x0 + 10, iw = cw - 20;
+    auto sep = [&] { y += 8; separators.push_back (y); y += 7; };
+
+    // ---- Pad
+    int top = y;
+    y += 10;
+    const int tw = (int) GlyphArrangement::getStringWidth (padTitle.getFont(), padTitle.getText()) + 4;
+    padTitle.setBounds (ix, y, tw, 15);
+    int bx = ix + tw;
+    const int mw = multiLabel.getText().isEmpty() ? 0 : (int) GlyphArrangement::getStringWidth (multiLabel.getFont(), multiLabel.getText()) + 6;
+    multiLabel.setBounds (bx, y, mw, 15); bx += mw + 4;
+    const int sbw = std::min (iw / 2, sourceBadge.idealWidth());
+    sourceBadge.setBounds (ix + iw - sbw, y, sbw, 15);
+    if (loopingTag.isVisible()) { loopingTag.setBounds (bx, y, loopingTag.idealWidth(), 15); bx += loopingTag.idealWidth() + 4; }
+    if (reverseTag.isVisible()) reverseTag.setBounds (bx, y, reverseTag.idealWidth(), 15);
+    y += 15 + 8;
+    triggerBtn.setBounds (ix + iw - 104, y, 104, 26);
+    nameEdit.setBounds (ix, y, iw - 112, 26);
+    y += 26 + 8;
+    sampleLbl.setBounds (ix, y, 46, 24);
+    sampleBox.setBounds (ix + 52, y, iw - 52, 24);
+    y += 24;
+    sep();
+    regionLbl.setBounds (ix, y, iw - 50, 18);
+    fullBtn.setBounds (ix + iw - 40, y, 40, 18);
+    y += 22;
+    region.setBounds (ix, y, iw, 36);
+    y += 39;
+    inLbl.setBounds (ix, y, iw / 3 + 10, 12);
+    durLbl.setBounds (ix + iw / 3, y, iw / 3, 12);
+    outLbl.setBounds (ix + iw - iw / 3 - 10, y, iw / 3 + 10, 12);
+    y += 12;
+    sep();
+    volLbl.setBounds (ix, y, 32, 20);
+    volValue.setBounds (ix + iw - 56, y, 56, 20);
+    volSlider.setBounds (ix + 40, y, iw - 40 - 64, 20);
+    y += 20;
+    sep();
+    auto row = [&] (ToggleRow& r, bool sepAbove)
+    {
+        if (sepAbove) { separators.push_back (y); }
+        const int nw = (int) GlyphArrangement::getStringWidth (r.name.getFont(), r.name.getText()) + 6;
+        r.name.setBounds (ix, y + 4, nw, 20);
+        if (r.pill.isVisible()) r.pill.setBounds (ix + nw + 4, y + 6, r.pill.idealWidth(), 16);
+        r.seg.setBounds (ix + iw - 76, y + 4, 76, 20);
+        y += 28;
+    };
+    y -= 4;
+    row (retrigRow, false); row (revRow, true); row (loopRow, true); row (lockRow, true);
+    y += 6;
+    cards.push_back ({ x0, top, cw, y - top });
+    y += 8;
+
+    // ---- Pad Control
+    top = y;
+    y += 10 + 14 + 8;
+    auto grid2 = [&] (Button& a, Button& b)
+    {
+        const int w2 = (iw - 6) / 2;
+        a.setBounds (ix, y, w2, 26);
+        b.setBounds (ix + iw - w2, y, w2, 26);
+        y += 26 + 8;
+    };
+    grid2 (newBtn, killBtn);
+    grid2 (moveBtn, stopAllBtn);
+    grid2 (randBtn, resetBtn);
+    y += 2;
+    cards.push_back ({ x0, top, cw, y - top });
+    y += 8;
+
+    // ---- Settings & Samples
+    top = y;
+    y += 10;
+    clearBtn.setBounds (ix + iw - 116, y - 2, 116, 18);
+    y += 14 + 4;
+    libCount.setBounds (ix, y, iw, 12);
+    y += 12 + 6;
+    loadBtn.setBounds (ix, y, iw, 28);
+    y += 28;
+    sep();
+    sessionLbl.setBounds (ix, y, 80, 20);
+    loadSessBtn.setBounds (ix + iw - 44, y, 44, 20);
+    saveSessBtn.setBounds (ix + iw - 44 - 50, y, 44, 20);
+    y += 28;
+    sessionBox.setBounds (ix, y, iw, 24);
+    y += 24;
+    sep();
+    pitchLbl.setBounds (ix, y, iw - 100, 16);
+    pitchVal.setBounds (ix + iw - 100, y, 100, 16);
+    y += 18;
+    pitchRange.setBounds (ix - 5, y, iw + 10, 22);
+    y += 22;
+    pitchScale.setBounds (ix, y, iw, 12);
+    y += 12;
+    sep();
+    snapToggle.setBounds (ix, y, 110, 22);
+    bgHex.setBounds (ix + iw - 54, y, 54, 22);
+    bgBtn.setBounds (ix + iw - 54 - 34, y, 28, 22);
+    bgLbl.setBounds (ix + iw - 54 - 34 - 72, y, 70, 22);
+    y += 22;
+    sep();
+    y -= 4;
+    row (xfadeRow, false); row (animRow, true);
+    y += 2;
+    sep();
+    guidesBtn.setBounds (ix, y, iw, 26);
+    y += 26 + 10;
+    cards.push_back ({ x0, top, cw, y - top });
+    y += 8;
+    contentHeight = y;
+    repaint();
+}
+
+} // namespace lauki
