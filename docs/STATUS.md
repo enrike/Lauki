@@ -48,6 +48,7 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
 ## Phase 4: CI and releases
 - `.github/workflows/build.yml`: Linux (`ubuntu-22.04`, glibc 2.35), Windows (`windows-2022`, MSVC, static runtime) and macOS (`macos-latest`, universal arm64+x86_64, minimum macOS 10.13). Steps: build → `ctest` (Linux under `xvfb-run`) → `lipo` check (macOS) → **pluginval** strictness 5 on the VST3 → sign/notarize (macOS) → package → upload artifact. Pushing a `v*` tag creates a GitHub Release with the three packages.
 - `packaging/package.sh`: `Lauki-Linux.tar.gz`, `Lauki-Windows.zip`, `Lauki-macOS.zip` with the Standalone, `Lauki.vst3`, `Lauki.lv2`, LICENSE, README and `INSTALL.txt` (`packaging/INSTALL-*.txt`).
+- CI status: all three platforms green (build, tests, pluginval, packaging). On Windows/macOS the test host checks the LV2 instrument class from the bundle's `dsp.ttl` (JUCE needs the LV2 spec installed to infer it; Linux installs `lv2-dev`).
 - `packaging/macos-sign.sh`: with secrets → Developer ID signature + notarization + staple; without → ad-hoc signature. Instructions and secret names: `docs/macos-signing.md`.
 
 ## Pending
