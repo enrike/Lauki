@@ -10,7 +10,7 @@ static const char* HELP_TEXT = R"(THE IDEA
 Lauki is a sampler laid out on a 2D surface. Each square is a pad that plays a sample: its position sets how it sounds. Left <-> right = stereo pan (-1 to +1), bottom <-> top = pitch (from the minimum to the maximum of the Vertical Pitch Range, +/-12 semitones by default; the label in the centre shows the pitch there). The arena starts filled with empty pads.
 
 GET STARTED
-- Click Load Sample(s) or drop audio files onto the window. One file is assigned to the selected pad(s) and plays at once; several files are assigned in order to the pads that have no sample yet.
+- Click Load Sample(s) or drop audio files onto the window. One file is assigned to the selected pad(s) and plays at once, and the next pad you click takes it too; several files are assigned in order to the pads that have no sample yet.
 - Click a pad to play it. A pad without a sample takes the last sample you chose or loaded.
 - To give a pad another sample, select it and choose one in the Sample menu of the right panel.
 
@@ -28,7 +28,7 @@ Shows the pad's pitch and pan, and lets you switch Loop, Reverse and Lock positi
 MOVING PADS
 - Turn move mode on with M, the Move button or a short tap on Space, then drag. You can also hold Space while dragging, or drag with the middle mouse button.
 - While dragging, guide lines and a label show the exact pitch and pan. Moving a looping pad changes its sound live.
-- Lock a pad so it can't be moved by accident. Randomise Loc scatters the selected pads inside the area they cover (or all pads across the arena if none are selected); Reset Positions sends them back to where they started. Locked pads stay put.
+- Lock a pad so it can't be moved by accident. Randomise Loc scatters the selected pads inside the area they cover (or all pads across the arena if none are selected); Reset Positions puts the selected pads (or all of them if none are selected) back on the initial grid of rows and columns. Locked pads stay put.
 
 SELECTING
 - Click selects a pad. Shift / Ctrl / Cmd + click adds or removes pads; drag on empty space to box-select (with those keys it adds to the selection).
@@ -126,6 +126,15 @@ LaukiEditor::LaukiEditor (LaukiProcessor& p)
     setResizeLimits (760, 480, 4000, 3000);
     setSize (1200, 760);
     startTimerHz (15);
+}
+
+void LaukiEditor::parentHierarchyChanged()
+{
+    // JUCE's Standalone window only has minimise and close buttons: add maximise (in a plugin the host owns the window)
+    if (proc.wrapperType != AudioProcessor::wrapperType_Standalone) return;
+    if (auto* w = findParentComponentOfClass<DocumentWindow>())
+        if (w->getMaximiseButton() == nullptr && ! w->isUsingNativeTitleBar())
+            w->setTitleBarButtonsRequired (DocumentWindow::allButtons, false);
 }
 
 LaukiEditor::~LaukiEditor()

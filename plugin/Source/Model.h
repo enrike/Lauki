@@ -111,6 +111,7 @@ public:
     int selectedPadId = -1;
     std::set<int> selectedIds;
     int lastSelectedSampleId = 0;
+    int armedSampleId = 0, armedSkipPadId = -1;   // sound just imported: goes to the next pad clicked
     bool snapToGrid = false, guidesVisible = true, padAnimation = true;
     juce::Colour background { 0xffffffff };
 
@@ -154,6 +155,7 @@ public:
     void setPadLoop (Pad& p, bool on);
     void assignSampleToTargets (int sampleId);
     void populateInitialGrid();
+    static std::vector<juce::Point<float>> initialGridSlots();   // initial layout, normalised
 
     // ---- library ----
     void importAudioFiles (const juce::Array<juce::File>& files);

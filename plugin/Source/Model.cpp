@@ -276,6 +276,22 @@ void Model::triggerPadAction (int id, bool forceStart)
         notifyToast ("Missing sample \"" + pad->pending->name + "\": load it and it will link automatically.");
         return;
     }
+    // Just imported a sound: the next pad clicked takes it (even if it had another sample)
+    if (! forceStart && armedSampleId > 0)
+    {
+        SampleItem* armed = getSample (armedSampleId);
+        if (armed != nullptr && id != armedSkipPadId && pad->sampleId != armed->id)
+        {
+            if (isPadLooping (id)) stopLoop (id);
+            pad->sampleId = armed->id;
+            pad->pending.reset();
+            pad->name = armed->name.substring (0, 20);
+            pad->trimStart = 0; pad->trimEnd = 1;
+            item = armed;
+            notifyToast ("Assigned \"" + armed->name + "\" to \"" + pad->name + "\"");
+        }
+        if (armed == nullptr || id != armedSkipPadId) { armedSampleId = 0; armedSkipPadId = -1; }
+    }
     if (item == nullptr)
     {
         SampleItem* fb = getSample (lastSelectedSampleId);
@@ -373,7 +389,7 @@ Pad& Model::createPad (const String& name, float x, float y)
     return pads.back();
 }
 
-void Model::populateInitialGrid()
+std::vector<Point<float>> Model::initialGridSlots()
 {
     // Same algorithm as the HTML, on a fixed reference size (deterministic state)
     const float W = REFERENCE_ARENA_W, H = REFERENCE_ARENA_H, half = FIXED_PAD_SIZE / 2.0f;
@@ -392,14 +408,22 @@ void Model::populateInitialGrid()
     const float left = half, right = W - half, top = half, bottom = H - half;
     const float cx0 = (left + right) / 2, cy0 = (top + bottom) / 2, halfW = (right - left) / 2, halfH = (bottom - top) / 2;
 
-    pads.clear();
-    nextPadId = 1;
+    std::vector<Point<float>> slots;
     for (int r = 0; r < rows; ++r)
-        for (int c = 0; c < cols && (int) pads.size() < MAX_PADS; ++c)
+        for (int c = 0; c < cols && (int) slots.size() < MAX_PADS; ++c)
         {
             const float cx = startCx + c * step, cy = startCy + r * step;
-            createPad ("Pad " + String (nextPadId), jlimit (-1.0f, 1.0f, (cx - cx0) / halfW), jlimit (-1.0f, 1.0f, -(cy - cy0) / halfH));
+            slots.push_back ({ jlimit (-1.0f, 1.0f, (cx - cx0) / halfW), jlimit (-1.0f, 1.0f, -(cy - cy0) / halfH) });
         }
+    return slots;
+}
+
+void Model::populateInitialGrid()
+{
+    pads.clear();
+    nextPadId = 1;
+    for (auto& pt : initialGridSlots())
+        createPad ("Pad " + String (nextPadId), pt.x, pt.y);
     selectedPadId = pads.empty() ? -1 : pads.front().id;
     selectedIds = { selectedPadId };
     syncPads();
@@ -471,18 +495,26 @@ void Model::deleteSelectedPads()
 
 void Model::resetPadPositions()
 {
+    // Back to the program's initial layout (rows and columns filling the arena): pad N goes to
+    // grid slot N. Only the selected pads, or all of them when none is selected.
     if (pads.empty()) { notifyToast ("No pads on the arena."); return; }
+    const auto slots = initialGridSlots();
+    if (slots.empty()) return;
+    const bool hasSel = ! selectedIds.empty();
     int moved = 0, locked = 0;
     std::vector<int> ids;
-    for (auto& p : pads)
+    for (size_t i = 0; i < pads.size(); ++i)
     {
+        auto& p = pads[i];
+        if (hasSel && ! selectedIds.count (p.id)) continue;
         if (p.locked) { ++locked; continue; }
-        p.x = p.homeX; p.y = p.homeY;
+        const auto pt = slots[i % slots.size()];
+        p.x = pt.x; p.y = pt.y;
         ids.push_back (p.id);
         ++moved;
     }
     padsChanged (ids);
-    notifyToast ("Reset " + String (moved) + " pad" + (moved == 1 ? "" : "s") + " to initial position"
+    notifyToast ("Reset " + String (moved) + (hasSel ? " selected" : "") + " pad" + (moved == 1 ? "" : "s") + " to the initial grid"
                  + (locked > 0 ? String::fromUTF8 (" \xc2\xb7 ") + String (locked) + " locked kept in place" : String()));
 }
 
@@ -658,6 +690,8 @@ void Model::onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, bool 
     else
     {
         auto targets = targetPads();
+        armedSampleId = added.front()->id;
+        armedSkipPadId = targets.size() == 1 ? targets.front()->id : -1;   // its own auto-play doesn't count
         for (auto* p : targets)
         {
             if (isPadLooping (p->id)) stopLoop (p->id);
@@ -711,6 +745,7 @@ void Model::deleteAllSamples()
     graveyardSerial = dsp.status.serial.load (relaxed);
     library.clear();
     lastSelectedSampleId = 0;
+    armedSampleId = 0; armedSkipPadId = -1;
     std::vector<int> ids;
     for (auto& p : pads) { p.sampleId = 0; ids.push_back (p.id); }
     padsChanged (ids);

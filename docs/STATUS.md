@@ -51,6 +51,12 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
 - CI status: all three platforms green (build, tests, pluginval, packaging). On Windows/macOS the test host checks the LV2 instrument class from the bundle's `dsp.ttl` (JUCE needs the LV2 spec installed to infer it; Linux installs `lv2-dev`).
 - `packaging/macos-sign.sh`: with secrets → Developer ID signature + notarization + staple; without → ad-hoc signature. Instructions and secret names: `docs/macos-signing.md`.
 
+## Owner requests after Phase 4
+- A sound imported as a single file goes to the selected pad and also to the next pad clicked (even if it had another sample); later clicks behave as before.
+- Reset Positions puts the selected pads (or all if none is selected) back on the initial grid: pad N → grid slot N (`Model::initialGridSlots()`). The pads' `homeX/homeY` stay in the state for compatibility but are no longer used by Reset.
+- Standalone window: maximise button added (JUCE's window only has minimise/close by default).
+- ixi audio logo next to the site link (as in Slicer). Fixed leftover pad fragments after Randomise Loc.
+
 ## Pending
 - The owner has to try Phase 3/4 builds on their machines (Standalone and plugins in their DAW).
 - Optional: Windows code signing; a macOS `.pkg` installer.

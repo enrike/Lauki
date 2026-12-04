@@ -207,11 +207,48 @@ struct Runner : private Timer
                 int assigned = 0;
                 for (auto& p : m.pads) if (p.sampleId > 0) ++assigned;
                 check (assigned >= 4, "multiple import assigns to empty pads (" + String (assigned) + " with a sample)");
+                // give pad 11 a sample other than the one about to be imported
+                m.setSelection ({ m.pads[10].id }, m.pads[10].id);
+                m.assignSampleToTargets (m.library.front()->id);
+                // one file imported into pad 6 -> becomes the sound of the next pad clicked
+                m.stopAll();
+                m.setSelection ({ m.pads[5].id }, m.pads[5].id);
+                m.importAudioFiles ({ wavB });
+                ++step; return;
+            }
+            case 7:
+            {
+                if (! waitFor (m.library.size() == 4, "single import")) return;
+                const int imported = m.library.back()->id;
+                check (m.pads[5].sampleId == imported, "single import -> selected pad");
+                m.triggerPadAction (m.pads[5].id);   // its own pad again: does not use up the armed sound
+                m.triggerPadAction (m.pads[10].id);  // next pad clicked (had another sample)
+                check (m.pads[10].sampleId == imported, "imported sound goes to the next pad clicked");
+                m.setSelection ({ m.pads[12].id }, m.pads[12].id);
+                m.assignSampleToTargets (m.library.front()->id);
+                m.triggerPadAction (m.pads[12].id);
+                check (m.pads[12].sampleId == m.library.front()->id, "...only the next one");
+                m.stopAll();
+                // Reset Positions -> initial grid (selected pads only, or all)
+                const auto slots = lauki::Model::initialGridSlots();
+                m.setSelection ({}, m.selectedPadId);
+                m.randomiseLocations (-1, 1, -1, 1, false);
+                m.setSelection ({ m.pads[3].id }, m.pads[3].id);
+                m.resetPadPositions();
+                auto atSlot = [&] (size_t i) { return std::abs (m.pads[i].x - slots[i].x) < 1e-5f && std::abs (m.pads[i].y - slots[i].y) < 1e-5f; };
+                bool othersMoved = false;
+                for (size_t i = 0; i < m.pads.size(); ++i) if (i != 3 && ! atSlot (i)) othersMoved = true;
+                check (atSlot (3) && othersMoved, "Reset Positions with a selection: only the selected pad goes back to the grid");
+                m.setSelection ({}, m.selectedPadId);
+                m.resetPadPositions();
+                bool all = true;
+                for (size_t i = 0; i < m.pads.size(); ++i) all = all && atSlot (i);
+                check (all, "Reset Positions with no selection: every pad back to the initial grid");
                 m.deleteAllSamples();
                 render (8, *proc);
                 ++step; return;
             }
-            case 7:
+            case 8:
                 render (2, *proc);
                 if (! waitFor (m.library.empty(), "deletion")) return;
                 check (render (10, *proc) < 1.0e-4f, "delete all samples: silence and no failures");
