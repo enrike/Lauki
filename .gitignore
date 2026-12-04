@@ -3,3 +3,4 @@ node_modules/
 *.png
 .DS_Store
 dist/
+!plugin/Resources/*.png
