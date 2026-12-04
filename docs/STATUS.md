@@ -55,6 +55,8 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
 - A sound imported as a single file goes to the selected pad and also to the next pad clicked (even if it had another sample); later clicks behave as before.
 - Reset Positions puts the selected pads (or all if none is selected) back on the initial grid: pad N → grid slot N (`Model::initialGridSlots()`). The pads' `homeX/homeY` stay in the state for compatibility but are no longer used by Reset.
 - Standalone window: maximise button added (JUCE's window only has minimise/close by default).
+- Maximise toggles back to the previous size (own handling: JUCE on Linux loses the maximised flag with non-native title bars). Confirmed by the owner on KDE.
+- Stuck MOVE mode with a trackpad (Space + left click, release lost): stale drags are reset on mouseDown, mouseDrag checks the real button state, the timer catches a missed Space key-up. Accepted by the owner; not reproducible with xdotool, so watch for reports.
 - ixi audio logo next to the site link (as in Slicer). Fixed leftover pad fragments after Randomise Loc.
 - Touchpad bug (Space + drag, then click: stuck moving pads): a new click always ends a stale drag, a drag ends when the system says no button is down, a missed Space key-up is caught by the editor timer, and a stuck middle-button flag no longer turns clicks into moves.
 
