@@ -1,0 +1,12 @@
+Lauki - macOS (universal: Apple Silicon and Intel, macOS 10.13 or later)
+
+Standalone:  drag Lauki.app to /Applications
+VST3:        copy Lauki.vst3 to ~/Library/Audio/Plug-Ins/VST3/
+LV2:         copy Lauki.lv2  to ~/Library/Audio/Plug-Ins/LV2/
+
+Then rescan plugins in your DAW. Lauki is an instrument: put it on a MIDI/instrument track.
+MIDI note 36 plays pad 1, 37 pad 2...; CC 120/123 stops everything.
+
+If this build is not notarized, macOS will say the app "cannot be opened" or "is damaged".
+Remove the download quarantine once, in Terminal:
+  xattr -dr com.apple.quarantine /Applications/Lauki.app ~/Library/Audio/Plug-Ins/VST3/Lauki.vst3 ~/Library/Audio/Plug-Ins/LV2/Lauki.lv2
