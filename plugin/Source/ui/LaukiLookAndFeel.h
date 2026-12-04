@@ -1,4 +1,4 @@
-// Lauki — aspecto visual (imita la hoja de estilo del HTML) + widgets pequeños
+// Lauki — look and feel (mimics the HTML's stylesheet) + small widgets
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -34,7 +34,7 @@ namespace Pal
 juce::Font uiFont (float size, bool bold = false);
 juce::Font monoFont (float size, bool bold = false);
 
-// Estilos de botón (== clases .btn-*), guardados en las propiedades del componente
+// Button styles (== the .btn-* classes), stored in the component's properties
 enum class BtnStyle { Normal, Dark, Danger, DangerArmed, Play, Stop, Rec, Active, Small, SmallDark, SmallDanger };
 void setBtnStyle (juce::Button& b, BtnStyle s);
 BtnStyle getBtnStyle (const juce::Button& b);

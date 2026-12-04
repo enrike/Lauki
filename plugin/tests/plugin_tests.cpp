@@ -1,6 +1,6 @@
-// Lauki — prueba de integracion del plugin (Processor + Model + Editor) sin dispositivo de audio.
-// Es una app JUCE con bucle de mensajes real: los pasos avanzan con un Timer.
-// Uso: lauki_plugin_tests [carpeta_para_capturas]
+// Lauki — plugin integration test (Processor + Model + Editor) without an audio device.
+// A JUCE app with a real message loop: the steps advance on a Timer.
+// Usage: lauki_plugin_tests [screenshot_folder]
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "../Source/PluginProcessor.h"
@@ -65,7 +65,7 @@ struct Runner : private Timer
         wavB = writeSine (dir, "toneB.wav", 48000, 0.5, 660);
         proc = std::make_unique<LaukiProcessor>();
         proc->prepareToPlay (48000, 512);
-        check (proc->model.pads.size() > 100, "rejilla inicial: " + String ((int) proc->model.pads.size()) + " pads");
+        check (proc->model.pads.size() > 100, "initial grid: " + String ((int) proc->model.pads.size()) + " pads");
         editor.reset (proc->createEditor());
         editor->setSize (1200, 760);
         proc->model.importAudioFiles ({ wavA });
@@ -94,17 +94,17 @@ struct Runner : private Timer
         switch (step)
         {
             case 0:
-                if (! waitFor (m.library.size() == 1, "carga del WAV")) return;
-                check (m.library.size() == 1, "WAV importado en la libreria");
-                check (m.pads.front().sampleId == m.library.front()->id, "un fichero -> asignado al pad seleccionado");
-                check (m.isPadLooping (m.pads.front().id), "y empieza a sonar en loop");
-                check (render (20, *proc) > 0.05f, "processBlock produce audio del loop");
+                if (! waitFor (m.library.size() == 1, "WAV load")) return;
+                check (m.library.size() == 1, "WAV imported into the library");
+                check (m.pads.front().sampleId == m.library.front()->id, "one file -> assigned to the selected pad");
+                check (m.isPadLooping (m.pads.front().id), "and starts looping");
+                check (render (20, *proc) > 0.05f, "processBlock produces the loop audio");
                 ++step; return;
             case 1:
-                render (4, *proc);  // deja que el modelo lea el estado del DSP
-                if (! waitFor (m.getLoopPhase (m.pads.front().id) > 0, "fase del loop")) return;
-                check (m.getLoopPhase (m.pads.front().id) > 0, "la UI recibe la fase del loop (" + String (m.getLoopPhase (m.pads.front().id), 3) + ")");
-                // un segundo pad en loop + uno one-shot, para la captura
+                render (4, *proc);  // let the model read the DSP status
+                if (! waitFor (m.getLoopPhase (m.pads.front().id) > 0, "loop phase")) return;
+                check (m.getLoopPhase (m.pads.front().id) > 0, "the UI receives the loop phase (" + String (m.getLoopPhase (m.pads.front().id), 3) + ")");
+                // a second looping pad + a one-shot, for the screenshot
                 m.selectPad (m.pads[25].id);
                 m.assignSampleToTargets (m.library.front()->id);
                 m.pads[40].sampleId = m.library.front()->id;
@@ -115,29 +115,29 @@ struct Runner : private Timer
                 ++step; return;
             case 2:
                 render (2, *proc);
-                if (++waited < 10) return;   // ~200 ms: anima y refresca
+                if (++waited < 10) return;   // ~200 ms: animate and refresh
                 waited = 0;
                 snapshot ("editor_playing.png");
                 {
-                    // coste de un repintado COMPLETO del editor con loops sonando (peor caso: normalmente solo se repintan los pads que cambian)
+                    // cost of a FULL editor repaint with loops sounding (worst case: normally only changed pads are repainted)
                     for (int i = 2; i < 12; ++i) { m.selectPad (m.pads[(size_t) i * 7].id); m.assignSampleToTargets (m.library.front()->id); }
                     render (10, *proc);
                     const double t0 = Time::getMillisecondCounterHiRes();
                     for (int i = 0; i < 20; ++i) { render (1, *proc); editor->createComponentSnapshot (editor->getLocalBounds(), true, 1.0f); }
                     const double ms = (Time::getMillisecondCounterHiRes() - t0) / 20.0;
-                    std::cout << "  info repintado completo 1200x760 con " << m.loops().size() << " loops: " << String (ms, 2).toStdString()
-                              << " ms/frame (a 15 fps = " << String (ms * 15.0 / 10.0, 1).toStdString() << " % de un nucleo)" << std::endl;
+                    std::cout << "  info full repaint 1200x760 with " << m.loops().size() << " loops: " << String (ms, 2).toStdString()
+                              << " ms/frame (at 15 fps = " << String (ms * 15.0 / 10.0, 1).toStdString() << " % of a core)" << std::endl;
                 }
                 m.stopAll();
                 render (20, *proc);
-                check (render (10, *proc) < 1.0e-4f, "Stop All silencia (release)");
+                check (render (10, *proc) < 1.0e-4f, "Stop All silences (release)");
                 ++step; return;
             case 3:
             {
-                // MIDI: nota 36 = pad 1
+                // MIDI: note 36 = pad 1
                 midi.addEvent (MidiMessage::noteOn (1, 36, (uint8) 100), 100);
                 const float r = render (10, *proc);
-                check (r > 0.05f, "MIDI nota 36 dispara el pad 1");
+                check (r > 0.05f, "MIDI note 36 triggers pad 1");
                 midi.addEvent (MidiMessage::controllerEvent (1, 123, 0), 0);
                 render (20, *proc);
                 check (render (10, *proc) < 1.0e-4f, "MIDI CC123 = Stop All");
@@ -145,28 +145,28 @@ struct Runner : private Timer
             }
             case 4:
             {
-                // parametros: master a -inf -> silencio
+                // parameters: master at -inf -> silence
                 m.triggerPadAction (m.pads.front().id);
                 render (10, *proc);
                 auto* mv = proc->apvts.getParameter ("masterVolume");
                 mv->setValueNotifyingHost (0.0f);
                 render (20, *proc);
-                check (render (10, *proc) < 1.0e-3f, "masterVolume -60 dB -> silencio");
+                check (render (10, *proc) < 1.0e-3f, "masterVolume -60 dB -> silence");
                 mv->setValueNotifyingHost (mv->getDefaultValue());
-                check (render (20, *proc) > 0.05f, "masterVolume vuelve a 0 dB");
-                // grabacion
+                check (render (20, *proc) > 0.05f, "masterVolume back to 0 dB");
+                // recording
                 String err;
-                check (proc->startRecording (rec, err), "Rec WAV empieza " + err);
-                for (int b = 0; b < 94; ++b) { render (1, *proc); Thread::sleep (2); }  // ~1 s, sin desbordar el FIFO
+                check (proc->startRecording (rec, err), "Rec WAV starts " + err);
+                for (int b = 0; b < 94; ++b) { render (1, *proc); Thread::sleep (2); }  // ~1 s, without overflowing the FIFO
                 proc->stopRecording();
                 AudioFormatManager fm; fm.registerBasicFormats();
                 std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (rec));
                 check (rd != nullptr && rd->numChannels == 2 && rd->bitsPerSample == 24
                            && std::abs ((int) rd->lengthInSamples - 94 * 512) < 2,
-                       "grabacion WAV 24 bit estereo de " + String (rd ? (int) rd->lengthInSamples : 0) + " muestras");
+                       "24-bit stereo WAV recording of " + String (rd ? (int) rd->lengthInSamples : 0) + " samples");
                 rd.reset();
                 rec.deleteFile();
-                // estado del host
+                // host state
                 m.pads[3].volumeDb = -7.5f; m.pads[3].reverse = true; m.pads[3].trimStart = 0.25f;
                 m.padsChanged ({ m.pads[3].id });
                 proc->getStateInformation (state);
@@ -178,43 +178,43 @@ struct Runner : private Timer
             case 5:
             {
                 auto& m2 = proc2->model;
-                if (! waitFor (m2.library.size() == 1 && m2.pads.front().sampleId > 0, "recarga de samples desde el estado")) return;
-                check (m2.pads.size() == m.pads.size(), "estado: mismo numero de pads");
+                if (! waitFor (m2.library.size() == 1 && m2.pads.front().sampleId > 0, "sample reload from the state")) return;
+                check (m2.pads.size() == m.pads.size(), "state: same number of pads");
                 check (std::abs (m2.pads[3].volumeDb + 7.5f) < 0.01f && m2.pads[3].reverse && std::abs (m2.pads[3].trimStart - 0.25f) < 1e-3f,
-                       "estado: campos del pad restaurados");
-                check (m2.library.size() == 1 && m2.pads.front().sampleId == m2.library.front()->id, "estado: sample recargado desde su ruta y re-enlazado");
-                // sesion JSON (formato del HTML) ida y vuelta
+                       "state: pad fields restored");
+                check (m2.library.size() == 1 && m2.pads.front().sampleId == m2.library.front()->id, "state: sample reloaded from its path and relinked");
+                // JSON session (HTML format) round trip
                 const String json = JSON::toString (m.toSessionJson());
                 String err;
                 m2.removePads ({ m2.pads[0].id, m2.pads[1].id });
-                check (m2.applySessionJson (JSON::parse (json), err), "sesion JSON aplicada " + err);
-                check (m2.pads.size() == m.pads.size() && std::abs (m2.pads[3].volumeDb + 7.5f) < 0.01f, "sesion JSON: pads iguales");
-                // anadir / clonar / borrar
+                check (m2.applySessionJson (JSON::parse (json), err), "JSON session applied " + err);
+                check (m2.pads.size() == m.pads.size() && std::abs (m2.pads[3].volumeDb + 7.5f) < 0.01f, "JSON session: same pads");
+                // add / clone / delete
                 const size_t n0 = m.pads.size();
                 m.addNewPad();
                 m.clonePad (m.pads.back().id, 0.05f);
                 check (m.pads.size() == n0 + 2, "New Pad + Clone");
                 m.setSelection ({ m.pads.back().id, m.pads[m.pads.size() - 2].id }, m.pads.back().id);
                 m.deleteSelectedPads();
-                check (m.pads.size() == n0, "Kill de los pads seleccionados");
-                // varios ficheros -> pads vacios en orden
+                check (m.pads.size() == n0, "Kill the selected pads");
+                // several files -> empty pads in order
                 m.importAudioFiles ({ wavB, wavA });
                 ++step; return;
             }
             case 6:
             {
-                if (! waitFor (m.library.size() == 3, "importacion multiple")) return;
+                if (! waitFor (m.library.size() == 3, "multiple import")) return;
                 int assigned = 0;
                 for (auto& p : m.pads) if (p.sampleId > 0) ++assigned;
-                check (assigned >= 4, "importacion multiple asigna a pads vacios (" + String (assigned) + " con sample)");
+                check (assigned >= 4, "multiple import assigns to empty pads (" + String (assigned) + " with a sample)");
                 m.deleteAllSamples();
                 render (8, *proc);
                 ++step; return;
             }
             case 7:
                 render (2, *proc);
-                if (! waitFor (m.library.empty(), "borrado")) return;
-                check (render (10, *proc) < 1.0e-4f, "delete all samples: silencio y sin fallos");
+                if (! waitFor (m.library.empty(), "deletion")) return;
+                check (render (10, *proc) < 1.0e-4f, "delete all samples: silence and no failures");
                 snapshot ("editor_empty.png");
                 editor.reset();
                 proc2.reset();
@@ -238,7 +238,7 @@ public:
         if (runner.shots != File()) runner.shots.createDirectory();
         runner.onDone = [this]
         {
-            std::cout << (failures == 0 ? String ("TODO OK") : String (failures) + " FALLOS").toStdString() << std::endl;
+            std::cout << (failures == 0 ? String ("ALL OK") : String (failures) + " FAILURES").toStdString() << std::endl;
             setApplicationReturnValue (failures == 0 ? 0 : 1);
             quit();
         };

@@ -1,4 +1,4 @@
-// Lauki — barra superior (título, estado, vúmetro L/R, volumen master, Rec, Help, panel)
+// Lauki — top bar (title, status, L/R meter, master volume, Rec, Help, panel)
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -12,7 +12,7 @@ namespace lauki
 class VuMeter : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    void update (float peakL, float peakR, double dtSec);   // picos lineales desde la última lectura
+    void update (float peakL, float peakR, double dtSec);   // linear peaks since the last read
     void resetMax();
     float maxDb (int ch) const { return chans[ch].max; }
     void paint (juce::Graphics&) override;
@@ -27,7 +27,7 @@ class TopBar : public juce::Component
 {
 public:
     explicit TopBar (LaukiProcessor&);
-    void tick();                       // ~15 Hz desde el Editor
+    void tick();                       // ~15 Hz from the Editor
     void setMoveMode (bool on);
     void setInspectorVisible (bool on);
     std::function<void()> onHelp, onToggleInspector;

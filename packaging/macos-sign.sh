@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Firma (y notariza si hay credenciales) Standalone, VST3 y LV2 en macOS.
-# Uso: macos-sign.sh <carpeta de artefactos>
-# Variables (secrets de GitHub; ver docs/macos-firma.md):
-#   MACOS_CERTIFICATE (p12 en base64), MACOS_CERTIFICATE_PWD, MACOS_SIGN_IDENTITY
-#   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD  (para notarizar)
-# Sin certificado: firma ad hoc (los binarios arm64 la necesitan para cargarse).
+# Signs (and notarizes, given credentials) the Standalone, VST3 and LV2 on macOS.
+# Usage: macos-sign.sh <artefacts folder>
+# Variables (GitHub secrets; see docs/macos-signing.md):
+#   MACOS_CERTIFICATE (base64 p12), MACOS_CERTIFICATE_PWD, MACOS_SIGN_IDENTITY
+#   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD  (for notarization)
+# No certificate: ad-hoc signature (arm64 binaries need one to load).
 set -euo pipefail
 ART="$1"
 APP="$ART/Standalone/Lauki.app"
@@ -14,13 +14,13 @@ LV2="$ART/LV2/Lauki.lv2"
 lv2_binaries() { find "$LV2" -type f \( -name '*.so' -o -name '*.dylib' \); }
 
 if [ -z "${MACOS_CERTIFICATE:-}" ]; then
-  echo "Sin certificado: firma ad hoc (no notarizado)."
+  echo "No certificate: ad-hoc signature (not notarized)."
   codesign --force --deep --sign - "$APP" "$VST3"
   lv2_binaries | while read -r f; do codesign --force --sign - "$f"; done
   exit 0
 fi
 
-# Llavero temporal con el certificado Developer ID Application
+# Temporary keychain with the Developer ID Application certificate
 KC="$RUNNER_TEMP/lauki.keychain-db"
 KCPWD="$(openssl rand -hex 16)"
 security create-keychain -p "$KCPWD" "$KC"
@@ -39,18 +39,18 @@ sign "$APP"
 codesign --verify --strict --verbose=2 "$APP" "$VST3"
 
 if [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ]; then
-  echo "Notarizando…"
+  echo "Notarizing…"
   STAGE="$RUNNER_TEMP/notarize/Lauki"
   mkdir -p "$STAGE"
   cp -R "$APP" "$VST3" "$LV2" "$STAGE/"
   ditto -c -k --keepParent "$STAGE" "$RUNNER_TEMP/notarize.zip"
   xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
     --password "$APPLE_APP_PASSWORD" --wait --timeout 30m
-  # El "ticket" se graba dentro de los bundles (la carpeta LV2 no admite grapa: Gatekeeper lo comprueba en línea)
+  # The ticket is stapled into the bundles (the LV2 folder cannot be stapled: Gatekeeper checks it online)
   xcrun stapler staple "$APP"
   xcrun stapler staple "$VST3"
   spctl --assess --type execute --verbose "$APP"
 else
-  echo "Firmado pero sin notarizar (faltan APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD)."
+  echo "Signed but not notarized (APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD missing)."
 fi
 security delete-keychain "$KC"

@@ -1,5 +1,5 @@
-// Lauki — host de prueba: carga los binarios VST3 y LV2 compilados y los ejercita como lo haria un DAW.
-// Uso: lauki_host_tests <ruta/Lauki.vst3> <ruta/Lauki.lv2>
+// Lauki — test host: loads the built VST3 and LV2 binaries and exercises them like a DAW would.
+// Usage: lauki_host_tests <path/Lauki.vst3> <path/Lauki.lv2>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -26,7 +26,7 @@ static File makeTone (const File& dir)
     return f;
 }
 
-// Estado minimo con un pad que apunta al WAV (mismo formato que getStateInformation del plugin)
+// Minimal state with one pad pointing at the WAV (same format as the plugin's getStateInformation)
 static MemoryBlock makeState (const File& wavFile)
 {
     auto session = std::make_unique<DynamicObject>();
@@ -52,11 +52,11 @@ static MemoryBlock makeState (const File& wavFile)
     return mb;
 }
 
-// El host envuelve el blob del plugin (copyXmlToBinary: "VC2!"...) en base64 de JUCE ("tamano.datos"),
-// dentro de XML (VST3) o de Turtle (LV2). Sustituye ese blob por otro, conservando lo que lo siga.
+// The host wraps the plugin blob (copyXmlToBinary: "VC2!"...) in JUCE base64 ("size.data"),
+// inside XML (VST3) or Turtle (LV2). Replaces that blob with another one, keeping whatever follows it.
 static String replaceBlobInText (const String& text, const MemoryBlock& newBlob)
 {
-    const int p = text.indexOf ("VMjLg");                 // "VC2!" en base64 de JUCE
+    const int p = text.indexOf ("VMjLg");                 // "VC2!" in JUCE base64
     if (p < 0) return {};
     int a = p - 1;
     if (a < 0 || text[a] != '.') return {};
@@ -69,7 +69,7 @@ static String replaceBlobInText (const String& text, const MemoryBlock& newBlob)
     const auto* d = static_cast<const uint8*> (old.getData());
     const size_t oldLen = 8 + (size_t) ByteOrder::littleEndianInt (d + 4);
     MemoryBlock repl (newBlob);
-    if (old.getSize() > oldLen) repl.append (d + oldLen, old.getSize() - oldLen);   // datos privados del wrapper
+    if (old.getSize() > oldLen) repl.append (d + oldLen, old.getSize() - oldLen);   // the wrapper's private data
     return text.substring (0, a) + repl.toBase64Encoding() + text.substring (b);
 }
 
@@ -146,13 +146,13 @@ struct Runner : private Timer
             f->findAllTypesForFile (types, paths[current]);
             if (! types.isEmpty()) break;
         }
-        check (types.size() == 1, "el binario contiene un plugin");
+        check (types.size() == 1, "the binary contains one plugin");
         if (types.isEmpty()) { next(); return; }
         const auto& d = *types[0];
-        check (d.name == "Lauki" && d.isInstrument, "nombre '" + d.name + "', instrumento (" + d.pluginFormatName + ")");
+        check (d.name == "Lauki" && d.isInstrument, "name '" + d.name + "', instrument (" + d.pluginFormatName + ")");
         String err;
         inst = formats.createPluginInstance (d, 48000, 512, err);
-        check (inst != nullptr, "instancia creada " + err);
+        check (inst != nullptr, "instance created " + err);
         if (inst == nullptr) { next(); return; }
         startTimer (20);
     }
@@ -163,62 +163,62 @@ struct Runner : private Timer
         {
             case 0:
             {
-                check (inst->acceptsMidi(), "acepta MIDI");
-                check (inst->getTotalNumOutputChannels() == 2, "salida estereo");
-                check (inst->getParameters().size() >= 4, String (inst->getParameters().size()) + " parametros expuestos");
+                check (inst->acceptsMidi(), "accepts MIDI");
+                check (inst->getTotalNumOutputChannels() == 2, "stereo output");
+                check (inst->getParameters().size() >= 4, String (inst->getParameters().size()) + " parameters exposed");
                 bool finite = true;
                 for (double sr : { 44100.0, 96000.0, 48000.0 })
                     for (int bs : { 64, 1023, 512 })
                     {
-                        inst->releaseResources();   // como un DAW al cambiar la configuracion
+                        inst->releaseResources();   // like a DAW changing the configuration
                         inst->setRateAndBufferSizeDetails (sr, bs);
                         inst->prepareToPlay (sr, bs);
                         run (8, bs, nullptr, &finite);
                     }
-                check (finite, "silencio sin NaN a 44.1/96/48 kHz y bloques 64/1023/512");
-                // parametros por el host
+                check (finite, "silence without NaN at 44.1/96/48 kHz and blocks 64/1023/512");
+                // parameters through the host
                 for (auto* p : inst->getParameters()) { p->setValueNotifyingHost (1.0f); p->setValueNotifyingHost (p->getDefaultValue()); }
                 MemoryBlock hosted;
                 inst->getStateInformation (hosted);
                 MemoryBlock st = injectState (hosted, makeState (tone));
-                check (st.getSize() > 0, "estado envuelto por el host localizado (" + inst->getPluginDescription().pluginFormatName + ")");
+                check (st.getSize() > 0, "host-wrapped state located (" + inst->getPluginDescription().pluginFormatName + ")");
                 inst->setStateInformation (st.getData(), (int) st.getSize());
                 ++step; return;
             }
             case 1:
             {
-                // los samples se cargan en segundo plano: probar hasta que suene
+                // samples load in the background: retry until it sounds
                 MidiBuffer m; m.addEvent (MidiMessage::noteOn (1, 36, (uint8) 100), 3);
                 const float r = run (6, 512, &m);
                 if (r < 0.01f && ++waited < 150) { MidiBuffer off; off.addEvent (MidiMessage::controllerEvent (1, 123, 0), 0); run (8, 512, &off); return; }
                 waited = 0;
-                check (r > 0.01f, "estado con sample por ruta -> MIDI nota 36 suena (rms " + String (r, 3) + ")");
+                check (r > 0.01f, "state with a sample by path -> MIDI note 36 sounds (rms " + String (r, 3) + ")");
                 MidiBuffer off; off.addEvent (MidiMessage::controllerEvent (1, 123, 0), 0);
                 run (20, 512, &off);
-                check (run (10, 512) < 1.0e-4f, "CC123 -> silencio");
+                check (run (10, 512) < 1.0e-4f, "CC123 -> silence");
                 MemoryBlock saved;
                 inst->getStateInformation (saved);
-                check (saved.getSize() > 100, "getStateInformation devuelve " + String ((int) saved.getSize()) + " bytes");
+                check (saved.getSize() > 100, "getStateInformation returns " + String ((int) saved.getSize()) + " bytes");
                 inst->setStateInformation (saved.getData(), (int) saved.getSize());
                 ++step; return;
             }
             case 2:
             {
-                // Editor en una ventana real
+                // Editor in a real window
                 auto* ed = inst->createEditorIfNeeded();
-                check (ed != nullptr, "editor creado");
+                check (ed != nullptr, "editor created");
                 if (ed != nullptr)
                 {
                     window = std::make_unique<DocumentWindow> ("host", Colours::black, 0);
                     window->setContentNonOwned (ed, true);
                     window->setVisible (true);
-                    check (ed->getWidth() >= 760 && ed->getHeight() >= 480, "tamano del editor " + String (ed->getWidth()) + "x" + String (ed->getHeight()));
+                    check (ed->getWidth() >= 760 && ed->getHeight() >= 480, "editor size " + String (ed->getWidth()) + "x" + String (ed->getHeight()));
                 }
                 ++step; return;
             }
             case 3:
             {
-                if (++waited < 25) { run (1, 512); return; }  // ~0.5 s con el editor abierto y audio
+                if (++waited < 25) { run (1, 512); return; }  // ~0.5 s with the editor open and audio
                 waited = 0;
                 if (window != nullptr)
                 {
@@ -227,7 +227,7 @@ struct Runner : private Timer
                     window.reset();
                     delete ed;
                 }
-                check (true, "editor cerrado");
+                check (true, "editor closed");
                 inst->releaseResources();
                 stopTimer();
                 next();
@@ -248,7 +248,7 @@ public:
         runner.paths = getCommandLineParameterArray();
         runner.onDone = [this]
         {
-            std::cout << (failures == 0 ? String ("TODO OK") : String (failures) + " FALLOS").toStdString() << std::endl;
+            std::cout << (failures == 0 ? String ("ALL OK") : String (failures) + " FAILURES").toStdString() << std::endl;
             setApplicationReturnValue (failures == 0 ? 0 : 1);
             quit();
         };

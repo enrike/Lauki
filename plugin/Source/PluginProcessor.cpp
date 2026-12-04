@@ -43,7 +43,7 @@ void LaukiProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     const int n = buffer.getNumSamples();
     for (int ch = 0; ch < buffer.getNumChannels(); ++ch) buffer.clear (ch, 0, n);
 
-    // MIDI → eventos con posición (precisión de muestra); sin reservar memoria
+    // MIDI → positioned events (sample-accurate); no memory allocation
     midiEvents.clear();
     for (const auto meta : midi)
     {
@@ -66,7 +66,7 @@ void LaukiProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         dsp.process (L, R, n, p, midiEvents.data(), (int) midiEvents.size());
     else
     {
-        // salida mono: mezclar L+R a la mitad (buffer preparado en prepareToPlay)
+        // mono output: mix L+R at half gain (buffer prepared in prepareToPlay)
         if (monoScratch.getNumSamples() < n) { buffer.clear(); return; }
         monoScratch.clear (0, n);
         float* sL = monoScratch.getWritePointer (0);
@@ -87,7 +87,7 @@ void LaukiProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     midi.clear();
 }
 
-// ---------------------------------------------------------------- grabación
+// ---------------------------------------------------------------- recording
 bool LaukiProcessor::startRecording (File& fileOut, String& error)
 {
     stopRecording();
@@ -121,7 +121,7 @@ void LaukiProcessor::stopRecording()
         const SpinLock::ScopedLockType lock (writerLock);
         old = std::move (threadedWriter);
     }
-    old.reset(); // vacía el buffer y cierra el fichero
+    old.reset(); // flushes the buffer and closes the file
 }
 
 double LaukiProcessor::recordingSeconds() const
@@ -129,7 +129,7 @@ double LaukiProcessor::recordingSeconds() const
     return (double) recordedSamples.load() / currentSampleRate;
 }
 
-// ---------------------------------------------------------------- estado
+// ---------------------------------------------------------------- state
 void LaukiProcessor::getStateInformation (MemoryBlock& destData)
 {
     ValueTree root ("LAUKISTATE");
@@ -150,7 +150,7 @@ void LaukiProcessor::setStateInformation (const void* data, int sizeInBytes)
     auto m = root.getChildWithName ("MODEL");
     if (m.isValid())
     {
-        // el host puede llamar desde otro hilo: el modelo vive en el hilo de mensajes
+        // the host may call from another thread: the model lives on the message thread
         if (MessageManager::getInstance()->isThisTheMessageThread()) model.fromValueTree (m);
         else MessageManager::callAsync ([this, m] { model.fromValueTree (m); });
     }

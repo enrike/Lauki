@@ -5,7 +5,7 @@ using namespace lauki;
 
 static constexpr double SPACE_TAP_MAX_MS = 300;
 
-// ---------------------------------------------------------------- ayuda
+// ---------------------------------------------------------------- help
 static const char* HELP_TEXT = R"(THE IDEA
 Lauki is a sampler laid out on a 2D surface. Each square is a pad that plays a sample: its position sets how it sounds. Left <-> right = stereo pan (-1 to +1), bottom <-> top = pitch (from the minimum to the maximum of the Vertical Pitch Range, +/-12 semitones by default; the label in the centre shows the pitch there). The arena starts filled with empty pads.
 
@@ -179,7 +179,7 @@ void LaukiEditor::timerCallback()
     topBar.tick();
     arena.tick();
     inspector.content.tick();
-    // parámetros que cambian desde el host (automatización, estado)
+    // parameters changed by the host (automation, state)
     const float pmin = proc.apvts.getRawParameterValue ("pitchMin")->load();
     const float pmax = proc.apvts.getRawParameterValue ("pitchMax")->load();
     const float xf = proc.apvts.getRawParameterValue ("loopXfade")->load();
@@ -189,7 +189,7 @@ void LaukiEditor::timerCallback()
         inspector.content.syncParams();
         arena.invalidateGrid();
     }
-    if (! focusedOnce && isShowing())   // una vez: los atajos funcionan sin hacer clic antes
+    if (! focusedOnce && isShowing())   // once: shortcuts work without clicking first
     {
         focusedOnce = true;
         grabKeyboardFocus();
@@ -207,7 +207,7 @@ bool LaukiEditor::keyPressed (const KeyPress& k)
         model.stopAll();
         return true;
     }
-    // los campos de texto se quedan con las teclas
+    // text fields keep their keys
     if (dynamic_cast<TextEditor*> (Component::getCurrentlyFocusedComponent()) != nullptr && ! help.isVisible()) return false;
     const juce_wchar ch = k.getTextCharacter();
     if (help.isVisible())
@@ -247,7 +247,7 @@ bool LaukiEditor::keyStateChanged (bool)
     return false;
 }
 
-// ---------------------------------------------------------------- ficheros
+// ---------------------------------------------------------------- files
 bool LaukiEditor::isInterestedInFileDrag (const StringArray& files)
 {
     for (auto& f : files)

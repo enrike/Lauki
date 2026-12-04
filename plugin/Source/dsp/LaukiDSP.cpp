@@ -1,4 +1,4 @@
-// Lauki — motor DSP (ver LaukiDSP.h). Cada función corresponde a la del AudioWorklet.
+// Lauki — DSP engine (see LaukiDSP.h). Each function matches the AudioWorklet's.
 #include "LaukiDSP.h"
 
 #include <algorithm>
@@ -14,7 +14,7 @@ constexpr auto relaxed = std::memory_order_relaxed;
 
 inline float clamp1 (float x) noexcept { return x < -1.0f ? -1.0f : (x > 1.0f ? 1.0f : x); }
 
-// Interpolación cúbica Hermite de 4 puntos (índices recortados al sample)
+// 4-point cubic Hermite interpolation (indices clamped to the sample)
 inline float hermite (const float* s, int len, double pos) noexcept
 {
     const double fl = std::floor (pos);
@@ -29,7 +29,7 @@ inline float hermite (const float* s, int len, double pos) noexcept
     return ((c3 * f + c2) * f + c1) * f + x1;
 }
 
-// Ley de StereoPannerNode como matriz 2x2: L = a·inL + b·inR, R = c·inL + d·inR
+// StereoPannerNode law as a 2x2 matrix: L = a·inL + b·inR, R = c·inL + d·inR
 inline void panMatrix (float x, bool stereo, float* m) noexcept
 {
     x = clamp1 (x);
@@ -53,7 +53,7 @@ inline void panMatrix (float x, bool stereo, float* m) noexcept
 
 float dbToGain (float db) noexcept { return db <= -60.0f ? 0.0f : std::pow (10.0f, db / 20.0f); }
 
-// ------------------------------------------------------------------ cola SPSC
+// ------------------------------------------------------------------ SPSC queue
 bool CommandQueue::push (const Command& c) noexcept
 {
     const auto h = head.load (relaxed);
@@ -106,7 +106,7 @@ void LaukiDSP::reset() noexcept
     statusDirty = true;
 }
 
-// ------------------------------------------------------------------ comandos
+// ------------------------------------------------------------------ commands
 void LaukiDSP::handle (const Command& m) noexcept
 {
     if (m.cseq) cseq = m.cseq;
@@ -134,7 +134,7 @@ void LaukiDSP::midiEvent (uint8_t b0, uint8_t b1, uint8_t b2) noexcept
     }
 }
 
-// ------------------------------------------------------------------ disparo
+// ------------------------------------------------------------------ trigger
 void LaukiDSP::trigger (int slot, bool force, bool fromMidi) noexcept
 {
     if (slot < 0 || slot >= MAX_PADS || ! pads.used[slot].load (relaxed)) return;
@@ -245,7 +245,7 @@ int LaukiDSP::allocVoice() noexcept
 {
     for (int v = 0; v < MAX_VOICES; ++v)
         if (! vOn[v]) return v;
-    // Robo: primero la voz en release más silenciosa; si no hay, la más antigua
+    // Stealing: first the quietest voice in release; if none, the oldest one
     int best = -1;
     float bestRel = 2.0f;
     for (int v = 0; v < MAX_VOICES; ++v)
@@ -282,7 +282,7 @@ void LaukiDSP::startVoice (int slot, const SampleData* d, bool isLoop) noexcept
     vDk[v] = 1; vDkDir[v] = 0;
 }
 
-// ------------------------------------------------------------------ render voz
+// ------------------------------------------------------------------ voice render
 void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, float pmin, float pmax, bool xfadeOn) noexcept
 {
     const SampleData* d = vData[v];
@@ -301,7 +301,7 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, float pmin, 
     {
         const int m = std::min (CHUNK, n - off);
 
-        // Región y dirección (en vivo)
+        // Region and direction (live)
         double rs, re;
         region (p, *d, rs, re);
         const double L = re - rs;
@@ -310,7 +310,7 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, float pmin, 
         const double end = dir > 0 ? re : rs;
         const double X = (loop && xfadeOn) ? std::min (XFADE_S * d->sr, XFADE_MAX_FRAC * L) : 0.0;
 
-        // Objetivos de control (en vivo)
+        // Control targets (live)
         const float st = pmin + (pads.y[p].load (relaxed) + 1.0f) * 0.5f * span;
         const float rateT = (float) (std::pow (2.0, st / 12.0) * d->sr / sr);
         const float gainT = pads.gain[p].load (relaxed);
@@ -324,7 +324,7 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, float pmin, 
             for (int k = 0; k < 4; ++k) vM[mi + k] = m4[k];
         }
 
-        // One-pole al final del chunk, interpolación lineal dentro
+        // One-pole at the end of the chunk, linear interpolation inside
         const float k = m == CHUNK ? kPad : (float) (1.0 - std::exp (-m / (TAU_PAD * sr)));
         const float r0 = vRate[v], g0 = vGain[v];
         const float r1 = r0 + k * (rateT - r0), g1 = g0 + k * (gainT - g0);
@@ -343,8 +343,8 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, float pmin, 
         const bool rls = vRls[v] == 1;
         const float relMul = vRelMul[v];
 
-        // Cabeza fuera de la región (la región cambió): fade de 2 ms y
-        // loop → salta a la cabeza / one-shot → termina.
+        // Playhead outside the region (the region changed): 2 ms fade and
+        // loop → jump to the start / one-shot → end.
         if (dkDir == 0)
         {
             const double dist0 = (end - pos) * dir;
@@ -377,7 +377,7 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, float pmin, 
             float sR = stereo ? hermite (s1, len, pos) : sL;
             if (loop)
             {
-                if (dist < X) // crossfade equal-power cola → cabeza
+                if (dist < X) // equal-power crossfade tail → head
                 {
                     const double t = 1.0 - dist / X, hp = head0 + dir * (X - dist);
                     const float fo = (float) std::cos (t * HALF_PI), fi = (float) std::sin (t * HALF_PI);
@@ -427,7 +427,7 @@ void LaukiDSP::process (float* outL, float* outR, int n, const Params& prm,
     const float mT = dbToGain (prm.masterDb);
     const float pmin = prm.pitchMin, pmax = prm.pitchMax;
 
-    // Render por segmentos entre eventos MIDI (precisión de muestra)
+    // Render in segments between MIDI events (sample-accurate)
     bool any = false;
     int pos = 0, ev = 0;
     while (pos < n)
@@ -449,7 +449,7 @@ void LaukiDSP::process (float* outL, float* outR, int n, const Params& prm,
     }
     while (ev < numMidi) { midiEvent (midi[ev].b0, midi[ev].b1, midi[ev].b2); ++ev; }
 
-    // Master (one-pole por muestra) + medidores
+    // Master (per-sample one-pole) + meters
     float mg = mGain, pl = pkL, pr = pkR;
     for (int i = 0; i < n; ++i)
     {
@@ -462,7 +462,7 @@ void LaukiDSP::process (float* outL, float* outR, int n, const Params& prm,
     }
     mGain = mg; pkL = pl; pkR = pr;
 
-    // Estado hacia la UI
+    // Status to the UI
     statusCount += n;
     if (statusDirty || statusCount >= statusEvery)
     {
@@ -502,7 +502,7 @@ void LaukiDSP::publishStatus() noexcept
         status.loopDps[p].store (stDps[p], relaxed);
         status.oneShot[p].store (stOne[p], relaxed);
     }
-    // máximo desde la última lectura: la UI hace exchange(0)
+    // maximum since the last read: the UI does exchange(0)
     float cur = status.peakL.load (relaxed);
     while (pkL > cur && ! status.peakL.compare_exchange_weak (cur, pkL, relaxed)) {}
     cur = status.peakR.load (relaxed);

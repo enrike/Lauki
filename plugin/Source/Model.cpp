@@ -11,7 +11,7 @@ static constexpr auto relaxed = std::memory_order_relaxed;
 static const char* SESSION_APP_ID = "Lauki";
 static constexpr int SESSION_VERSION = 2;
 
-// ================================================================ parámetros
+// ================================================================ parameters
 AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 {
     AudioProcessorValueTreeState::ParameterLayout layout;
@@ -137,7 +137,7 @@ float Model::normYForSemitones (float st) const
     return span <= 0 ? 0.0f : jlimit (-1.0f, 1.0f, (st - pitchMin()) / span * 2.0f - 1.0f);
 }
 
-// ---------------------------------------------------------------- puente DSP
+// ---------------------------------------------------------------- DSP bridge
 int Model::allocSlot()
 {
     if (freeSlots.empty()) return -1;
@@ -177,7 +177,7 @@ void Model::syncPads()
 {
     std::set<int> alive;
     for (auto& p : pads) alive.insert (p.id);
-    // slots de pads borrados
+    // slots of deleted pads
     std::vector<int> used (MAX_PADS, -1);
     for (auto& p : pads) if (p.slot >= 0) used[(size_t) p.slot] = p.id;
     for (int s = 0; s < MAX_PADS; ++s)
@@ -251,7 +251,7 @@ void Model::timerCallback()
         if (! graveyard.empty() && serial >= graveyardSerial + 2 && st.retiredRefs.load (relaxed) == 0)
             graveyard.clear();
     }
-    // destellos de pads disparados por MIDI
+    // flashes of pads triggered by MIDI
     auto t = st.flashTail.load (relaxed);
     const auto h = st.flashHead.load (std::memory_order_acquire);
     for (; t != h; ++t)
@@ -263,7 +263,7 @@ void Model::timerCallback()
     st.flashTail.store (t, std::memory_order_release);
 }
 
-// ---------------------------------------------------------------- acciones
+// ---------------------------------------------------------------- actions
 void Model::triggerPadAction (int id, bool forceStart)
 {
     Pad* pad = getPad (id);
@@ -375,7 +375,7 @@ Pad& Model::createPad (const String& name, float x, float y)
 
 void Model::populateInitialGrid()
 {
-    // Mismo algoritmo que el HTML, sobre un tamaño de referencia fijo (estado determinista)
+    // Same algorithm as the HTML, on a fixed reference size (deterministic state)
     const float W = REFERENCE_ARENA_W, H = REFERENCE_ARENA_H, half = FIXED_PAD_SIZE / 2.0f;
     const float step = FIXED_PAD_SIZE + INITIAL_GRID_GAP;
     const float safeLeft = std::max (PERIMETER_MARGIN, LEFT_SCALE_CLEARANCE) + half;
@@ -511,7 +511,7 @@ void Model::randomiseLocations (float minX, float maxX, float minY, float maxY, 
 
 void Model::setPadReverse (Pad& p, bool on)
 {
-    // El motor nuevo cambia de sentido sin reiniciar el loop
+    // The new engine changes direction without restarting the loop
     p.reverse = on;
     padsChanged ({ p.id });
 }
@@ -547,7 +547,7 @@ void Model::assignSampleToTargets (int sampleId)
     }
 }
 
-// ---------------------------------------------------------------- librería
+// ---------------------------------------------------------------- library
 static bool isAudioFile (const File& f)
 {
     return f.hasFileExtension ("wav;mp3;ogg;flac;aiff;aif;m4a;aac;opus;webm");
@@ -718,7 +718,7 @@ void Model::deleteAllSamples()
     notifyToast ("Deleted " + String (count) + " sample" + (count == 1 ? "" : "s") + " from the library.");
 }
 
-// ---------------------------------------------------------------- sesiones
+// ---------------------------------------------------------------- sessions
 var Model::toSessionJson() const
 {
     auto root = std::make_unique<DynamicObject>();
@@ -867,7 +867,7 @@ void Model::loadSessionFiles (const Array<File>& files)
     listeners.call ([] (Listener& l) { l.sessionsChanged(); });
 }
 
-// ---------------------------------------------------------------- estado del plugin
+// ---------------------------------------------------------------- plugin state
 ValueTree Model::toValueTree() const
 {
     ValueTree v ("MODEL");
@@ -899,7 +899,7 @@ void Model::fromValueTree (const ValueTree& v)
         padAnimation = g["padAnimation"].isVoid() ? true : (bool) g["padAnimation"];
         restorePads (data["pads"], (int) clampNum (data["selectedPadIndex"], 0, MAX_PADS, 0), false);
     }
-    // Recargar la librería completa (también samples no usados por ningún pad) + los que pidan los pads
+    // Reload the whole library (also samples no pad uses) + the ones the pads ask for
     StringArray paths;
     for (auto e : v.getChildWithName ("LIBRARY")) paths.add (e.getProperty ("path").toString());
     for (auto& p : pads) if (p.pending) paths.add (p.pending->path);

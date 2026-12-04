@@ -1,6 +1,6 @@
-# Lauki — compila Standalone, VST3 y LV2 en Linux, Windows y macOS (universal arm64 + x86_64),
-# pasa las pruebas y pluginval, y empaqueta. Al subir una etiqueta v* crea una Release con los zips.
-# Firma y notarización en macOS: ver docs/macos-firma.md (solo se hacen si existen los secrets).
+# Lauki — builds Standalone, VST3 and LV2 on Linux, Windows and macOS (universal arm64 + x86_64),
+# runs the tests and pluginval, and packages. Pushing a v* tag creates a Release with the packages.
+# macOS signing and notarization: see docs/macos-signing.md (only done when the secrets exist).
 name: Build
 
 on:
@@ -23,42 +23,42 @@ jobs:
       matrix:
         include:
           - name: Linux
-            os: ubuntu-22.04          # glibc 2.35: funciona en distros de 2022 en adelante
+            os: ubuntu-22.04          # glibc 2.35: works on distros from 2022 onwards
             generator: Ninja
           - name: Windows
             os: windows-2022
             generator: Visual Studio 17 2022
           - name: macOS
-            os: macos-14
+            os: macos-latest
             generator: Ninja
     env:
       ARTEFACTS: build/Lauki_artefacts/Release
     steps:
       - uses: actions/checkout@v4
 
-      - name: Dependencias (Linux)
+      - name: Dependencies (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxrandr-dev libxinerama-dev \
-            libxcursor-dev libxext-dev libxi-dev libfreetype-dev libfontconfig1-dev libjack-jackd2-dev \
+            libxcursor-dev libxext-dev libxi-dev libfreetype-dev libfontconfig1-dev libjack-jackd2-dev lv2-dev \
             libgl1-mesa-dev xvfb
 
-      - name: Dependencias (macOS)
+      - name: Dependencies (macOS)
         if: runner.os == 'macOS'
         run: command -v ninja || brew install ninja
 
-      - name: Configurar
+      - name: Configure
         shell: bash
         run: |
           args=(-B build -G "${{ matrix.generator }}" -DCMAKE_BUILD_TYPE=Release)
           if [ "$RUNNER_OS" = macOS ]; then args+=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"); fi
           cmake "${args[@]}"
 
-      - name: Compilar
+      - name: Build
         run: cmake --build build --config Release --parallel 4
 
-      - name: Pruebas
+      - name: Tests
         shell: bash
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
@@ -67,7 +67,7 @@ jobs:
             ctest --test-dir build -C Release --output-on-failure
           fi
 
-      - name: Comprobar binario universal (macOS)
+      - name: Check universal binary (macOS)
         if: runner.os == 'macOS'
         run: |
           lipo -info "$ARTEFACTS/Standalone/Lauki.app/Contents/MacOS/Lauki"
@@ -89,7 +89,7 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then run=(xvfb-run -a "$exe"); else run=("$exe"); fi
           "${run[@]}" --strictness-level 5 --timeout-ms 300000 --validate "$plugin"
 
-      - name: Firmar y notarizar (macOS)
+      - name: Sign and notarize (macOS)
         if: runner.os == 'macOS'
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
@@ -100,7 +100,7 @@ jobs:
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: bash packaging/macos-sign.sh "$ARTEFACTS"
 
-      - name: Empaquetar
+      - name: Package
         shell: bash
         run: bash packaging/package.sh "$ARTEFACTS" "Lauki-${{ matrix.name }}"
 
@@ -122,7 +122,7 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Crear la Release
+      - name: Create the Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Lauki $GITHUB_REF_NAME" --generate-notes

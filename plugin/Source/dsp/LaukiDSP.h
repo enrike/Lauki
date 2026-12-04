@@ -1,18 +1,18 @@
-// Lauki — motor DSP.
-// Traducción casi literal del AudioWorklet `LaukiDSP` de web/lauki.html.
-// No depende de JUCE: se puede probar con un ejecutable simple (tests/dsp_tests.cpp).
+// Lauki — DSP engine.
+// Near-literal translation of the `LaukiDSP` AudioWorklet in web/lauki.html.
+// Does not depend on JUCE: it can be tested with a plain executable (tests/dsp_tests.cpp).
 //
-// Hilos:
-//  - Hilo de audio: prepare() y process(). Nunca reserva ni libera memoria.
-//  - Hilo de mensajes (UI/Processor): escribe la tabla de pads y de samples (atomics),
-//    envía comandos por una cola SPSC y lee el estado publicado (atomics).
+// Threads:
+//  - Audio thread: prepare() and process(). Never allocates or frees memory.
+//  - Message thread (UI/Processor): writes the pad and sample tables (atomics),
+//    sends commands through an SPSC queue and reads the published status (atomics).
 //
-// Equivalencias con el AudioWorklet:
-//   comando 'pads' / 'order' / 'smp' / 'clrS'  → escritura directa en PadTable / samples (atomics)
-//   comandos 'trig' / 'stop' / 'stopAll' / 'padDel' → pushCommand()
-//   comando 'midi'  → eventos MIDI pasados a process() (con precisión de muestra)
-//   mensaje 'st'    → Status (atomics que lee el Editor)
-//   'rec'           → lo hace el AudioProcessor (ThreadedWriter)
+// Equivalences with the AudioWorklet:
+//   'pads' / 'order' / 'smp' / 'clrS' commands  → direct writes to PadTable / samples (atomics)
+//   'trig' / 'stop' / 'stopAll' / 'padDel' commands → pushCommand()
+//   'midi' command  → MIDI events passed to process() (sample-accurate)
+//   'st' message    → Status (atomics read by the Editor)
+//   'rec'           → done by the AudioProcessor (ThreadedWriter)
 #pragma once
 
 #include <array>
@@ -23,12 +23,12 @@
 namespace lauki
 {
 
-constexpr int MAX_PADS = 1024;        // pads posibles (slots)
-constexpr int MAX_SAMPLES = 4096;     // samples en la librería (slots)
-constexpr int MAX_VOICES = 64;        // pool fijo de voces
-constexpr int MAX_ACTIVE_PADS = 12;   // regla del original: 12 pads sonando (FIFO)
-constexpr int MIDI_BASE_NOTE = 36;    // nota 36 = primer pad
-constexpr int CHUNK = 32;             // sub-bloque de control
+constexpr int MAX_PADS = 1024;        // possible pads (slots)
+constexpr int MAX_SAMPLES = 4096;     // samples in the library (slots)
+constexpr int MAX_VOICES = 64;        // fixed voice pool
+constexpr int MAX_ACTIVE_PADS = 12;   // original's rule: 12 pads sounding (FIFO)
+constexpr int MIDI_BASE_NOTE = 36;    // note 36 = first pad
+constexpr int CHUNK = 32;             // control sub-block
 
 constexpr double TAU_PAD = 0.020;
 constexpr double TAU_MASTER = 0.015;
@@ -46,14 +46,14 @@ constexpr int    STATUS_HZ = 20;
 
 float dbToGain (float db) noexcept;
 
-// Sample inmutable. El Processor lo crea y lo destruye en el hilo de mensajes.
+// Immutable sample. The Processor creates and destroys it on the message thread.
 struct SampleData
 {
-    std::vector<float> c0, c1;   // c1 vacío = mono
+    std::vector<float> c0, c1;   // empty c1 = mono
     int len = 0;
     double sr = 44100.0;
     bool stereo = false;
-    std::atomic<bool> retired { false }; // marcado al borrarlo; se libera cuando ninguna voz lo usa
+    std::atomic<bool> retired { false }; // set on deletion; freed once no voice uses it
 };
 
 struct Params
@@ -66,7 +66,7 @@ struct Params
 
 struct MidiEvent
 {
-    int pos;          // muestra dentro del bloque
+    int pos;          // sample offset within the block
     uint8_t b0, b1, b2;
 };
 
@@ -75,11 +75,11 @@ struct Command
     enum Type : int32_t { Trig, Stop, StopAll, PadDel };
     Type type = Trig;
     int32_t slot = -1;
-    int32_t arg = 0;   // Trig: force (0/1) · Stop: máscara (1 loops, 2 one-shots)
-    int32_t cseq = 0;  // nº de secuencia de comandos que cambian qué suena
+    int32_t arg = 0;   // Trig: force (0/1) · Stop: mask (1 loops, 2 one-shots)
+    int32_t cseq = 0;  // sequence number of commands that change what sounds
 };
 
-// Cola SPSC sin bloqueos (hilo de mensajes → hilo de audio)
+// Lock-free SPSC queue (message thread → audio thread)
 class CommandQueue
 {
 public:
@@ -91,7 +91,7 @@ private:
     std::atomic<uint32_t> head { 0 }, tail { 0 };
 };
 
-// Tabla de pads: la escribe el hilo de mensajes, la lee el de audio.
+// Pad table: written by the message thread, read by the audio thread.
 struct PadTable
 {
     std::array<std::atomic<uint8_t>, MAX_PADS> used {};
@@ -100,17 +100,17 @@ struct PadTable
     std::array<std::atomic<int32_t>, MAX_PADS> smp {};
 };
 
-// Estado publicado por el hilo de audio (STATUS_HZ, o enseguida si algo cambia).
+// Status published by the audio thread (at STATUS_HZ, or at once if something changes).
 struct Status
 {
-    std::array<std::atomic<float>, MAX_PADS> loopPhase {};  // <0 = el pad no está en loop
-    std::array<std::atomic<float>, MAX_PADS> loopDps {};    // fase por segundo (para extrapolar)
-    std::array<std::atomic<uint8_t>, MAX_PADS> oneShot {};  // one-shot sonando
-    std::atomic<float> peakL { 0.0f }, peakR { 0.0f };      // máximo desde la última lectura
-    std::atomic<int32_t> cseq { 0 };                        // último comando procesado
-    std::atomic<int32_t> retiredRefs { 0 };                 // voces que usan samples retirados
-    std::atomic<uint32_t> serial { 0 };                     // sube en cada publicación
-    // Pads disparados por MIDI (one-shot) para el destello de la UI: anillo SPSC
+    std::array<std::atomic<float>, MAX_PADS> loopPhase {};  // <0 = the pad is not looping
+    std::array<std::atomic<float>, MAX_PADS> loopDps {};    // phase per second (for extrapolation)
+    std::array<std::atomic<uint8_t>, MAX_PADS> oneShot {};  // one-shot sounding
+    std::atomic<float> peakL { 0.0f }, peakR { 0.0f };      // maximum since the last read
+    std::atomic<int32_t> cseq { 0 };                        // last command processed
+    std::atomic<int32_t> retiredRefs { 0 };                 // voices using retired samples
+    std::atomic<uint32_t> serial { 0 };                     // incremented on every publication
+    // Pads triggered by MIDI (one-shot) for the UI flash: SPSC ring
     std::array<std::atomic<int32_t>, 64> flash {};
     std::atomic<uint32_t> flashHead { 0 }, flashTail { 0 };
 };
@@ -120,19 +120,19 @@ class LaukiDSP
 public:
     LaukiDSP();
 
-    // --- hilo de mensajes ---
+    // --- message thread ---
     PadTable pads;
     std::array<std::atomic<const SampleData*>, MAX_SAMPLES> samples {};
-    std::array<std::atomic<int32_t>, MAX_PADS> order {};   // orden visible de pads (MIDI)
+    std::array<std::atomic<int32_t>, MAX_PADS> order {};   // visible pad order (MIDI)
     std::atomic<int32_t> orderLen { 0 };
     Status status;
     bool pushCommand (const Command& c) noexcept { return queue.push (c); }
 
-    // --- hilo de audio ---
+    // --- audio thread ---
     void prepare (double sampleRate) noexcept;                       // == prepareToPlay
     void process (float* outL, float* outR, int n, const Params& p,
                   const MidiEvent* midi, int numMidi) noexcept;      // == processBlock
-    void reset() noexcept;                                           // corta todo (sin fades)
+    void reset() noexcept;                                           // cuts everything (no fades)
 
 private:
     void handle (const Command& m) noexcept;
@@ -154,7 +154,7 @@ private:
 
     CommandQueue queue;
 
-    // Voces (struct-of-arrays, como en el worklet)
+    // Voices (struct-of-arrays, as in the worklet)
     std::array<uint8_t, MAX_VOICES> vOn {}, vLoop {}, vFirst {}, vRls {};
     std::array<int32_t, MAX_VOICES> vPad {};
     std::array<const SampleData*, MAX_VOICES> vData {};
@@ -177,7 +177,7 @@ private:
     bool statusDirty = true, lastActive = false;
     int32_t cseq = 0;
 
-    // Scratch para publicar el estado sin reservar memoria
+    // Scratch for publishing the status without allocating
     std::array<float, MAX_PADS> stPhase {}, stDps {};
     std::array<uint8_t, MAX_PADS> stOne {};
 };

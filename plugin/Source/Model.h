@@ -1,6 +1,6 @@
-// Lauki — modelo (hilo de mensajes).
-// Equivale al estado `state` del HTML + el puente `NewEngine` hacia el DSP.
-// Vive en el AudioProcessor (persiste aunque se cierre el Editor).
+// Lauki — model (message thread).
+// Equivalent to the HTML's `state` + the `NewEngine` bridge to the DSP.
+// Lives in the AudioProcessor (persists when the Editor is closed).
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -15,8 +15,8 @@
 namespace lauki
 {
 
-// ---------------------------------------------------------------- parámetros
-// Tabla única de parámetros (== PARAMS del HTML) → AudioProcessorValueTreeState
+// ---------------------------------------------------------------- parameters
+// Single parameter table (== the HTML's PARAMS) → AudioProcessorValueTreeState
 struct ParamDef
 {
     const char* id;
@@ -43,7 +43,7 @@ constexpr int LEFT_SCALE_CLEARANCE = 56;
 constexpr int VERTICAL_LABEL_CLEARANCE = 44;
 constexpr float MIN_TRIM_GAP = 0.01f;
 constexpr int SWEEP_TRAIL_LIMIT = 24;
-constexpr int REFERENCE_ARENA_W = 860;   // rejilla inicial determinista
+constexpr int REFERENCE_ARENA_W = 860;   // deterministic initial grid
 constexpr int REFERENCE_ARENA_H = 620;
 constexpr int NUM_PEAKS = 120;
 
@@ -62,14 +62,14 @@ struct Pad
 {
     int id = 0;
     juce::String name;
-    int sampleId = 0;               // 0 = sin sample
+    int sampleId = 0;               // 0 = no sample
     float x = 0, y = 0;             // −1..1  (x = pan, y → pitch)
     float homeX = 0, homeY = 0;
     float volumeDb = -1.4f;
     bool retrigger = false, loop = true, reverse = false, locked = false;
     float trimStart = 0, trimEnd = 1;
     std::optional<SampleRef> pending;
-    int slot = -1;                  // slot del DSP
+    int slot = -1;                  // DSP slot
 };
 
 struct SampleItem
@@ -93,8 +93,8 @@ public:
     struct Listener
     {
         virtual ~Listener() = default;
-        virtual void padsStructureChanged() {}                         // altas/bajas/orden
-        virtual void padsChanged (const std::vector<int>& /*ids*/) {}  // posición, flags, sonido
+        virtual void padsStructureChanged() {}                         // added/removed/reordered
+        virtual void padsChanged (const std::vector<int>& /*ids*/) {}  // position, flags, sound
         virtual void libraryChanged() {}
         virtual void selectionChanged() {}
         virtual void settingsChanged() {}
@@ -105,7 +105,7 @@ public:
     void addListener (Listener* l) { listeners.add (l); }
     void removeListener (Listener* l) { listeners.remove (l); }
 
-    // ---- datos ----
+    // ---- data ----
     std::vector<Pad> pads;
     std::vector<std::unique_ptr<SampleItem>> library;
     int selectedPadId = -1;
@@ -115,20 +115,20 @@ public:
     juce::Colour background { 0xffffffff };
 
     Pad* getPad (int id);
-    int padIndex (int id) const;          // 1-based (como en la UI), 0 = no existe
+    int padIndex (int id) const;          // 1-based (as in the UI), 0 = does not exist
     SampleItem* getSample (int id);
     Pad* selectedPad() { return getPad (selectedPadId); }
-    std::vector<Pad*> targetPads();       // pads seleccionados
+    std::vector<Pad*> targetPads();       // selected pads
 
     float pitchMin() const;
     float pitchMax() const;
     float semitonesOf (const Pad& p) const;
     float normYForSemitones (float st) const;
 
-    // ---- puente con el DSP (== NewEngine) ----
-    void padChanged (Pad& p);                         // escribe la tabla del DSP
-    void padsChanged (const std::vector<int>& ids);   // padChanged + aviso a la UI
-    void syncPads();                                  // altas/bajas/orden
+    // ---- bridge to the DSP (== NewEngine) ----
+    void padChanged (Pad& p);                         // writes the DSP table
+    void padsChanged (const std::vector<int>& ids);   // padChanged + notifies the UI
+    void syncPads();                                  // added/removed/reordered
     bool isPadLooping (int id) const { return activeLoops.count (id) > 0; }
     bool isPadSounding (int id) const { return activeLoops.count (id) > 0 || activeVoices.count (id) > 0; }
     float getLoopPhase (int id) const;
@@ -136,7 +136,7 @@ public:
     bool hasActivity() const { return ! activeLoops.empty() || ! activeVoices.empty(); }
     void takePeaks (float& l, float& r);
 
-    // ---- acciones (== funciones del HTML) ----
+    // ---- actions (== the HTML's functions) ----
     void triggerPadAction (int id, bool forceStart = false);
     void stopLoop (int id);
     void stopVoice (int id);
@@ -155,12 +155,12 @@ public:
     void assignSampleToTargets (int sampleId);
     void populateInitialGrid();
 
-    // ---- librería ----
+    // ---- library ----
     void importAudioFiles (const juce::Array<juce::File>& files);
     void deleteAllSamples();
     int relinkPendingPads();
 
-    // ---- sesiones / estado ----
+    // ---- sessions / state ----
     juce::ValueTree toValueTree() const;
     void fromValueTree (const juce::ValueTree& v);
     juce::var toSessionJson() const;
@@ -198,7 +198,7 @@ private:
     std::unordered_map<int, LoopInfo> activeLoops;
     std::set<int> activeVoices;
 
-    // Samples retirados: se liberan cuando el DSP confirma que ninguna voz los usa
+    // Retired samples: freed once the DSP confirms no voice uses them
     std::vector<std::unique_ptr<SampleItem>> graveyard;
     uint32_t graveyardSerial = 0;
 

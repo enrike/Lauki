@@ -1,4 +1,4 @@
-// Lauki — mesa espacial: rejilla de pitch/pan, pads, barrido, arrastre, selección, menú contextual
+// Lauki — spatial arena: pitch/pan grid, pads, sweep, dragging, selection, context menu
 #pragma once
 
 #include "../Model.h"
@@ -29,16 +29,16 @@ public:
     explicit ArenaComponent (Model&);
     ~ArenaComponent() override;
 
-    void tick();                        // animaciones (~15 Hz desde el Editor)
+    void tick();                        // animations (~15 Hz from the Editor)
     void showToast (const juce::String& s);
 
-    // modo mover (M, Space, botón Move)
+    // move mode (M, Space, Move button)
     bool isMoveMode() const { return spaceHeld || moveToggle; }
     void toggleMoveMode() { moveToggle = ! moveToggle; moveModeChanged(); }
     void setSpaceHeld (bool held);
     std::function<void (bool)> onMoveModeChanged;
 
-    void randomise();                   // botón Randomise Loc
+    void randomise();                   // Randomise Loc button
     void cloneSelected (int id);
     void invalidateGrid() { gridImage = {}; repaint(); }
 
@@ -82,7 +82,7 @@ private:
     juce::Colour gridBg;
     bool gridGuides = true;
 
-    // interacción
+    // interaction
     bool spaceHeld = false, moveToggle = false;
     bool sweeping = false, marquee = false;
     int draggingId = -1;
@@ -91,10 +91,10 @@ private:
     std::unordered_map<int, juce::Point<float>> groupStart;
     std::vector<int> sweepTrail;
 
-    // animación
+    // animation
     struct Anim { int q = -1, ph = -1; };
-    std::unordered_map<int, Anim> animState;            // pads en loop dibujados con color/cabezal
-    std::unordered_map<int, double> flashes;            // id → instante del destello
+    std::unordered_map<int, Anim> animState;            // looping pads drawn with colour/playhead
+    std::unordered_map<int, double> flashes;            // id → time of the flash
     std::unordered_map<int, juce::Rectangle<int>> lastRects;
 
     Toast toastComp;

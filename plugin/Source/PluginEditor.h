@@ -1,4 +1,4 @@
-// Lauki — Editor nativo (== la parte de UI del HTML)
+// Lauki — native Editor (== the UI side of the HTML)
 #pragma once
 
 #include "PluginProcessor.h"

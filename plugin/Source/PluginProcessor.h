@@ -1,4 +1,4 @@
-// Lauki — AudioProcessor (== AudioWorkletNode + parte de audio del HTML)
+// Lauki — AudioProcessor (== AudioWorkletNode + the audio side of the HTML)
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -37,7 +37,7 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
-    // ---- grabación WAV (botón Rec) ----
+    // ---- WAV recording (Rec button) ----
     bool startRecording (juce::File& fileOut, juce::String& error);
     void stopRecording();
     bool isRecording() const { return recording.load(); }

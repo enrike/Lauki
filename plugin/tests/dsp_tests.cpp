@@ -1,4 +1,4 @@
-// Pruebas del DSP en C++: las mismas que web/test/dsp-test.js para el AudioWorklet.
+// C++ DSP tests: the same as web/test/dsp-test.js for the AudioWorklet.
 #include "../Source/dsp/LaukiDSP.h"
 
 #include <chrono>
@@ -17,7 +17,8 @@ static void ok (bool c, const std::string& msg, const std::string& extra = {})
     std::printf ("%s %s%s%s\n", c ? "OK  " : "FAIL", msg.c_str(), extra.empty() ? "" : "  ", extra.c_str());
     if (! c) ++fails;
 }
-static bool near (double a, double b, double tol) { return std::abs (a - b) <= tol; }
+static constexpr double kPi = 3.14159265358979323846, kSqrtHalf = 0.70710678118654752440;
+static bool approx (double a, double b, double tol) { return std::abs (a - b) <= tol; }
 
 static double SR = 44100;
 
@@ -62,7 +63,7 @@ struct Rig
 static std::vector<float> sine (double f, double sr, double sec)
 {
     std::vector<float> v ((size_t) std::lround (sr * sec));
-    for (size_t i = 0; i < v.size(); ++i) v[i] = (float) std::sin (2 * M_PI * f * (double) i / sr);
+    for (size_t i = 0; i < v.size(); ++i) v[i] = (float) std::sin (2 * kPi * f * (double) i / sr);
     return v;
 }
 static std::vector<float> dc (float val, int n) { return std::vector<float> ((size_t) n, val); }
@@ -86,64 +87,64 @@ int main (int argc, char** argv)
     std::vector<float> L, R;
 
     { Rig r; r.sample (1, dc (1, iSR), {}, SR); r.pad (0, {}); r.trig (0); r.render (L, R, 4096);
-      ok (near (L[4000], M_SQRT1_2, 1e-4) && near (R[4000], M_SQRT1_2, 1e-4), "pan mono centro = -3 dB"); }
+      ok (approx (L[4000], kSqrtHalf, 1e-4) && approx (R[4000], kSqrtHalf, 1e-4), "mono pan centre = -3 dB"); }
     { Rig r; r.sample (1, dc (0.5f, iSR), dc (0.25f, iSR), SR); r.pad (0, {}); r.trig (0); r.render (L, R, 4096);
-      ok (near (L[4000], 0.5, 1e-4) && near (R[4000], 0.25, 1e-4), "pan estereo centro = 0 dB"); }
+      ok (approx (L[4000], 0.5, 1e-4) && approx (R[4000], 0.25, 1e-4), "stereo pan centre = 0 dB"); }
     { Rig r; r.sample (1, dc (0.5f, iSR), dc (0.25f, iSR), SR); Rig::PadCfg c; c.x = -1; r.pad (0, c); r.trig (0); r.render (L, R, 4096);
-      ok (near (L[4000], 0.75, 1e-4) && near (R[4000], 0, 1e-4), "pan estereo L = inL+inR"); }
+      ok (approx (L[4000], 0.75, 1e-4) && approx (R[4000], 0, 1e-4), "stereo pan L = inL+inR"); }
     { Rig r; r.sample (1, dc (1, iSR), {}, SR); Rig::PadCfg c; c.x = 0.5f; c.vol = -6; r.pad (0, c); r.trig (0); r.render (L, R, 4096);
-      const double g = std::pow (10, -6.0 / 20), th = 0.75 * M_PI / 2;
-      ok (near (L[4000], g * std::cos (th), 1e-4) && near (R[4000], g * std::sin (th), 1e-4), "pan mono +0.5 y vol -6 dB"); }
+      const double g = std::pow (10, -6.0 / 20), th = 0.75 * kPi / 2;
+      ok (approx (L[4000], g * std::cos (th), 1e-4) && approx (R[4000], g * std::sin (th), 1e-4), "mono pan +0.5 and vol -6 dB"); }
     { Rig r; r.sample (1, sine (441, SR, 2), {}, SR); Rig::PadCfg c; c.y = 1; r.pad (0, c); r.trig (0); r.render (L, R, iSR / 2);
-      ok (near (zc (L, 0, iSR / 2) * 2, 882, 3), "+12 st duplica la frecuencia", std::to_string (zc (L, 0, iSR / 2) * 2) + " Hz"); }
+      ok (approx (zc (L, 0, iSR / 2) * 2, 882, 3), "+12 st doubles the frequency", std::to_string (zc (L, 0, iSR / 2) * 2) + " Hz"); }
     { Rig r; r.sample (1, sine (480, 48000, 2), {}, 48000); r.pad (0, {}); r.trig (0); r.render (L, R, iSR);
-      ok (near (zc (L, 0, iSR), 480, 2), "sample a 48 kHz a su tono con host a " + std::to_string (iSR), std::to_string (zc (L, 0, iSR)) + " Hz"); }
+      ok (approx (zc (L, 0, iSR), 480, 2), "48 kHz sample at its pitch with the host at " + std::to_string (iSR), std::to_string (zc (L, 0, iSR)) + " Hz"); }
     { Rig r; r.sample (1, dc (1, 2000), {}, SR); r.pad (0, {}); r.trig (0); r.render (L, R, 4096);
       const int attackN = (int) std::lround (0.002 * SR);
-      ok (L[0] == 0 && L[(size_t) attackN + 2] > 0.7f, "fade-in de 2 ms");
-      ok (std::abs (L[1999]) < 0.02f && L[2005] == 0 && L[1500] > 0.7f, "one-shot termina con fade"); }
+      ok (L[0] == 0 && L[(size_t) attackN + 2] > 0.7f, "2 ms fade-in");
+      ok (std::abs (L[1999]) < 0.02f && L[2005] == 0 && L[1500] > 0.7f, "one-shot ends with a fade"); }
     for (int xf = 0; xf < 2; ++xf)
     {
         std::vector<float> ramp ((size_t) iSR);
         for (int i = 0; i < iSR; ++i) ramp[(size_t) i] = (float) (-0.9 + 1.8 * i / SR);
         Rig r; r.prm.loopXfade = xf == 1; r.sample (1, ramp, {}, SR); Rig::PadCfg c; c.loop = 1; c.te = 0.1f; r.pad (0, c); r.trig (0);
         r.render (L, R, iSR); const double j = maxJump (L, 1000, iSR);
-        ok (xf ? j < 0.02 : j > 0.1, std::string ("loop crossfade ") + (xf ? "ON -> sin click" : "OFF -> click (original)"), "salto=" + std::to_string (j));
+        ok (xf ? j < 0.02 : j > 0.1, std::string ("loop crossfade ") + (xf ? "ON -> no click" : "OFF -> click (original)"), "jump=" + std::to_string (j));
     }
     { std::vector<float> ramp ((size_t) iSR); for (int i = 0; i < iSR; ++i) ramp[(size_t) i] = (float) (i / SR);
       Rig r; r.sample (1, ramp, {}, SR); Rig::PadCfg c; c.rev = 1; c.ts = 0.5f; r.pad (0, c); r.trig (0); r.render (L, R, iSR);
-      const double a = L[1000] / M_SQRT1_2, b = L[10000] / M_SQRT1_2;
-      ok (a > 0.97 && b < a && near (a - b, 9000 / SR, 0.002), "reverse lee la region hacia atras"); }
+      const double a = L[1000] / kSqrtHalf, b = L[10000] / kSqrtHalf;
+      ok (a > 0.97 && b < a && approx (a - b, 9000 / SR, 0.002), "reverse reads the region backwards"); }
     { Rig r; r.sample (1, dc (1, iSR), {}, SR); Rig::PadCfg c; c.loop = 1; r.pad (0, c); r.trig (0); r.render (L, R, 4096);
       r.trig (0, 0); r.render (L, R, 4096); const int n25 = (int) std::lround (0.025 * SR);
-      ok (near (L[(size_t) n25 / 2] / L[0], 0.01, 0.002) && L[(size_t) n25 + 130] == 0 && r.voicesOn() == 0, "clic en loop activo -> release -80 dB/25 ms"); }
+      ok (approx (L[(size_t) n25 / 2] / L[0], 0.01, 0.002) && L[(size_t) n25 + 130] == 0 && r.voicesOn() == 0, "click on an active loop -> release -80 dB/25 ms"); }
     { Rig r; r.sample (1, dc (0.1f, iSR), {}, SR);
       for (int i = 0; i < 13; ++i) { Rig::PadCfg c; c.loop = 1; r.pad (i, c); r.dsp->order[i] = i; }
       r.dsp->orderLen = 13;
       std::vector<MidiEvent> ev; for (int i = 0; i < 13; ++i) ev.push_back ({ i, 0x90, (uint8_t) (36 + i), 100 });
       r.render (L, R, 128 * 30, ev);
       bool has0 = r.dsp->status.loopPhase[0] >= 0, has12 = r.dsp->status.loopPhase[12] >= 0;
-      ok (r.voicesOn() == 12 && ! has0 && has12, "MIDI nota 36+n -> pad n; el 13.o para el mas antiguo");
+      ok (r.voicesOn() == 12 && ! has0 && has12, "MIDI note 36+n -> pad n; the 13th stops the oldest");
       r.render (L, R, 128 * 30, { { 0, 0xb0, 123, 0 } }); ok (r.voicesOn() == 0, "CC 123 = Stop All"); }
     { Rig r; r.sample (1, sine (441, SR, 3), {}, SR); r.pad (0, {}); r.trig (0);
       std::vector<float> a, b; r.render (a, b, iSR / 4); Rig::PadCfg c; c.y = 1; r.pad (0, c); r.render (L, R, iSR / 2);
-      ok (near (zc (L, iSR / 4, iSR / 2) * 4, 882, 6) && maxJump (L, 0, iSR / 2) < 0.05, "one-shot sigue el pitch en vivo, sin escalon"); }
+      ok (approx (zc (L, iSR / 4, iSR / 2) * 4, 882, 6) && maxJump (L, 0, iSR / 2) < 0.05, "one-shot follows the pitch live, without steps"); }
     { Rig r; r.sample (1, sine (441, SR, 1), {}, SR); r.pad (0, {}); r.trig (0);
       std::vector<float> a, b; r.render (a, b, iSR / 10);
       r.dsp->pads.ts[0] = 0.8f; r.render (L, R, 512);
-      ok (maxJump (L, 0, 512) < 0.05 && L[400] == 0, "mover la region delante de un one-shot: fade, sin corte seco"); }
+      ok (maxJump (L, 0, 512) < 0.05 && L[400] == 0, "moving the region ahead of a one-shot: fade, no hard cut"); }
     { Rig r; r.sample (1, dc (0.01f, iSR), {}, SR); Rig::PadCfg c; c.retrig = 1; r.pad (0, c);
       for (int i = 0; i < 5; ++i) { r.trig (0); r.render (L, R, 128); }
-      r.render (L, R, 128 * 40); ok (r.dsp->status.oneShot[0] == 1 && near (L[5000], 0.01 * M_SQRT1_2, 1e-4), "retrigger ON deja una sola voz", std::to_string (L[5000] / (0.01 * M_SQRT1_2)) + " voces"); }
+      r.render (L, R, 128 * 40); ok (r.dsp->status.oneShot[0] == 1 && approx (L[5000], 0.01 * kSqrtHalf, 1e-4), "retrigger ON leaves a single voice", std::to_string (L[5000] / (0.01 * kSqrtHalf)) + " voices"); }
     { Rig r; r.sample (1, dc (0.01f, iSR), {}, SR); r.pad (0, {}); for (int i = 0; i < 100; ++i) r.trig (0);
-      r.render (L, R, 1024); ok (near (L[1000], 64 * 0.01 * M_SQRT1_2, 1e-3), "pool limitado a 64 voces", std::to_string (L[1000] / (0.01 * M_SQRT1_2)) + " voces"); }
+      r.render (L, R, 1024); ok (approx (L[1000], 64 * 0.01 * kSqrtHalf, 1e-3), "pool limited to 64 voices", std::to_string (L[1000] / (0.01 * kSqrtHalf)) + " voices"); }
     { Rig r; r.sample (1, dc (0.5f, iSR), {}, SR); Rig::PadCfg c; c.loop = 1; r.pad (3, c); r.cseq = 6; r.trig (3); r.render (L, R, iSR / 2);
-      ok (r.dsp->status.cseq == 7 && r.dsp->status.loopPhase[3] >= 0 && r.dsp->status.peakL > 0.3f, "estado: fase de loop, pico y cseq"); }
-    { // muestra retirada: se cuenta mientras suena y deja de contarse al parar
+      ok (r.dsp->status.cseq == 7 && r.dsp->status.loopPhase[3] >= 0 && r.dsp->status.peakL > 0.3f, "status: loop phase, peak and cseq"); }
+    { // retired sample: counted while it sounds, no longer counted once stopped
       Rig r; r.sample (1, dc (0.5f, iSR), {}, SR); Rig::PadCfg c; c.loop = 1; r.pad (0, c); r.trig (0); r.render (L, R, 1024);
       r.owned[0]->retired = true; r.dsp->samples[1] = nullptr; r.dsp->pushCommand ({ Command::StopAll, -1, 0, 9 });
       r.render (L, R, 256); const int during = r.dsp->status.retiredRefs; r.render (L, R, 4096);
-      ok (during == 1 && r.dsp->status.retiredRefs == 0, "samples retirados: referencias contadas hasta que la voz muere"); }
+      ok (during == 1 && r.dsp->status.retiredRefs == 0, "retired samples: references counted until the voice dies"); }
     { Rig r; r.sample (1, sine (300, SR, 4), sine (301, SR, 4), SR); Rig::PadCfg c; c.x = 0.3f; c.y = 0.2f; r.pad (0, c);
       for (int i = 0; i < 64; ++i) r.trig (0);
       std::vector<float> l (128), rr (128); r.dsp->process (l.data(), rr.data(), 128, r.prm, nullptr, 0);
@@ -151,8 +152,8 @@ int main (int argc, char** argv)
       auto t0 = std::chrono::steady_clock::now();
       for (int b = 0; b < blocks; ++b) r.dsp->process (l.data(), rr.data(), 128, r.prm, nullptr, 0);
       const double ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count();
-      std::printf ("INFO rendimiento: 64 voces estereo, 3 s de audio en %.0f ms -> %.1f %% de un nucleo\n", ms, ms / 30.0); }
+      std::printf ("INFO performance: 64 stereo voices, 3 s of audio in %.0f ms -> %.1f %% of a core\n", ms, ms / 30.0); }
 
-    std::printf (fails ? "\n%d FALLOS\n" : "\nTodo OK\n", fails);
+    std::printf (fails ? "\n%d FALLOS\n" : "\nAll OK\n", fails);
     return fails ? 1 : 0;
 }

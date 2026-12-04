@@ -1,28 +1,35 @@
 # Lauki
 
-Sampler espacial de [ixi-audio](https://www.ixi-audio.net): pads en una superficie 2D (X = panorama, Y = tono).
-Versión C++/JUCE: standalone, VST3 y LV2 (Windows, macOS y Linux). Licencia GPL v3.
+A spatial sampler by [ixi audio](https://www.ixi-audio.net): pads on a 2D surface (X = stereo pan, Y = pitch).
+Standalone app plus VST3 and LV2 instrument plugins for Windows, macOS and Linux, built with JUCE. License: GPL v3.
 
-## Compilar
+## Download
 
-Requisitos: CMake ≥ 3.22, compilador C++20. JUCE 9.0.6 se descarga solo.
-En Linux (Debian/Ubuntu): `sudo apt install libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libxi-dev libfreetype-dev libfontconfig1-dev libjack-jackd2-dev`
+Builds for every platform are produced by GitHub Actions (*Actions* tab → latest run → *Artifacts*),
+and tagged versions are published under *Releases*. Each package includes an `INSTALL.txt`.
+
+## Build
+
+Requirements: CMake ≥ 3.22 and a C++20 compiler. JUCE 9.0.6 is downloaded automatically.
+On Linux (Debian/Ubuntu): `sudo apt install libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libxi-dev libfreetype-dev libfontconfig1-dev libjack-jackd2-dev`
 
 ```
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
 
-Resultados en `build/Lauki_artefacts/Release/`: `Standalone/`, `VST3/Lauki.vst3`, `LV2/Lauki.lv2`.
-Pruebas: `cd build && ctest` (en Linux sin pantalla: `xvfb-run ctest`).
+Output in `build/Lauki_artefacts/Release/`: `Standalone/`, `VST3/Lauki.vst3`, `LV2/Lauki.lv2`.
+For a universal macOS build add `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"`.
+Tests: `ctest --test-dir build -C Release` (on a headless Linux: `xvfb-run ctest …`).
 
-## Contenido
+## Contents
 
-- `plugin/Source/` — código del plugin (DSP en `dsp/`, interfaz en `ui/`).
-- `plugin/tests/` — pruebas del DSP, de integración y host de prueba VST3/LV2.
-
-- `web/lauki.html` — versión web con el motor de audio nuevo (AudioWorklet, modelo del `processBlock` de JUCE). Ábrela en Chrome/Edge.
-- `web/lauki-original.html` — mockup original (referencia).
-- `web/test/` — pruebas del DSP (Node) y del navegador (Playwright).
-- `docs/ESTADO.md` — decisiones y estado del proyecto (leer primero).
-- `docs/fase1-especificacion.md` — especificación funcional.
+- `plugin/Source/` — plugin code (DSP in `dsp/`, user interface in `ui/`).
+- `plugin/tests/` — DSP tests, integration tests and a VST3/LV2 test host.
+- `packaging/` — packaging, macOS signing and install notes used by the CI.
+- `web/lauki.html` — web version with the new audio engine (AudioWorklet modelled on JUCE's `processBlock`). Open it in Chrome/Edge.
+- `web/lauki-original.html` — the original mockup (reference).
+- `web/test/` — DSP (Node) and browser (Playwright) tests of the web version.
+- `docs/STATUS.md` — decisions and project status (read first).
+- `docs/phase1-spec.md` — functional specification.
+- `docs/macos-signing.md` — how to sign and notarize the macOS builds.

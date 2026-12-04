@@ -1,0 +1,56 @@
+# Lauki → JUCE · Project status
+
+Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone + VST3 + LV2 on Windows, macOS (universal) and Linux. GPL v3.
+
+**Conventions:** everything in the project (code, comments, UI, help, docs, CI) is in English. The conversation with the owner is in Spanish. When asked for changes, modify only the affected part. Update this file at the end of each phase.
+
+## Phases
+- [x] **Phase 1 – Specification** → `docs/phase1-spec.md`
+- [x] **Phase 2 – New HTML** → `web/lauki.html` (approved)
+- [x] **Phase 3 – C++/JUCE port** → `plugin/`, `CMakeLists.txt` (builds and passes the tests; **the owner still has to try it**)
+- [x] **Phase 4 – GitHub Actions + macOS signing/notarization** → `.github/workflows/build.yml`, `packaging/`, `docs/macos-signing.md`
+
+## Decisions (Phase 1)
+- Only the globals are automatable: `masterVolume` (−60…+6 dB, def. 0), `pitchMin` (−36…36, def. −12), `pitchMax` (def. +12), `loopXfade`.
+- Pads (0–1024) are state, not automatable.
+- New engine: fixed pool of 64 voices + the 12-sounding-pads rule (FIFO) on the audio thread; UI→audio command queue and audio→UI status; samples loaded in the background at their native rate.
+- Pan law identical to StereoPannerNode (separate mono and stereo cases). One-pole smoothing τ 20 ms (pads) and 15 ms (master). Exponential release to −80 dB in 20/25 ms, as in the original.
+- The initial pad grid is generated from a fixed reference size (deterministic).
+- The mockup's JSON session v1 stays compatible; the new state adds each sample's path.
+
+## Owner decisions (after Phase 1)
+1. **MIDI In: yes.** Note 36 = pad 1 (pad order), note-on = like a click; CC 120/123 = Stop All. Instrument plugin.
+2. **Improvements always on:** 2 ms fade-in, 2 ms fade at the end of a one-shot, cubic Hermite interpolation. **Loop crossfade (5 ms, ≤10 % of the region): optional**, with a GUI switch → parameter `loopXfade` (bool, default off, automatable).
+3. **Live one-shots:** pitch, pan, volume and region also apply to one-shots already sounding.
+
+## Phase 2: how `web/lauki.html` is built
+- `<script type="text/plain" id="lauki-dsp">`: **the DSP** (AudioWorklet `LaukiDSP`). `process()` = `processBlock`, `prepare(sr)` = `prepareToPlay`. Fixed arrays (struct-of-arrays): pads[1024], voices[64], queue of 12 active pads. Control in 32-sample sub-blocks (one-pole at the end of the sub-block + linear interpolation inside). 4-point Hermite, StereoPanner law as a 2×2 matrix.
+- `PARAMS` + `P`: single parameter table (= APVTS), injected into the worklet.
+- `NewEngine`: UI↔DSP bridge (= Editor↔Processor). `LegacyEngine`: the old engine for the A/B (*Engine* button or key **B**).
+- JSON session v2 (= plugin state): v1 + `loopXfade` + `params`; still reads v1.
+- Worklet loaded from a `data:` URL (`blob:` fails when the HTML is opened as `file://`).
+- Tests: `web/test/dsp-test.js` (Node, 19 tests) and `web/test/browser-test.js` (Playwright: smoke + numeric A/B).
+- CPU: graphics at 10 fps; **Pad animation** switch; the AudioContext suspends after 10 s of silence. On the owner's old machine (Chrome/Linux): idle 4.9 %; several loops 58.7 % with animation ON → 17.8 % OFF. The cost is drawing, not audio (~1 %) — the main argument for a native UI.
+
+## Phase 3: JUCE port
+- **Native UI** (JUCE components, no WebView, no OpenGL), approved by the owner. WebView rejected: WebKitGTK on Linux, fragile embedding in LV2 hosts, and the CPU cost of drawing in a browser.
+- **JUCE 9.0.6** (FetchContent; AGPLv3 for open-source projects, compatible with Lauki's GPLv3). JUCE 9 on Linux needs `libxi-dev`.
+- Build: `cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release` (optional `-DFETCHCONTENT_SOURCE_DIR_JUCE=/path/JUCE`), `cmake --build build`. Output in `build/Lauki_artefacts/Release/{Standalone,VST3,LV2}`. Tests: `cd build && xvfb-run ctest` (`-DLAUKI_BUILD_TESTS=OFF` to skip them).
+- Files (`plugin/Source/`):
+  - `dsp/LaukiDSP.{h,cpp}` — near-literal translation of the worklet, no JUCE. Differences: the pad table (`PadTable`) and the sample table are **atomics written by the message thread** (replacing the `pads/padDel/order/smp/clrS` commands); the lock-free SPSC command queue only carries `Trig/Stop/StopAll/PadDel`; status comes back through atomics (`Status`: loop phase and speed, one-shots, peaks, `cseq`, MIDI flash ring, `serial`, `retiredRefs`).
+  - `Model.{h,cpp}` — the HTML's `state` + the `NewEngine` bridge (message thread; lives in the Processor, survives closing the Editor). 15 Hz timer: reads the DSP status (trusts membership only when `status.cseq >= cseqSent`), flashes, frees deleted samples once the DSP no longer uses them (`graveyard`). Samples load on a `ThreadPool` + `callAsync`. Import/assign, JSON sessions v1/v2 (web-compatible, + sample `path`), plugin state.
+  - `PluginProcessor.{h,cpp}` — APVTS from the `PARAMS` table (`Model.h`); `processBlock` turns the `MidiBuffer` into positioned events (sample-accurate). 24-bit WAV recording with `ThreadedWriter` to `~/Music/Lauki/lauki_YYYY_MM_DD_HH_MM_SS.wav`. State: `<LAUKISTATE>` = APVTS + `MODEL` (JSON session + library paths); on restore the samples reload from their paths in the background and relink.
+  - `PluginEditor.{h,cpp}` + `ui/` — `TopBar`, `ArenaComponent`, `InspectorComponent`, `LaukiLookAndFeel` (colours from the HTML's stylesheet), help overlay. Shortcuts: M, tap/hold Space, G, H/?, Esc, Del/Backspace. Drop audio files, folders or `.json` on the window.
+- Redraw: Editor timer at 15 Hz; only changed pads are repainted. Measured: idle 1.6 % CPU; **full** repaint with 12 loops 5 ms/frame (≈ 7.6 % of a core at 15 fps, worst case). DSP: 64 stereo voices ≈ 4.5 % of a core at 44.1 kHz.
+- Differences from the web version: no Engine/A-B or MIDI buttons (the host provides MIDI); the status badge shows `active`/`idle`; the pitch grid lines up exactly with the pads (the HTML was off by up to 12 px at the edges); Rec WAV is 24-bit; the host state stores sample paths.
+- Tests (`plugin/tests/`, `ctest`): `lauki_dsp_tests` (the worklet's 19 + 2, at 44.1/48/96 kHz), `lauki_plugin_tests` (Processor+Model+Editor without a sound card; saves screenshots when given a folder) and `lauki_host_tests` (a JUCE host that loads **the built VST3 and LV2**). Valgrind: 0 errors in the plugin.
+
+## Phase 4: CI and releases
+- `.github/workflows/build.yml`: Linux (`ubuntu-22.04`, glibc 2.35), Windows (`windows-2022`, MSVC, static runtime) and macOS (`macos-latest`, universal arm64+x86_64, minimum macOS 10.13). Steps: build → `ctest` (Linux under `xvfb-run`) → `lipo` check (macOS) → **pluginval** strictness 5 on the VST3 → sign/notarize (macOS) → package → upload artifact. Pushing a `v*` tag creates a GitHub Release with the three packages.
+- `packaging/package.sh`: `Lauki-Linux.tar.gz`, `Lauki-Windows.zip`, `Lauki-macOS.zip` with the Standalone, `Lauki.vst3`, `Lauki.lv2`, LICENSE, README and `INSTALL.txt` (`packaging/INSTALL-*.txt`).
+- `packaging/macos-sign.sh`: with secrets → Developer ID signature + notarization + staple; without → ad-hoc signature. Instructions and secret names: `docs/macos-signing.md`.
+
+## Pending
+- The owner has to try Phase 3/4 builds on their machines (Standalone and plugins in their DAW).
+- Optional: Windows code signing; a macOS `.pkg` installer.
+- Repo: `github.com/enrike/Lauki` (branch `main`).

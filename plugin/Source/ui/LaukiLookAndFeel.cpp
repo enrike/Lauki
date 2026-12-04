@@ -163,7 +163,7 @@ void LaukiLookAndFeel::drawLinearSlider (Graphics& g, int x, int y, int w, int h
     {
         g.setColour (Pal::blueLt);
         g.fillRoundedRectangle (minPos, cy - 2, std::max (0.0f, maxPos - minPos), 4.0f, 2.0f);
-        // marca del 0
+        // zero mark
         const double r0 = s.getMinimum() < 0 && s.getMaximum() > 0 ? s.getPositionOfValue (0.0) : -1.0;
         if (r0 >= 0) { g.setColour (Pal::faint); g.fillRect ((float) r0, (float) y + 3, 1.0f, (float) h - 6); }
         for (float px : { minPos, maxPos })

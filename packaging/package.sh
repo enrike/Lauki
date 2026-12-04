@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Empaqueta los binarios en dist/<nombre>.{zip|tar.gz} con LICENSE, README e instrucciones.
-# Uso: package.sh <carpeta de artefactos> <nombre>
+# Packages the binaries into dist/<name>.{zip|tar.gz} with LICENSE, README and install notes.
+# Usage: package.sh <artefacts folder> <name>
 set -euo pipefail
 ART="$1"; NAME="$2"
 OUT="dist/$NAME"
@@ -15,9 +15,9 @@ cp LICENSE README.md "$OUT/"
 cp "packaging/INSTALL-$RUNNER_OS.txt" "$OUT/INSTALL.txt"
 cd dist
 case "$RUNNER_OS" in
-  Linux)   tar czf "$NAME.tar.gz" "$NAME" ;;          # conserva los permisos de ejecución
+  Linux)   tar czf "$NAME.tar.gz" "$NAME" ;;          # keeps the execute permissions
   Windows) 7z a -tzip -bso0 "$NAME.zip" "$NAME" ;;
-  macOS)   ditto -c -k --keepParent "$NAME" "$NAME.zip" ;;  # conserva firmas y enlaces
+  macOS)   ditto -c -k --keepParent "$NAME" "$NAME.zip" ;;  # keeps signatures and links
 esac
 rm -rf "$NAME"
 ls -l

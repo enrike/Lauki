@@ -5,7 +5,7 @@ namespace lauki
 {
 using namespace juce;
 
-// ---------------------------------------------------------------- VuMeter (== drawVuMeter del HTML)
+// ---------------------------------------------------------------- VuMeter (== the HTML's drawVuMeter)
 static constexpr float VU_MIN = -48, VU_MAX = 6, VU_FLOOR = -90, VU_FALL = 22;
 static constexpr double VU_HOLD_MS = 1500;
 
@@ -178,7 +178,7 @@ void TopBar::paint (Graphics& g)
     g.fillAll (Pal::panel);
     g.setColour (Pal::border);
     g.fillRect (0, getHeight() - 1, getWidth(), 1);
-    // logo + título
+    // logo + title
     const int cy = getHeight() / 2;
     g.setColour (Colours::white); g.fillRect (14, cy - 7, 13, 13);
     g.setColour (Pal::dark); g.drawRect (14, cy - 7, 13, 13, 2);
@@ -191,7 +191,7 @@ void TopBar::paint (Graphics& g)
     // master box
     g.setColour (Colours::white); g.fillRoundedRectangle (masterBox.toFloat(), 4.0f);
     g.setColour (Pal::border); g.drawRoundedRectangle (masterBox.toFloat().reduced (0.5f), 4.0f, 1.0f);
-    // atajos
+    // shortcuts
     if (! hintsArea.isEmpty())
     {
         g.setColour (Pal::muted);
@@ -209,7 +209,7 @@ void TopBar::resized()
     place (panelBtn, 92);
     place (helpBtn, 52);
     place (recBtn, 128);
-    // caja master: [estado][vu][L][R][Vol slider valor]
+    // master box: [status][vu][L][R][Vol slider value]
     const int mw = 56 + 124 + 2 * 66 + 26 + 76 + 50 + 7 * 6;
     masterBox = r.removeFromRight (mw).withSizeKeepingCentre (mw, 32);
     r.removeFromRight (8);
@@ -223,7 +223,7 @@ void TopBar::resized()
     put (masterVol, 76, 20);
     put (volValue, 50, 20);
     if (moveOn || true) { const int bw = moveBadge.idealWidth() + 4; moveBadge.setBounds (r.removeFromRight (bw).withSizeKeepingCentre (bw, 18)); r.removeFromRight (8); }
-    // izquierda: logo + título + web
+    // left: logo + title + website
     auto left = getLocalBounds().withTrimmedLeft (130);
     site.setBounds (left.removeFromLeft (110).withSizeKeepingCentre (110, h).withY (y));
     hintsArea = left.withRight (r.getRight()).withTrimmedLeft (10);

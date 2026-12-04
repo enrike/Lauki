@@ -1,4 +1,4 @@
-// Lauki — panel derecho: Pad, Pad Control, Settings & Samples
+// Lauki — right panel: Pad, Pad Control, Settings & Samples
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -10,7 +10,7 @@ namespace lauki
 
 class ArenaComponent;
 
-// Región del sample con forma de onda, tiradores Start/End y banda arrastrable
+// Sample region with waveform, Start/End handles and a draggable band
 class RegionEditor : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -37,9 +37,9 @@ class InspectorContent : public juce::Component, private Model::Listener
 public:
     InspectorContent (Model&, juce::AudioProcessorValueTreeState&, ArenaComponent&);
     ~InspectorContent() override;
-    void tick();                       // estado de reproducción (~15 Hz)
+    void tick();                       // playback state (~15 Hz)
     void syncFromModel();
-    void syncParams();                 // pitch range / crossfade desde el APVTS
+    void syncParams();                 // pitch range / crossfade from the APVTS
     int idealHeight() const { return contentHeight; }
     std::function<void()> onToggleGuides, onLoadSamples, onSaveSession, onLoadSession;
     void setGuidesText (bool visible) { guidesBtn.setButtonText (visible ? "Hide Guides (G)" : "Show Guides (G)"); }
@@ -67,7 +67,7 @@ private:
     juce::AudioProcessorValueTreeState& apvts;
     ArenaComponent& arena;
 
-    // tarjeta Pad
+    // Pad card
     juce::Label padTitle, multiLabel;
     Badge loopingTag, reverseTag, sourceBadge;
     juce::TextEditor nameEdit;
@@ -83,11 +83,11 @@ private:
     ToggleRow retrigRow { juce::Colour (0xff2563eb) }, revRow { juce::Colour (0xff7c3aed) }, loopRow { juce::Colour (0xff059669) },
               lockRow { juce::Colour (0xffbe123c) };
 
-    // tarjeta Pad Control
+    // Pad Control card
     juce::TextButton newBtn { "+ New Pad" }, killBtn { "Kill Pad" }, moveBtn { "Move (M)" }, stopAllBtn { "Stop All (Esc)" },
                      randBtn { "Randomise Loc" }, resetBtn { "Reset Positions" };
 
-    // tarjeta Settings & Samples
+    // Settings & Samples card
     juce::Label libCount;
     juce::TextButton clearBtn { "delete all samples" }, loadBtn { "Load Sample(s)" }, saveSessBtn { "Save" }, loadSessBtn { "Load" };
     juce::Label sessionLbl { {}, "Session" }, pitchLbl { {}, "Vertical Pitch Range" }, pitchVal, pitchScale;

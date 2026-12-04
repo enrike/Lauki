@@ -504,9 +504,9 @@ void InspectorContent::paint (Graphics& g)
         g.setColour (Pal::border); g.drawRoundedRectangle (c.toFloat().reduced (0.5f), 4.0f, 1.0f);
     }
     g.setColour (Pal::sep);
-    for (const int y : separators)   // la x la da la tarjeta que contiene el separador
+    for (const int y : separators)   // the x comes from the card that contains the separator
         for (auto& c : cards) if (y > c.getY() && y < c.getBottom()) g.fillRect (c.getX() + 10, y, c.getWidth() - 20, 1);
-    // escala del rango de pitch
+    // pitch range scale
     g.setColour (Pal::muted);
     g.setFont (monoFont (9.0f));
     const auto sr = pitchScale.getBounds();

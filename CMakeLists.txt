@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
 
-# macOS: versión mínima (la universal se pide con -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64")
+# macOS: minimum version (for a universal build pass -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64")
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum macOS version")
-# Windows: runtime de C++ estático (no hace falta instalar el redistribuible de Visual C++)
+# Windows: static C++ runtime (no Visual C++ redistributable needed)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 project(Lauki VERSION 0.1.0 LANGUAGES C CXX)
@@ -10,8 +10,8 @@ project(Lauki VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# JUCE (AGPLv3, compatible con la GPLv3 de Lauki). Para usar una copia local:
-#   cmake -B build -DFETCHCONTENT_SOURCE_DIR_JUCE=/ruta/a/JUCE
+# JUCE (AGPLv3, compatible with Lauki's GPLv3). To use a local copy:
+#   cmake -B build -DFETCHCONTENT_SOURCE_DIR_JUCE=/path/to/JUCE
 include(FetchContent)
 FetchContent_Declare(JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
@@ -67,7 +67,7 @@ target_link_libraries(Lauki
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
 
-# Pruebas del DSP (no dependen de JUCE)
+# DSP tests (no JUCE dependency)
 option(LAUKI_BUILD_TESTS "Build DSP tests" ON)
 if(LAUKI_BUILD_TESTS)
     add_executable(lauki_dsp_tests plugin/tests/dsp_tests.cpp plugin/Source/dsp/LaukiDSP.cpp)
@@ -76,7 +76,7 @@ if(LAUKI_BUILD_TESTS)
     add_test(NAME dsp_48k COMMAND lauki_dsp_tests 48000)
     add_test(NAME dsp_96k COMMAND lauki_dsp_tests 96000)
 
-    # Prueba de integración: Processor + Model + Editor (necesita un servidor X, p. ej. xvfb-run)
+    # Integration test: Processor + Model + Editor (needs an X server, e.g. xvfb-run)
     juce_add_gui_app(lauki_plugin_tests PRODUCT_NAME "lauki_plugin_tests")
     target_sources(lauki_plugin_tests PRIVATE
         plugin/tests/plugin_tests.cpp
@@ -87,7 +87,7 @@ if(LAUKI_BUILD_TESTS)
         juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
     add_test(NAME plugin_integration COMMAND lauki_plugin_tests)
 
-    # Host de prueba: carga los binarios VST3 y LV2 compilados (como un DAW)
+    # Test host: loads the built VST3 and LV2 binaries (like a DAW)
     juce_add_gui_app(lauki_host_tests PRODUCT_NAME "lauki_host_tests")
     target_sources(lauki_host_tests PRIVATE plugin/tests/host_tests.cpp)
     target_compile_definitions(lauki_host_tests PRIVATE

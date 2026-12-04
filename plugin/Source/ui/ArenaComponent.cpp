@@ -7,7 +7,7 @@ using namespace juce;
 static constexpr double FLASH_MS = 140, RING_MS = 420, TOAST_MS = 2400, TOAST_FADE_MS = 180;
 static const float half = FIXED_PAD_SIZE / 2.0f;
 
-// ---------------------------------------------------------------- color por posición (== getPadColorFromPosition)
+// ---------------------------------------------------------------- colour from position (== getPadColorFromPosition)
 static Colour hslToColour (float h, float s, float l)
 {
     auto k = [h] (float n) { return std::fmod (n + h / 30.0f, 12.0f); };
@@ -113,7 +113,7 @@ Point<float> ArenaComponent::pixelToNorm (float px, float py) const
     float ny = jlimit (-1.0f, 1.0f, -(jlimit (b.top, b.bottom, py) - b.cy) / b.halfH);
     if (model.snapToGrid)
     {
-        // Snap solo en el pitch (eje vertical), nunca en el pan
+        // Snap only on pitch (vertical axis), never on pan
         const int step = pitchStepCents();
         const float rawCents = (model.pitchMin() + (ny + 1) * 0.5f * (model.pitchMax() - model.pitchMin())) * 100.0f;
         const float snapped = jlimit (model.pitchMin() * 100.0f, model.pitchMax() * 100.0f, std::round (rawCents / step) * step);
@@ -130,7 +130,7 @@ Rectangle<int> ArenaComponent::padRect (const Pad& p, float grow) const
 
 Pad* ArenaComponent::padAt (Point<float> pt)
 {
-    // el seleccionado se dibuja encima: se busca primero
+    // the selected pad is drawn on top: search it first
     for (int pass = 0; pass < 2; ++pass)
         for (int i = (int) model.pads.size() - 1; i >= 0; --i)
         {
@@ -150,7 +150,7 @@ void ArenaComponent::resized()
     if (toastComp.relayout) toastComp.relayout();
 }
 
-// ---------------------------------------------------------------- rejilla (caché en imagen: == canvas pitchCentsLayer)
+// ---------------------------------------------------------------- grid (cached in an image: == the pitchCentsLayer canvas)
 void ArenaComponent::buildGrid()
 {
     const int w = getWidth(), h = getHeight();
@@ -173,7 +173,7 @@ void ArenaComponent::buildGrid()
     int labelSemi = 24;
     for (int s : { 1, 2, 3, 6, 12, 24 }) if (pxPerSt * s >= 14) { labelSemi = s; break; }
 
-    // línea discontinua en cada semitono
+    // dashed line on every semitone
     const float dashes[] = { 3.0f, 3.0f };
     for (int k = (int) std::ceil (minC / 100.0) * 100; k <= maxC; k += 100)
     {
@@ -182,7 +182,7 @@ void ArenaComponent::buildGrid()
         g.setColour (Colour (0xff94a3b8).withAlpha (k == 0 ? 0.55f : 0.30f));
         g.drawDashedLine (Line<float> (0, y, (float) w, y), dashes, 2, 1.0f);
     }
-    // marcas a la izquierda (cents, medios tonos, semitonos)
+    // ticks on the left (cents, half semitones, semitones)
     for (int k = (int) std::ceil ((double) minC / tick) * tick; k <= maxC; k += tick)
     {
         const float y = std::round (yOfCents ((float) k));
@@ -215,7 +215,7 @@ void ArenaComponent::buildGrid()
     g.setFont (monoFont (9.0f, true));
     g.drawText ("st", 8, 6, 20, 12, Justification::topLeft);
 
-    // marcas de pan arriba/abajo y cruz central
+    // pan ticks top/bottom and centre cross
     const Colour guide = Colour (0xff94a3b8).withAlpha (0.55f);
     g.setColour (guide);
     g.fillRect ((float) w / 2 - 1, 0.0f, 2.0f, 10.0f);
@@ -223,7 +223,7 @@ void ArenaComponent::buildGrid()
     g.fillRect ((float) w / 2 - 11, (float) h / 2 - 1, 22.0f, 2.0f);
     g.fillRect ((float) w / 2 - 1, (float) h / 2 - 11, 2.0f, 22.0f);
 
-    // etiquetas de ejes
+    // axis labels
     auto fmtSt = [] (float st) { const int s = roundToInt (st); return (s > 0 ? "+" : "") + String (s) + " st (" + (s > 0 ? "+" : "") + String (s * 100) + " ct)"; };
     auto axis = [&] (const String& t, Rectangle<float> anchor, Justification j)
     {
@@ -250,7 +250,7 @@ void ArenaComponent::buildGrid()
                 Rectangle<float> ((float) w / 2 + 10, (float) h / 2 + 6, 80, 14), Justification::topLeft);
 }
 
-// ---------------------------------------------------------------- dibujo
+// ---------------------------------------------------------------- drawing
 void ArenaComponent::paint (Graphics& g)
 {
     if (gridImage.isNull() || gridPitchMin != model.pitchMin() || gridPitchMax != model.pitchMax()
@@ -269,7 +269,7 @@ void ArenaComponent::paint (Graphics& g)
     }
     for (auto* p : top) paintPad (g, *p, now);
 
-    // guías y tooltip de arrastre
+    // drag guides and tooltip
     if (draggingId >= 0)
         if (auto* p = model.getPad (draggingId))
         {
@@ -341,7 +341,7 @@ void ArenaComponent::paintPad (Graphics& g, const Pad& p, double now)
         g.fillRect (body.getX() + std::round (x * FIXED_PAD_SIZE * (body.getWidth() / FIXED_PAD_SIZE)), body.getY(), 1.0f, body.getHeight());
     }
 
-    // insignias: candado, ◀ reverse, ↻ loop (arriba a la derecha)
+    // badges: lock, ◀ reverse, ↻ loop (top right)
     float bx = body.getRight() - 3;
     const float by = body.getY() + 2;
     g.setFont (monoFont (8.0f, true));
@@ -405,14 +405,14 @@ void ArenaComponent::padFlash (int id)
 void ArenaComponent::tick()
 {
     const double now = Time::getMillisecondCounterHiRes();
-    // destellos / anillos
+    // flashes / rings
     for (auto it = flashes.begin(); it != flashes.end();)
     {
         auto* p = model.getPad (it->first);
         if (p != nullptr) repaintPad (*p);
         it = (p == nullptr || now - it->second > RING_MS + 40) ? flashes.erase (it) : std::next (it);
     }
-    // loops: color de relleno y cabezal, solo si cambia algún píxel
+    // loops: fill colour and playhead, only when a pixel changes
     for (auto it = animState.begin(); it != animState.end();)
     {
         auto* p = model.getPad (it->first);
@@ -436,7 +436,7 @@ void ArenaComponent::tick()
     }
 }
 
-// ---------------------------------------------------------------- modo mover
+// ---------------------------------------------------------------- move mode
 void ArenaComponent::setSpaceHeld (bool held)
 {
     if (held == spaceHeld) return;
@@ -450,7 +450,7 @@ void ArenaComponent::moveModeChanged()
     if (onMoveModeChanged) onMoveModeChanged (isMoveMode());
 }
 
-// ---------------------------------------------------------------- ratón
+// ---------------------------------------------------------------- mouse
 void ArenaComponent::mouseMove (const MouseEvent& e) { mousePos = e.position; }
 
 String ArenaComponent::getTooltip()
@@ -542,7 +542,7 @@ void ArenaComponent::mouseDrag (const MouseEvent& e)
             ids.push_back (id);
         }
     model.padsChanged (ids);
-    repaint(); // guías y tooltip
+    repaint(); // guides and tooltip
 }
 
 void ArenaComponent::mouseUp (const MouseEvent&)
@@ -597,7 +597,7 @@ void ArenaComponent::activateInSweep (Pad& pad, bool forceStart)
     model.triggerPadAction (id, forceStart);
 }
 
-// ---------------------------------------------------------------- menú contextual
+// ---------------------------------------------------------------- context menu
 void ArenaComponent::openContextMenu (Pad& pad, Point<int> screenPos)
 {
     model.selectPad (pad.id);
@@ -675,7 +675,7 @@ void ArenaComponent::randomise()
         minX = jlimit (b.left, b.right, l); maxX = std::max (minX, std::min (b.right, r));
         minY = jlimit (b.top, b.bottom, t); maxY = std::max (minY, std::min (b.bottom, bo));
     }
-    // píxeles → normalizado (y invertida)
+    // pixels → normalised (y inverted)
     model.randomiseLocations ((minX - b.cx) / b.halfW, (maxX - b.cx) / b.halfW,
                               -(maxY - b.cy) / b.halfH, -(minY - b.cy) / b.halfH, hasSel);
 }
