@@ -2,7 +2,7 @@
 
 Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone + VST3 + LV2 on Windows, macOS (universal) and Linux. GPL v3.
 
-**Conventions:** everything in the project (code, comments, UI, help, docs, CI) is in English. The conversation with the owner is in Spanish. When asked for changes, modify only the affected part. Update this file at the end of each phase.
+**Conventions:** everything in the project (code, comments, UI, help, docs, CI) is in English. The conversation with the owner is in Spanish. When asked for changes, modify only the affected part. Update this file at the end of each phase. **Workflow:** changes are built and tested locally and committed, but only pushed (which triggers the 3-platform CI) when the owner asks; the CI skips docs-only pushes and can be started by hand (*Actions → Build → Run workflow*).
 
 ## Phases
 - [x] **Phase 1 – Specification** → `docs/phase1-spec.md`
