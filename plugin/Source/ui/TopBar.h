@@ -50,7 +50,8 @@ private:
     juce::File lastRecFile;
     double lastTick = 0;
     bool moveOn = false, recBlink = false;
-    juce::Rectangle<int> masterBox, hintsArea;
+    juce::Rectangle<int> masterBox, hintsArea, logoArea;
+    juce::Image ixiLogo;
     juce::String shownL, shownR;
 };
 

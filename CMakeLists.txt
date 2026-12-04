@@ -47,6 +47,8 @@ set(LAUKI_SOURCES
     plugin/Source/ui/TopBar.cpp)
 target_sources(Lauki PRIVATE ${LAUKI_SOURCES})
 
+juce_add_binary_data(LaukiAssets SOURCES plugin/Resources/ixi_logo.png)
+
 set(LAUKI_DEFINITIONS
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
@@ -60,6 +62,7 @@ target_compile_definitions(Lauki PUBLIC ${LAUKI_DEFINITIONS})
 
 target_link_libraries(Lauki
     PRIVATE
+        LaukiAssets
         juce::juce_audio_utils
         juce::juce_audio_formats
     PUBLIC
@@ -82,7 +85,7 @@ if(LAUKI_BUILD_TESTS)
         plugin/tests/plugin_tests.cpp
         ${LAUKI_SOURCES})
     target_compile_definitions(lauki_plugin_tests PRIVATE ${LAUKI_DEFINITIONS} JUCE_STANDALONE_APPLICATION=1)
-    target_link_libraries(lauki_plugin_tests PRIVATE
+    target_link_libraries(lauki_plugin_tests PRIVATE LaukiAssets
         juce::juce_audio_utils juce::juce_audio_formats
         juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
     add_test(NAME plugin_integration COMMAND lauki_plugin_tests)

@@ -1,5 +1,6 @@
 #include "TopBar.h"
 #include "../PluginProcessor.h"
+#include "BinaryData.h"
 
 namespace lauki
 {
@@ -82,6 +83,7 @@ TopBar::TopBar (LaukiProcessor& p) : proc (p)
     site.setFont (uiFont (11.0f), false);
     site.setColour (HyperlinkButton::textColourId, Pal::muted);
     addAndMakeVisible (site);
+    ixiLogo = ImageCache::getFromMemory (BinaryData::ixi_logo_png, BinaryData::ixi_logo_pngSize);
     moveBadge.set (String::fromUTF8 ("\xe2\x97\x8f MOVE MODE ON"), Badge::Amber);
     addChildComponent (moveBadge);
     stateBadge.set ("idle", Badge::Grey);
@@ -188,6 +190,9 @@ void TopBar::paint (Graphics& g)
     g.setColour (Pal::muted);
     g.setFont (uiFont (11.0f));
     g.drawText ("v.25th", 79, 0, 50, getHeight(), Justification::centredLeft);
+    // ixi logo (next to the site link, as in the web version)
+    if (ixiLogo.isValid() && ! logoArea.isEmpty())
+        g.drawImage (ixiLogo, logoArea.toFloat(), RectanglePlacement::centred);
     // master box
     g.setColour (Colours::white); g.fillRoundedRectangle (masterBox.toFloat(), 4.0f);
     g.setColour (Pal::border); g.drawRoundedRectangle (masterBox.toFloat().reduced (0.5f), 4.0f, 1.0f);
@@ -226,6 +231,8 @@ void TopBar::resized()
     // left: logo + title + website
     auto left = getLocalBounds().withTrimmedLeft (130);
     site.setBounds (left.removeFromLeft (110).withSizeKeepingCentre (110, h).withY (y));
+    const int logoW = ixiLogo.isValid() ? roundToInt (20.0f * (float) ixiLogo.getWidth() / (float) ixiLogo.getHeight()) : 0;
+    logoArea = left.removeFromLeft (logoW).withSizeKeepingCentre (logoW, 20);
     hintsArea = left.withRight (r.getRight()).withTrimmedLeft (10);
     if (hintsArea.getWidth() < 560) hintsArea = {};
 }
