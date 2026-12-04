@@ -263,6 +263,8 @@ void ArenaComponent::paint (Graphics& g)
     std::vector<const Pad*> top;
     for (const auto& p : model.pads)
     {
+        // remember where every pad is on screen, so that moving it later also clears its old place
+        lastRects[p.id] = padRect (p, 12.0f);
         if (! clip.intersects (padRect (p, flashes.count (p.id) ? 12.0f : 0.0f))) continue;
         if (model.selectedIds.count (p.id) || p.id == model.selectedPadId) { top.push_back (&p); continue; }
         paintPad (g, p, now);
