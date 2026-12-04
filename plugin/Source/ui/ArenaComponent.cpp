@@ -467,13 +467,21 @@ String ArenaComponent::getTooltip()
 
 void ArenaComponent::mouseDown (const MouseEvent& e)
 {
+    // A new click always starts from scratch: if the previous button release never arrived (it can get
+    // lost with touchpads on Linux), a stale drag must not carry on as if move mode were on.
+    if (draggingId >= 0 || sweeping || marquee) mouseUp (e);
     mousePos = e.position;
     Pad* pad = padAt (e.position);
     if (pad != nullptr)
     {
         if (e.mods.isPopupMenu()) { openContextMenu (*pad, e.getScreenPosition()); return; }
         const bool multi = e.mods.isShiftDown() || e.mods.isCtrlDown() || e.mods.isCommandDown();
-        const bool wantsMove = isMoveMode() || e.mods.isMiddleButtonDown();
+        // Middle-button drag also moves pads. JUCE keeps the button state from window events, and a
+        // missed release (seen with touchpads on Linux) would leave "middle down" stuck = move mode for
+        // good. So only trust it for a click that is not a left click and when the system confirms it.
+        const bool middleDrag = e.mods.isMiddleButtonDown() && ! e.mods.isLeftButtonDown()
+                                && ModifierKeys::getCurrentModifiersRealtime().isMiddleButtonDown();
+        const bool wantsMove = isMoveMode() || middleDrag;
         if (multi)
         {
             model.togglePadSelection (pad->id);
@@ -506,6 +514,8 @@ void ArenaComponent::mouseDown (const MouseEvent& e)
 
 void ArenaComponent::mouseDrag (const MouseEvent& e)
 {
+    // Ask the system whether a button is really down: if the release was lost, end the drag here
+    if (! ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown()) { mouseUp (e); return; }
     mousePos = e.position;
     if (sweeping && draggingId < 0)
     {

@@ -56,6 +56,7 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
 - Reset Positions puts the selected pads (or all if none is selected) back on the initial grid: pad N → grid slot N (`Model::initialGridSlots()`). The pads' `homeX/homeY` stay in the state for compatibility but are no longer used by Reset.
 - Standalone window: maximise button added (JUCE's window only has minimise/close by default).
 - ixi audio logo next to the site link (as in Slicer). Fixed leftover pad fragments after Randomise Loc.
+- Touchpad bug (Space + drag, then click: stuck moving pads): a new click always ends a stale drag, a drag ends when the system says no button is down, a missed Space key-up is caught by the editor timer, and a stuck middle-button flag no longer turns clicks into moves.
 
 ## Pending
 - The owner has to try Phase 3/4 builds on their machines (Standalone and plugins in their DAW).

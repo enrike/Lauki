@@ -187,6 +187,8 @@ void LaukiEditor::timerCallback()
 {
     topBar.tick();
     arena.tick();
+    // a missed Space key-up (focus change...) must not leave move mode stuck on
+    if (spaceDown && ! KeyPress::isKeyCurrentlyDown (KeyPress::spaceKey)) keyStateChanged (false);
     inspector.content.tick();
     // parameters changed by the host (automation, state)
     const float pmin = proc.apvts.getRawParameterValue ("pitchMin")->load();
