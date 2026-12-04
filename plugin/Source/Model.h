@@ -177,6 +177,8 @@ public:
     bool applySession (int index);                         // menu entry -> apply (toasts errors)
     juce::String suggestedSessionName() const;             // lauki-<sample>-<date>.json
     void resetToDefault();                                 // params, settings and pad layout; keeps samples and sessions
+    void newSession();                                     // from scratch: no samples, empty pads, defaults; keeps the menu
+    void removeSession (int index);                        // from the menu only (the file stays)
 
     void notifySettings() { listeners.call ([] (Listener& l) { l.settingsChanged(); }); }
     void notifySelection() { listeners.call ([] (Listener& l) { l.selectionChanged(); }); }

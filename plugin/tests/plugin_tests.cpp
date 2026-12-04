@@ -6,6 +6,7 @@
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
 #include "../Source/ui/ReselectComboBox.h"
+#include "../Source/ui/ConfirmButton.h"
 
 using namespace juce;
 
@@ -333,6 +334,24 @@ struct Runner : private Timer
                 combo.onReselect = [&] { ++reselected; };
                 combo.itemChosen (1); combo.itemChosen (0); combo.itemChosen (2);
                 check (reselected == 1 && changed == 1 && combo.getSelectedId() == 2, "session menu: choosing the selected entry again reloads it");
+                // removing a session from the menu
+                m.applySession (1);
+                m.removeSession (0);
+                check (m.sessions.size() == 1 && m.activeSession == 0, "remove session: the active index follows");
+                m.removeSession (0);
+                check (m.sessions.empty() && m.activeSession == -1 && sessFile.existsAsFile(), "remove session: active cleared, file kept");
+                m.addSavedSession (sessFile, m.toSessionJson());
+                // New session
+                setP ("masterVolume", -10.0f);
+                m.newSession();
+                check (m.library.empty() && ! m.pads.empty() && m.pads[0].sampleId == 0 && m.activeSession == -1 && m.sessions.size() == 1
+                           && std::abs (proc->apvts.getRawParameterValue ("masterVolume")->load()) < 1e-4f,
+                       "new session: no samples, empty pads, defaults, menu kept");
+                // ConfirmButton: first click arms, second click confirms
+                lauki::ConfirmButton cb { "x", lauki::BtnStyle::Small };
+                int confirmed = 0; cb.onConfirm = [&] { ++confirmed; };
+                cb.onClick(); check (cb.isArmed() && confirmed == 0, "confirm button: first click only arms");
+                cb.onClick(); check (! cb.isArmed() && confirmed == 1, "confirm button: second click confirms");
                 m.removeListener (&toasts);
                 m.deleteAllSamples();
                 render (8, *proc);

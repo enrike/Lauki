@@ -227,22 +227,8 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     // Settings & Samples
     styleLabel (libCount, 9, false, Pal::faint, true);
     addAndMakeVisible (libCount);
-    setBtnStyle (clearBtn, BtnStyle::SmallDanger);
-    clearBtn.setTooltip ("Remove every sample from the library (click twice)");
-    clearBtn.onClick = [this]
-    {
-        if (! clearArmed)
-        {
-            clearArmed = true; clearArmedAt = Time::getMillisecondCounterHiRes();
-            clearBtn.setButtonText ("click again to delete");
-            setBtnStyle (clearBtn, BtnStyle::DangerArmed);
-            return;
-        }
-        clearArmed = false;
-        clearBtn.setButtonText ("delete all samples");
-        setBtnStyle (clearBtn, BtnStyle::SmallDanger);
-        model.deleteAllSamples();
-    };
+    clearBtn.setTooltip ("Remove every sample from the library (click twice to confirm)");
+    clearBtn.onConfirm = [this] { model.deleteAllSamples(); };
     addAndMakeVisible (clearBtn);
     setBtnStyle (loadBtn, BtnStyle::Dark);
     loadBtn.setTooltip ("Load one audio file, or select several to add them all");
@@ -260,7 +246,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     loadSessBtn.onClick = [this] { if (onLoadSession) onLoadSession(); };
     addAndMakeVisible (saveSessBtn);
     addAndMakeVisible (loadSessBtn);
-    sessionBox.setTextWhenNothingSelected (String::fromUTF8 ("\xe2\x80\x94 No sessions loaded \xe2\x80\x94"));
+    sessionBox.setTextWhenNothingSelected ("No sessions");
     sessionBox.setTooltip ("Pick a session to load it (pick the current one again to go back to it)");
     sessionBox.onChange = [this]
     {
@@ -269,22 +255,15 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     };
     sessionBox.onReselect = sessionBox.onChange;
     addAndMakeVisible (sessionBox);
-    setBtnStyle (resetDefaultBtn, BtnStyle::SmallDanger);
-    resetDefaultBtn.setTooltip ("Parameters, settings and pad layout back to default; samples and sessions are kept (click twice)");
-    resetDefaultBtn.onClick = [this]
-    {
-        if (! resetArmed)
-        {
-            resetArmed = true; resetArmedAt = Time::getMillisecondCounterHiRes();
-            resetDefaultBtn.setButtonText ("Sure? click again");
-            setBtnStyle (resetDefaultBtn, BtnStyle::DangerArmed);
-            return;
-        }
-        resetArmed = false;
-        resetDefaultBtn.setButtonText ("reset to default");
-        setBtnStyle (resetDefaultBtn, BtnStyle::SmallDanger);
-        model.resetToDefault();
-    };
+    setBtnStyle (removeSessBtn, BtnStyle::SmallDanger);
+    removeSessBtn.setTooltip ("Remove the selected session from the menu (its .json file is not deleted)");
+    removeSessBtn.onClick = [this] { model.removeSession (model.activeSession); };
+    addAndMakeVisible (removeSessBtn);
+    newSessBtn.setTooltip ("Start from scratch: no samples, empty pads, default settings; saved sessions are kept (click twice to confirm)");
+    newSessBtn.onConfirm = [this] { model.newSession(); };
+    addAndMakeVisible (newSessBtn);
+    resetDefaultBtn.setTooltip ("Parameters, settings and pad layout back to default; samples and sessions are kept (click twice to confirm)");
+    resetDefaultBtn.onConfirm = [this] { model.resetToDefault(); };
     addAndMakeVisible (resetDefaultBtn);
 
     styleLabel (pitchLbl, 11, true, Pal::text2);
@@ -400,7 +379,10 @@ void InspectorContent::rebuildSessions()
     const ScopedValueSetter<bool> svs (updating, true);
     sessionBox.clear (dontSendNotification);
     for (size_t i = 0; i < model.sessions.size(); ++i) sessionBox.addItem (model.sessions[i].name, (int) i + 1);
+    // nothing is picked for you: "None selected" until a session is chosen
+    sessionBox.setTextWhenNothingSelected (model.sessions.empty() ? "No sessions" : "None selected");
     if (model.activeSession >= 0) sessionBox.setSelectedId (model.activeSession + 1, dontSendNotification);
+    removeSessBtn.setEnabled (model.activeSession >= 0);
 }
 
 void InspectorContent::updateTrimLabels (const Pad* p)
@@ -502,18 +484,6 @@ void InspectorContent::tick()
         triggerBtn.setButtonText (looping ? String::fromUTF8 ("\xe2\x96\xa0 Stop")
                                           : String::fromUTF8 ("\xe2\x96\xb6 ") + (pad != nullptr && pad->loop ? "Start Loop" : "Trigger"));
         resized();
-    }
-    if (clearArmed && Time::getMillisecondCounterHiRes() - clearArmedAt > 3000)
-    {
-        clearArmed = false;
-        clearBtn.setButtonText ("delete all samples");
-        setBtnStyle (clearBtn, BtnStyle::SmallDanger);
-    }
-    if (resetArmed && Time::getMillisecondCounterHiRes() - resetArmedAt > 3000)
-    {
-        resetArmed = false;
-        resetDefaultBtn.setButtonText ("reset to default");
-        setBtnStyle (resetDefaultBtn, BtnStyle::SmallDanger);
     }
 }
 
@@ -633,8 +603,10 @@ void InspectorContent::resized()
     loadSessBtn.setBounds (ix + iw - 44, y, 44, 20);
     saveSessBtn.setBounds (ix + iw - 44 - 50, y, 44, 20);
     y += 28;
-    sessionBox.setBounds (ix, y, iw, 24);
+    sessionBox.setBounds (ix, y, iw - 28, 24);
+    removeSessBtn.setBounds (ix + iw - 22, y + 1, 22, 22);
     y += 24 + 6;
+    newSessBtn.setBounds (ix, y, 116, 18);
     resetDefaultBtn.setBounds (ix + iw - 116, y, 116, 18);
     y += 18;
     sep();

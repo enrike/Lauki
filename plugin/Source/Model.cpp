@@ -955,6 +955,28 @@ void Model::addSavedSession (const File& file, const var& data)
     listeners.call ([] (Listener& l) { l.sessionsChanged(); });
 }
 
+void Model::newSession()
+{
+    stopAll();
+    deleteAllSamples();
+    populateInitialGrid();                 // empty pads with default fields on the initial grid
+    resetToDefault();
+    activeSession = -1;
+    listeners.call ([] (Listener& l) { l.padsStructureChanged(); l.selectionChanged(); l.sessionsChanged(); });
+    notifyToast ("New session: no samples, default settings.");
+}
+
+void Model::removeSession (int index)
+{
+    if (index < 0 || index >= (int) sessions.size()) return;
+    const String name = sessions[(size_t) index].name;
+    sessions.erase (sessions.begin() + index);
+    if (activeSession == index) activeSession = -1;
+    else if (activeSession > index) --activeSession;
+    listeners.call ([] (Listener& l) { l.sessionsChanged(); });
+    notifyToast ("Removed \"" + name + "\" from the menu (the file is kept).");
+}
+
 String Model::suggestedSessionName() const
 {
     String sample;

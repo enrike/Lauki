@@ -43,6 +43,8 @@ PAD PANEL
 SETTINGS & TOP BAR
 - Session: Save writes everything to a .json file (named lauki-<sample>-<date>.json, compatible with the web version): settings, every pad and the list of samples in the library. The audio itself is not copied: when a session is loaded its samples are found by their file path or, if they moved, next to the .json file; missing ones are listed and link automatically once you import them. Samples already loaded are not loaded again, so switching sessions is instant.
 - Saved and loaded sessions go to the menu below (it is kept when you close Lauki). Pick one to load it; pick the current one again to go back to how it was saved. Load (or dropping .json files) accepts several sessions. Sessions of other apps (e.g. Slicer) are refused.
+- The x next to the menu removes the selected session from it (the .json file is not deleted). Nothing is selected until you pick a session.
+- new session (click twice) starts from scratch: no samples, empty pads and default settings; the session menu is kept.
 - reset to default (click twice) puts the parameters, the settings and the pad layout back to default; samples, pad sounds and sessions are kept.
 - Standalone app: Options only has the audio and MIDI settings; use Session to save and load.
 - The plugin state saved by your DAW includes the pads and the paths of the samples, which are reloaded automatically.
