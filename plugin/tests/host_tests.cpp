@@ -149,7 +149,12 @@ struct Runner : private Timer
         check (types.size() == 1, "the binary contains one plugin");
         if (types.isEmpty()) { next(); return; }
         const auto& d = *types[0];
-        check (d.name == "Lauki" && d.isInstrument, "name '" + d.name + "', instrument (" + d.pluginFormatName + ")");
+        // JUCE's LV2 host only infers the plugin class when the LV2 core spec is installed (not on
+        // Windows/macOS runners), so for LV2 the bundle's own declaration also counts.
+        const bool instrument = d.isInstrument
+            || (d.pluginFormatName == "LV2"
+                && File (paths[current]).getChildFile ("dsp.ttl").loadFileAsString().contains ("InstrumentPlugin"));
+        check (d.name == "Lauki" && instrument, "name '" + d.name + "', instrument (" + d.pluginFormatName + ")");
         String err;
         inst = formats.createPluginInstance (d, 48000, 512, err);
         check (inst != nullptr, "instance created " + err);
