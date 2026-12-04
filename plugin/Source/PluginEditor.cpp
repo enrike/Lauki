@@ -132,9 +132,16 @@ void LaukiEditor::parentHierarchyChanged()
 {
     // JUCE's Standalone window only has minimise and close buttons: add maximise (in a plugin the host owns the window)
     if (proc.wrapperType != AudioProcessor::wrapperType_Standalone) return;
+    // Done once the window is built and sized: changing the buttons while it is still being set up
+    // shrank the window (and the editor with it) to the minimum size on every launch.
     if (auto* w = findParentComponentOfClass<DocumentWindow>())
-        if (w->getMaximiseButton() == nullptr && ! w->isUsingNativeTitleBar())
-            w->setTitleBarButtonsRequired (DocumentWindow::allButtons, false);
+        MessageManager::callAsync ([safe = Component::SafePointer<DocumentWindow> (w)]
+        {
+            if (safe == nullptr || safe->getMaximiseButton() != nullptr || safe->isUsingNativeTitleBar()) return;
+            const auto bounds = safe->getBounds();
+            safe->setTitleBarButtonsRequired (DocumentWindow::allButtons, false);
+            safe->setBounds (bounds);
+        });
 }
 
 LaukiEditor::~LaukiEditor()
