@@ -130,18 +130,37 @@ LaukiEditor::LaukiEditor (LaukiProcessor& p)
 
 void LaukiEditor::parentHierarchyChanged()
 {
-    // JUCE's Standalone window only has minimise and close buttons: add maximise (in a plugin the host owns the window)
-    if (proc.wrapperType != AudioProcessor::wrapperType_Standalone) return;
+    // JUCE's Standalone window only has minimise and close buttons: add maximise (in a plugin the host owns the window).
     // Done once the window is built and sized: changing the buttons while it is still being set up
     // shrank the window (and the editor with it) to the minimum size on every launch.
-    if (auto* w = findParentComponentOfClass<DocumentWindow>())
-        MessageManager::callAsync ([safe = Component::SafePointer<DocumentWindow> (w)]
+    if (proc.wrapperType != AudioProcessor::wrapperType_Standalone) return;
+    if (findParentComponentOfClass<DocumentWindow>() == nullptr) return;
+    MessageManager::callAsync ([safe = Component::SafePointer<LaukiEditor> (this)]
+    {
+        if (safe == nullptr) return;
+        auto* w = safe->findParentComponentOfClass<DocumentWindow>();
+        if (w == nullptr || w->isUsingNativeTitleBar()) return;
+        if (w->getMaximiseButton() == nullptr)
         {
-            if (safe == nullptr || safe->getMaximiseButton() != nullptr || safe->isUsingNativeTitleBar()) return;
-            const auto bounds = safe->getBounds();
-            safe->setTitleBarButtonsRequired (DocumentWindow::allButtons, false);
-            safe->setBounds (bounds);
-        });
+            const auto bounds = w->getBounds();
+            w->setTitleBarButtonsRequired (DocumentWindow::allButtons, false);
+            w->setBounds (bounds);
+        }
+        // On Linux JUCE forgets that a window with its own title bar is maximised (it asks the window
+        // manager, which was never told), so a second click would maximise again instead of restoring.
+        // The button keeps the state itself. onClick runs after JUCE's own handler.
+        if (auto* b = w->getMaximiseButton())
+            b->onClick = [safe]
+            {
+                if (safe == nullptr) return;
+                auto* win = safe->findParentComponentOfClass<DocumentWindow>();
+                if (win == nullptr) return;
+                if (! safe->windowMaximised) { safe->windowMaximised = true; return; }   // JUCE just maximised it
+                safe->windowMaximised = false;
+                win->setFullScreen (false);
+                if (! safe->windowRestoreBounds.isEmpty()) win->setBounds (safe->windowRestoreBounds);
+            };
+    });
 }
 
 LaukiEditor::~LaukiEditor()
@@ -194,6 +213,10 @@ void LaukiEditor::timerCallback()
 {
     topBar.tick();
     arena.tick();
+    // size to go back to when the Standalone window is un-maximised
+    if (! windowMaximised)
+        if (auto* w = findParentComponentOfClass<DocumentWindow>())
+            if (! w->isFullScreen()) windowRestoreBounds = w->getBounds();
     // a missed Space key-up (focus change...) must not leave move mode stuck on
     if (spaceDown && ! KeyPress::isKeyCurrentlyDown (KeyPress::spaceKey)) keyStateChanged (false);
     inspector.content.tick();
