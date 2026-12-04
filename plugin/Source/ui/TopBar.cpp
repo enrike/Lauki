@@ -180,16 +180,13 @@ void TopBar::paint (Graphics& g)
     g.fillAll (Pal::panel);
     g.setColour (Pal::border);
     g.fillRect (0, getHeight() - 1, getWidth(), 1);
-    // logo + title
-    const int cy = getHeight() / 2;
-    g.setColour (Colours::white); g.fillRect (14, cy - 7, 13, 13);
-    g.setColour (Pal::dark); g.drawRect (14, cy - 7, 13, 13, 2);
+    // title
     g.setColour (Pal::text);
     g.setFont (uiFont (14.0f, true));
-    g.drawText ("Lauki", 35, 0, 50, getHeight(), Justification::centredLeft);
+    g.drawText ("Lauki", 14, 0, 50, getHeight(), Justification::centredLeft);
     g.setColour (Pal::muted);
     g.setFont (uiFont (11.0f));
-    g.drawText ("v.25th", 79, 0, 50, getHeight(), Justification::centredLeft);
+    g.drawText ("v.25th", 58, 0, 50, getHeight(), Justification::centredLeft);
     // ixi logo (next to the site link, as in the web version)
     if (ixiLogo.isValid() && ! logoArea.isEmpty())
         g.drawImage (ixiLogo, logoArea.toFloat(), RectanglePlacement::centred);
@@ -228,8 +225,8 @@ void TopBar::resized()
     put (masterVol, 76, 20);
     put (volValue, 50, 20);
     if (moveOn || true) { const int bw = moveBadge.idealWidth() + 4; moveBadge.setBounds (r.removeFromRight (bw).withSizeKeepingCentre (bw, 18)); r.removeFromRight (8); }
-    // left: logo + title + website
-    auto left = getLocalBounds().withTrimmedLeft (130);
+    // left: title + website + ixi logo
+    auto left = getLocalBounds().withTrimmedLeft (109);
     site.setBounds (left.removeFromLeft (110).withSizeKeepingCentre (110, h).withY (y));
     const int logoW = ixiLogo.isValid() ? roundToInt (20.0f * (float) ixiLogo.getWidth() / (float) ixiLogo.getHeight()) : 0;
     logoArea = left.removeFromLeft (logoW).withSizeKeepingCentre (logoW, 20);
