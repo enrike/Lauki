@@ -5,6 +5,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
+#include "../Source/ui/ReselectComboBox.h"
 
 using namespace juce;
 
@@ -44,6 +45,8 @@ struct Runner : private Timer
     File wavA, wavB, rec;
     MemoryBlock state;
     std::function<void()> onDone;
+    File sessDir, sessFile;
+    struct ToastCatcher : lauki::Model::Listener { String last; void toast (const String& t) override { last = t; } } toasts;
 
     float render (int blocks, LaukiProcessor& p)
     {
@@ -253,6 +256,92 @@ struct Runner : private Timer
                 if (! waitFor (m.library.empty(), "deletion")) return;
                 check (render (10, *proc) < 1.0e-4f, "delete all samples: silence and no failures");
                 snapshot ("editor_empty.png");
+                // ---- sessions: which files are accepted
+                {
+                    auto obj = [] (const String& json) { return JSON::parse (json); };
+                    check (! lauki::Model::isSessionObject (obj (R"({"app":"Slicer","pads":[{}]})")), "sessions of another app are refused");
+                    check (lauki::Model::isSessionObject (obj (R"({"pads":[{}]})")) && lauki::Model::isSessionObject (obj (R"({"app":"lauki","pads":[{}]})")),
+                           "sessions without \"app\" (or another case) are accepted");
+                    String err;
+                    check (! m.applySessionJson (obj (R"({"app":"Slicer","pads":[{"name":"x"}]})"), err), "applying a Slicer session fails: " + err);
+                    check (m.suggestedSessionName().startsWith ("lauki-"), "suggested session name " + m.suggestedSessionName());
+                }
+                // a session whose pad sample moved next to the .json, an unused library sample and a missing one
+                sessDir = dir.getChildFile ("sessions");
+                sessDir.deleteRecursively();
+                sessDir.createDirectory();
+                wavA.copyFileTo (sessDir.getChildFile ("toneA.wav"));
+                {
+                    auto pad = [] (const String& sampleJson) { return R"({"name":"P","normX":0,"normY":0,"loop":true,"sample":)" + sampleJson + "}"; };
+                    const String json = R"({"app":"Lauki","version":2,"global":{"pitchMin":-12,"pitchMax":12},"pads":[)"
+                        + pad (R"({"name":"toneA","duration":1,"path":"/nowhere/old/toneA.wav"})") + ","
+                        + pad (R"({"name":"ghost","duration":2,"path":"/nowhere/ghost.wav"})") + "],"
+                        + R"("samples":[{"name":"toneB","duration":0.5,"path":)" + JSON::toString (wavB.getFullPathName()) + "}]}";
+                    sessFile = sessDir.getChildFile ("s1.json");
+                    sessFile.replaceWithText (json);
+                }
+                m.addListener (&toasts);
+                m.loadSessionFiles ({ sessFile });
+                ++step; return;
+            case 9:
+            {
+                if (! waitFor (m.library.size() == 2 && m.pads.front().sampleId > 0, "session samples load")) return;
+                auto* a = m.getSample (m.pads.front().sampleId);
+                check (a != nullptr && File (a->path) == sessDir.getChildFile ("toneA.wav"), "session: moved sample found next to the .json");
+                bool hasB = false;
+                for (auto& it : m.library) hasB |= File (it->path) == wavB;
+                check (hasB, "session: unused library sample loaded too");
+                check (m.pads[1].pending && m.pads[1].sampleId == 0, "session: missing sample stays pending");
+                check (m.sessions.size() == 1 && m.sessions[0].file == sessFile && m.activeSession == 0, "session listed in the menu with its file");
+                // choosing it again: applied, nothing reloaded
+                toasts.last.clear();
+                check (m.applySession (0) && m.library.size() == 2, "re-applying the session does not reload its samples");
+                check (toasts.last.contains ("ghost") && ! toasts.last.contains ("loading"), "the missing sample is reported: " + toasts.last);
+                // the menu survives the plugin state (closing the app / the plugin window)
+                MemoryBlock st;
+                proc->getStateInformation (st);
+                auto p3 = std::make_unique<LaukiProcessor>();
+                p3->setStateInformation (st.getData(), (int) st.getSize());
+                check (p3->model.sessions.size() == 1 && p3->model.sessions[0].file == sessFile && p3->model.activeSession == 0
+                           && p3->model.sessions[0].data["pads"].size() == 2,
+                       "session menu kept in the plugin state");
+                p3.reset();
+                // saving adds it to the menu
+                m.addSavedSession (sessDir.getChildFile ("s2.json"), m.toSessionJson());
+                check (m.sessions.size() == 2 && m.activeSession == 1 && m.toSessionJson()["samples"].size() == 2,
+                       "saved session added to the menu, with the library samples");
+                // Reset to default
+                auto setP = [&] (const char* id, float v) { auto* prm = proc->apvts.getParameter (id); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
+                setP ("masterVolume", -10.0f);
+                setP ("pitchMax", 24.0f);
+                m.background = Colours::black; m.snapToGrid = true;
+                m.pads[0].x = 0.9f; m.pads[0].locked = true;
+                m.resetToDefault();
+                const auto slots = lauki::Model::initialGridSlots();
+                check (std::abs (proc->apvts.getRawParameterValue ("masterVolume")->load()) < 1e-4f
+                           && std::abs (proc->apvts.getRawParameterValue ("pitchMax")->load() - 12.0f) < 1e-4f,
+                       "reset to default: parameters back to default");
+                check (m.background == Colours::white && ! m.snapToGrid && std::abs (m.pads[0].x - slots[0].x) < 1e-5f,
+                       "reset to default: settings and pad layout");
+                check (m.library.size() == 2 && m.sessions.size() == 2 && m.pads[0].sampleId > 0, "reset to default keeps samples, sessions and pad sounds");
+                // the session menu reloads the current entry when it is chosen again
+                lauki::ReselectComboBox combo;
+                combo.addItem ("a", 1); combo.addItem ("b", 2);
+                combo.setSelectedId (1, dontSendNotification);
+                int changed = 0, reselected = 0;
+                combo.onChange = [&] { ++changed; };
+                combo.onReselect = [&] { ++reselected; };
+                combo.itemChosen (1); combo.itemChosen (0); combo.itemChosen (2);
+                check (reselected == 1 && changed == 1 && combo.getSelectedId() == 2, "session menu: choosing the selected entry again reloads it");
+                m.removeListener (&toasts);
+                m.deleteAllSamples();
+                render (8, *proc);
+                ++step; return;
+            }
+            case 10:
+                render (2, *proc);
+                if (! waitFor (m.library.empty(), "final deletion")) return;
+                sessDir.deleteRecursively();
                 editor.reset();
                 proc2.reset();
                 proc.reset();

@@ -45,7 +45,8 @@ set(LAUKI_SOURCES
     plugin/Source/ui/ArenaComponent.cpp
     plugin/Source/ui/InspectorComponent.cpp
     plugin/Source/ui/TopBar.cpp)
-target_sources(Lauki PRIVATE ${LAUKI_SOURCES})
+# own Standalone app (Options menu = Audio/MIDI Settings only); compiles to nothing outside the Standalone
+target_sources(Lauki PRIVATE ${LAUKI_SOURCES} plugin/Source/StandaloneApp.cpp)
 
 juce_add_binary_data(LaukiAssets SOURCES plugin/Resources/ixi_logo.png)
 
@@ -58,7 +59,7 @@ set(LAUKI_DEFINITIONS
     JUCE_USE_OGGVORBIS=1
     JUCE_REPORT_APP_USAGE=0
     JUCE_STRICT_REFCOUNTEDPOINTER=1)
-target_compile_definitions(Lauki PUBLIC ${LAUKI_DEFINITIONS})
+target_compile_definitions(Lauki PUBLIC ${LAUKI_DEFINITIONS} JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
 
 target_link_libraries(Lauki
     PRIVATE

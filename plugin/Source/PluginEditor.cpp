@@ -41,7 +41,10 @@ PAD PANEL
 - Vol. (-60 to +6 dB), Retrigger, Reverse, Loop and Lock.
 
 SETTINGS & TOP BAR
-- Session: Save writes all pads and settings to a .json file (compatible with the web version). The audio is not saved: samples are re-linked by file path or name, so load the same files and the pads find them automatically. Load (or dropping .json files) accepts several sessions; pick them from the menu.
+- Session: Save writes everything to a .json file (named lauki-<sample>-<date>.json, compatible with the web version): settings, every pad and the list of samples in the library. The audio itself is not copied: when a session is loaded its samples are found by their file path or, if they moved, next to the .json file; missing ones are listed and link automatically once you import them. Samples already loaded are not loaded again, so switching sessions is instant.
+- Saved and loaded sessions go to the menu below (it is kept when you close Lauki). Pick one to load it; pick the current one again to go back to how it was saved. Load (or dropping .json files) accepts several sessions. Sessions of other apps (e.g. Slicer) are refused.
+- reset to default (click twice) puts the parameters, the settings and the pad layout back to default; samples, pad sounds and sessions are kept.
+- Standalone app: Options only has the audio and MIDI settings; use Session to save and load.
 - The plugin state saved by your DAW includes the pads and the paths of the samples, which are reloaded automatically.
 - Vertical Pitch Range sets the pitch at the bottom and top edges (-36 to +36 st; double-click to reset to +/-12). Snap to Grid snaps pitch only (never pan) to the tick marks on the left. Background changes the arena colour and Guides (G) shows or hides the grid, the ruler and the axis labels.
 - delete all samples empties the library (click twice).
@@ -332,7 +335,7 @@ void LaukiEditor::chooseSamples()
 
 void LaukiEditor::saveSession()
 {
-    const String name = "lauki_session_" + Time::getCurrentTime().formatted ("%Y_%m_%d_%H_%M") + ".json";
+    const String name = proc.model.suggestedSessionName();
     chooser = std::make_unique<FileChooser> ("Save session", File::getSpecialLocation (File::userDocumentsDirectory).getChildFile (name), "*.json");
     SafePointer<LaukiEditor> safe (this);
     chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting,
@@ -343,8 +346,12 @@ void LaukiEditor::saveSession()
                               if (f == File()) return;
                               f = f.withFileExtension ("json");
                               auto& m = safe->proc.model;
-                              if (f.replaceWithText (JSON::toString (m.toSessionJson())))
+                              const var data = m.toSessionJson();
+                              if (f.replaceWithText (JSON::toString (data)))
+                              {
+                                  m.addSavedSession (f, data);
                                   m.notifyToast ("Session saved: " + f.getFileName());
+                              }
                               else
                                   m.notifyToast ("Could not write " + f.getFullPathName());
                           });

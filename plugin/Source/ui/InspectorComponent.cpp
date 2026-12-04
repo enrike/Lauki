@@ -250,27 +250,42 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     addAndMakeVisible (loadBtn);
 
     styleLabel (sessionLbl, 11, true, Pal::text2);
-    sessionLbl.setTooltip ("Global and per-pad parameters (audio is not included: samples are re-linked by name or path)");
+    sessionLbl.setTooltip ("Everything: global settings, every pad and the samples used (found by their path, or next to the .json file)");
     addAndMakeVisible (sessionLbl);
     setBtnStyle (saveSessBtn, BtnStyle::SmallDark);
     setBtnStyle (loadSessBtn, BtnStyle::Small);
-    saveSessBtn.setTooltip ("Save global and all pad parameters to a session file");
+    saveSessBtn.setTooltip ("Save the whole state to a session file and add it to the menu");
     loadSessBtn.setTooltip ("Load one or several session files");
     saveSessBtn.onClick = [this] { if (onSaveSession) onSaveSession(); };
     loadSessBtn.onClick = [this] { if (onLoadSession) onLoadSession(); };
     addAndMakeVisible (saveSessBtn);
     addAndMakeVisible (loadSessBtn);
     sessionBox.setTextWhenNothingSelected (String::fromUTF8 ("\xe2\x80\x94 No sessions loaded \xe2\x80\x94"));
+    sessionBox.setTooltip ("Pick a session to load it (pick the current one again to go back to it)");
     sessionBox.onChange = [this]
     {
         if (updating) return;
-        const int idx = sessionBox.getSelectedId() - 1;
-        if (idx < 0 || idx >= (int) model.sessions.size()) return;
-        model.activeSession = idx;
-        String err;
-        if (! model.applySessionJson (model.sessions[(size_t) idx].data, err)) model.notifyToast (err);
+        model.applySession (sessionBox.getSelectedId() - 1);
     };
+    sessionBox.onReselect = sessionBox.onChange;
     addAndMakeVisible (sessionBox);
+    setBtnStyle (resetDefaultBtn, BtnStyle::SmallDanger);
+    resetDefaultBtn.setTooltip ("Parameters, settings and pad layout back to default; samples and sessions are kept (click twice)");
+    resetDefaultBtn.onClick = [this]
+    {
+        if (! resetArmed)
+        {
+            resetArmed = true; resetArmedAt = Time::getMillisecondCounterHiRes();
+            resetDefaultBtn.setButtonText ("Sure? click again");
+            setBtnStyle (resetDefaultBtn, BtnStyle::DangerArmed);
+            return;
+        }
+        resetArmed = false;
+        resetDefaultBtn.setButtonText ("reset to default");
+        setBtnStyle (resetDefaultBtn, BtnStyle::SmallDanger);
+        model.resetToDefault();
+    };
+    addAndMakeVisible (resetDefaultBtn);
 
     styleLabel (pitchLbl, 11, true, Pal::text2);
     styleLabel (pitchVal, 10, true, Pal::text2, true);
@@ -494,6 +509,12 @@ void InspectorContent::tick()
         clearBtn.setButtonText ("delete all samples");
         setBtnStyle (clearBtn, BtnStyle::SmallDanger);
     }
+    if (resetArmed && Time::getMillisecondCounterHiRes() - resetArmedAt > 3000)
+    {
+        resetArmed = false;
+        resetDefaultBtn.setButtonText ("reset to default");
+        setBtnStyle (resetDefaultBtn, BtnStyle::SmallDanger);
+    }
 }
 
 void InspectorContent::paint (Graphics& g)
@@ -613,7 +634,9 @@ void InspectorContent::resized()
     saveSessBtn.setBounds (ix + iw - 44 - 50, y, 44, 20);
     y += 28;
     sessionBox.setBounds (ix, y, iw, 24);
-    y += 24;
+    y += 24 + 6;
+    resetDefaultBtn.setBounds (ix + iw - 116, y, 116, 18);
+    y += 18;
     sep();
     pitchLbl.setBounds (ix, y, iw - 100, 16);
     pitchVal.setBounds (ix + iw - 100, y, 100, 16);

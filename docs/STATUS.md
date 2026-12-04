@@ -58,6 +58,10 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
 - ixi audio logo next to the site link (as in Slicer). Fixed leftover pad fragments after Randomise Loc.
 - Touchpad bug (Space + drag, then click: stuck moving pads): a new click always ends a stale drag, a drag ends when the system says no button is down, a missed Space key-up is caught by the editor timer, and a stuck middle-button flag no longer turns clicks into moves.
 
+- Sessions (requested via the Slicer session, same design there): the session JSON also lists the library (`samples: [{name, path, duration}]`, ignored by the web version); on load each sample is found by path, else by file name next to the .json (`Model::resolveSampleFile`), missing ones are listed in the toast; samples already in the library are not reloaded. `Model::sessions` (name, file, JSON) + `activeSession` are stored in the plugin state (`SESSIONS` child of `MODEL`). Saving adds the session to the menu. `ReselectComboBox` reloads the current entry when picked again. Suggested file name `lauki-<sample>-<date>.json`; JSON with another `"app"` is refused, JSON without `"app"` accepted.
+- `reset to default` button (Session section, click twice): `Model::resetToDefault()` = APVTS defaults, background/snap/guides/animation defaults, every pad to the initial grid; keeps samples, pad sounds and sessions.
+- Own Standalone app (`plugin/Source/StandaloneApp.cpp`, `JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1`): copy of JUCE's StandaloneFilterApp whose window overrides the private `buttonClicked` so Options = "Audio/MIDI Settings..." only. The plugins are unchanged.
+
 ## Pending
 - The owner has to try Phase 3/4 builds on their machines (Standalone and plugins in their DAW).
 - Optional: Windows code signing; a macOS `.pkg` installer.

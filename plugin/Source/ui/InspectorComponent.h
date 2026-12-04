@@ -4,6 +4,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "../Model.h"
 #include "LaukiLookAndFeel.h"
+#include "ReselectComboBox.h"
 
 namespace lauki
 {
@@ -91,7 +92,8 @@ private:
     juce::Label libCount;
     juce::TextButton clearBtn { "delete all samples" }, loadBtn { "Load Sample(s)" }, saveSessBtn { "Save" }, loadSessBtn { "Load" };
     juce::Label sessionLbl { {}, "Session" }, pitchLbl { {}, "Vertical Pitch Range" }, pitchVal, pitchScale;
-    juce::ComboBox sessionBox;
+    ReselectComboBox sessionBox;
+    juce::TextButton resetDefaultBtn { "reset to default" };
     juce::Slider pitchRange { juce::Slider::TwoValueHorizontal, juce::Slider::NoTextBox };
     juce::ToggleButton snapToggle { "Snap to Grid" };
     juce::Label bgLbl { {}, "Background" }, bgHex;
@@ -102,8 +104,8 @@ private:
     std::vector<juce::Rectangle<int>> cards;
     std::vector<int> separators;
     int contentHeight = 800;
-    bool clearArmed = false;
-    double clearArmedAt = 0;
+    bool clearArmed = false, resetArmed = false;
+    double clearArmedAt = 0, resetArmedAt = 0;
     int lastPadState = -1;
     bool updating = false;
 };

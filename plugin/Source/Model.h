@@ -166,11 +166,17 @@ public:
     juce::ValueTree toValueTree() const;
     void fromValueTree (const juce::ValueTree& v);
     juce::var toSessionJson() const;
-    bool applySessionJson (const juce::var& data, juce::String& error);
-    struct SessionEntry { juce::String name; juce::var data; };
-    std::vector<SessionEntry> sessions;
+    // sessionFile: where the .json is, to find samples that moved next to it
+    bool applySessionJson (const juce::var& data, juce::String& error, const juce::File& sessionFile = {});
+    static bool isSessionObject (const juce::var& data);   // a Lauki (or app-less) session with pads
+    struct SessionEntry { juce::String name; juce::File file; juce::var data; };
+    std::vector<SessionEntry> sessions;                    // the Session menu (kept in the plugin state)
     int activeSession = -1;
     void loadSessionFiles (const juce::Array<juce::File>& files);
+    void addSavedSession (const juce::File& file, const juce::var& data);
+    bool applySession (int index);                         // menu entry -> apply (toasts errors)
+    juce::String suggestedSessionName() const;             // lauki-<sample>-<date>.json
+    void resetToDefault();                                 // params, settings and pad layout; keeps samples and sessions
 
     void notifySettings() { listeners.call ([] (Listener& l) { l.settingsChanged(); }); }
     void notifySelection() { listeners.call ([] (Listener& l) { l.selectionChanged(); }); }
@@ -187,7 +193,9 @@ private:
     void loadFilesAsync (juce::Array<juce::File> files, bool userImport);
     void onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, bool userImport, int numFiles);
     SampleItem* findSampleForRef (const SampleRef& ref);
-    void restorePads (const juce::var& padsVar, int selectedIndex, bool loadMissing = true);
+    void restorePads (const juce::var& padsVar, int selectedIndex, bool loadMissing = true,
+                      const juce::File& sessionFile = {}, const juce::var& librarySamples = {});
+    static juce::File resolveSampleFile (const SampleRef& ref, const juce::File& sessionFile);
 
     LaukiDSP& dsp;
     juce::AudioProcessorValueTreeState& apvts;

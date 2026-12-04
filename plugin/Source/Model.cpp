@@ -803,16 +803,53 @@ var Model::toSessionJson() const
         padArr.add (var (o.release()));
     }
     root->setProperty ("pads", padArr);
+    // Native extra (the web version ignores it): every sample in the library, also unused ones
+    Array<var> libArr;
+    for (auto& it : library)
+    {
+        auto o = std::make_unique<DynamicObject>();
+        o->setProperty ("name", it->name);
+        o->setProperty ("path", it->path);
+        o->setProperty ("duration", r4 (it->duration));
+        libArr.add (var (o.release()));
+    }
+    root->setProperty ("samples", libArr);
     return var (root.release());
 }
 
-void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing)
+File Model::resolveSampleFile (const SampleRef& ref, const File& sessionFile)
+{
+    // 1) its own path  2) the same file name next to the session .json  3) the sample name + an audio extension there
+    if (ref.path.isNotEmpty() && File::isAbsolutePath (ref.path))
+        if (const File f (ref.path); f.existsAsFile()) return f;
+    if (sessionFile == File()) return {};
+    const auto dir = sessionFile.getParentDirectory();
+    const String fileName = ref.path.fromLastOccurrenceOf ("/", false, false).fromLastOccurrenceOf ("\\", false, false);
+    if (fileName.isNotEmpty())
+        if (auto f = dir.getChildFile (fileName); f.existsAsFile()) return f;
+    if (ref.name.isNotEmpty())
+        for (auto ext : { "wav", "aif", "aiff", "flac", "ogg", "mp3", "m4a" })
+            if (auto f = dir.getChildFile (ref.name + "." + ext); f.existsAsFile()) return f;
+    return {};
+}
+
+void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing, const File& sessionFile, const var& librarySamples)
 {
     stopAll();
     pads.clear();
     nextPadId = 1;
     int missing = 0;
     Array<File> toLoad;
+    StringArray missingNames;
+    // a sample the session needs that is not in the library: find its file, or report it
+    auto need = [&] (SampleRef& ref)
+    {
+        const File f = resolveSampleFile (ref, sessionFile);
+        if (f == File()) { missingNames.addIfNotAlreadyThere (ref.name); return; }
+        ref.path = f.getFullPathName();
+        for (auto& it : library) if (it->path == ref.path) return;   // already loaded
+        if (! toLoad.contains (f)) toLoad.add (f);
+    };
     const auto* arr = padsVar.getArray();
     for (int i = 0; arr != nullptr && i < arr->size() && i < MAX_PADS; ++i)
     {
@@ -835,13 +872,20 @@ void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing
             if (auto* item = findSampleForRef (ref)) p.sampleId = item->id;
             else
             {
+                need (ref);
                 p.pending = ref;
                 ++missing;
-                const File f (ref.path);
-                if (ref.path.isNotEmpty() && File::isAbsolutePath (ref.path) && f.existsAsFile() && ! toLoad.contains (f)) toLoad.add (f);
             }
         }
     }
+    if (const auto* libArr = librarySamples.getArray())
+        for (const auto& s : *libArr)
+        {
+            SampleRef ref { s["name"].toString().substring (0, 160), clampNum (s["duration"], 0, 86400, 0), s["path"].toString() };
+            if (ref.name.isEmpty() && ref.path.isEmpty()) continue;
+            if (ref.name.isEmpty()) ref.name = File::isAbsolutePath (ref.path) ? File (ref.path).getFileNameWithoutExtension() : ref.path;
+            if (findSampleForRef (ref) == nullptr) need (ref);
+        }
     const int idx = jlimit (0, std::max (0, (int) pads.size() - 1), selectedIndex);
     selectedPadId = pads.empty() ? -1 : pads[(size_t) idx].id;
     selectedIds.clear();
@@ -851,14 +895,30 @@ void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing
     notifySettings();
     if (! toLoad.isEmpty() && loadMissing) loadFilesAsync (toLoad, false);
     const int n = (int) pads.size();
-    notifyToast (missing > 0 && toLoad.isEmpty()
-                     ? "Session loaded: " + String (n) + " pads. " + String (missing) + " sample" + (missing == 1 ? "" : "s") + " missing: import them and they will link automatically."
-                     : "Session loaded: " + String (n) + " pad" + (n == 1 ? "" : "s") + ".");
+    String msg = "Session loaded: " + String (n) + " pad" + (n == 1 ? "" : "s");
+    if (loadMissing && ! toLoad.isEmpty()) msg << String::fromUTF8 (" \xc2\xb7 loading ") << toLoad.size() << " sample" << (toLoad.size() == 1 ? "" : "s");
+    if (! missingNames.isEmpty())
+        msg << String::fromUTF8 (" \xc2\xb7 missing: ") << missingNames.joinIntoString (", ") << " (import them and they link automatically)";
+    else if (missing > 0 && toLoad.isEmpty())
+        msg << String::fromUTF8 (" \xc2\xb7 ") << missing << " pad" << (missing == 1 ? "" : "s") << " waiting for samples";
+    notifyToast (msg + ".");
 }
 
-bool Model::applySessionJson (const var& data, String& error)
+bool Model::isSessionObject (const var& data)
 {
-    if (! data.isObject() || data["app"].toString() != SESSION_APP_ID) { error = "Not a Lauki session."; return false; }
+    if (! data.isObject()) return false;
+    // sessions of another app (e.g. Slicer) are refused; files without "app" are accepted (compatibility)
+    const var& app = data["app"];
+    if (app.isString() && ! app.toString().equalsIgnoreCase (SESSION_APP_ID)) return false;
+    const auto* arr = data["pads"].getArray();
+    return arr != nullptr && ! arr->isEmpty();
+}
+
+bool Model::applySessionJson (const var& data, String& error, const File& sessionFile)
+{
+    if (data.isObject() && data["app"].isString() && ! data["app"].toString().equalsIgnoreCase (SESSION_APP_ID))
+    { error = "This is a session of another app (" + data["app"].toString() + "), not of Lauki."; return false; }
+    if (! data.isObject()) { error = "Not a Lauki session."; return false; }
     if (data["pads"].getArray() == nullptr || data["pads"].getArray()->isEmpty()) { error = "The session has no pads."; return false; }
     const var& g = data["global"];
     int pmin = (int) std::lround (clampNum (g["pitchMin"], -36, 36, -12));
@@ -871,8 +931,68 @@ bool Model::applySessionJson (const var& data, String& error)
     background = hexToColour (g["backgroundColor"].toString(), Colours::white);
     snapToGrid = (bool) g["snapToGrid"];
     padAnimation = g["padAnimation"].isVoid() ? true : (bool) g["padAnimation"];
-    restorePads (data["pads"], (int) clampNum (data["selectedPadIndex"], 0, MAX_PADS, 0));
+    restorePads (data["pads"], (int) clampNum (data["selectedPadIndex"], 0, MAX_PADS, 0), true, sessionFile, data["samples"]);
     return true;
+}
+
+bool Model::applySession (int index)
+{
+    if (index < 0 || index >= (int) sessions.size()) return false;
+    activeSession = index;
+    String err;
+    if (! applySessionJson (sessions[(size_t) index].data, err, sessions[(size_t) index].file)) { notifyToast (err); return false; }
+    return true;
+}
+
+void Model::addSavedSession (const File& file, const var& data)
+{
+    const String name = file.getFileNameWithoutExtension();
+    int idx = -1;
+    for (size_t i = 0; i < sessions.size(); ++i) if (sessions[i].file == file || sessions[i].name == name) idx = (int) i;
+    if (idx < 0) { sessions.push_back ({ name, file, data }); idx = (int) sessions.size() - 1; }
+    else sessions[(size_t) idx] = { name, file, data };
+    activeSession = idx;
+    listeners.call ([] (Listener& l) { l.sessionsChanged(); });
+}
+
+String Model::suggestedSessionName() const
+{
+    String sample;
+    for (auto& p : pads)
+        if (p.id == selectedPadId)
+            for (auto& it : library) if (it->id == p.sampleId) sample = it->name;
+    if (sample.isEmpty() && ! library.empty()) sample = library.front()->name;
+    sample = File::createLegalFileName (sample).replaceCharacter (' ', '_').substring (0, 40);
+    return String (SESSION_APP_ID).toLowerCase() + (sample.isNotEmpty() ? "-" + sample : String())
+         + "-" + Time::getCurrentTime().formatted ("%Y-%m-%d_%H-%M") + ".json";
+}
+
+void Model::resetToDefault()
+{
+    for (const auto& d : PARAMS)
+        if (auto* prm = apvts.getParameter (d.id))
+        {
+            prm->beginChangeGesture();
+            prm->setValueNotifyingHost (prm->getDefaultValue());
+            prm->endChangeGesture();
+        }
+    background = Colours::white;
+    snapToGrid = false;
+    guidesVisible = true;
+    padAnimation = true;
+    // every pad back on the initial grid (locked ones too: this is a full reset); sounds and samples stay
+    const auto slots = initialGridSlots();
+    std::vector<int> ids;
+    for (size_t i = 0; i < pads.size() && ! slots.empty(); ++i)
+    {
+        const auto pt = slots[i % slots.size()];
+        pads[i].x = pads[i].homeX = pt.x;
+        pads[i].y = pads[i].homeY = pt.y;
+        ids.push_back (pads[i].id);
+    }
+    padsChanged (ids);
+    notifySettings();
+    notifyToast ("Reset to default: parameters, settings and pad layout (samples and sessions kept).");
 }
 
 void Model::loadSessionFiles (const Array<File>& files)
@@ -882,21 +1002,19 @@ void Model::loadSessionFiles (const Array<File>& files)
     {
         if (! f.hasFileExtension ("json")) continue;
         const var data = JSON::parse (f.loadFileAsString());
-        if (! data.isObject() || data["app"].toString() != SESSION_APP_ID || data["pads"].getArray() == nullptr) continue;
+        if (! isSessionObject (data)) continue;
         const String name = f.getFileNameWithoutExtension();
         int idx = -1;
-        for (size_t i = 0; i < sessions.size(); ++i) if (sessions[i].name == name) idx = (int) i;
-        if (idx < 0) { sessions.push_back ({ name, data }); idx = (int) sessions.size() - 1; }
-        else sessions[(size_t) idx].data = data;
+        for (size_t i = 0; i < sessions.size(); ++i) if (sessions[i].file == f || sessions[i].name == name) idx = (int) i;
+        if (idx < 0) { sessions.push_back ({ name, f, data }); idx = (int) sessions.size() - 1; }
+        else sessions[(size_t) idx] = { name, f, data };
         lastIdx = idx;
         ++added;
     }
     if (added == 0) { notifyToast ("No valid Lauki sessions found in the selection."); return; }
     if (added == 1)
     {
-        activeSession = lastIdx;
-        String err;
-        applySessionJson (sessions[(size_t) lastIdx].data, err);
+        applySession (lastIdx);
     }
     else notifyToast ("Loaded " + String (added) + " sessions into the pulldown menu.");
     listeners.call ([] (Listener& l) { l.sessionsChanged(); });
@@ -918,6 +1036,18 @@ ValueTree Model::toValueTree() const
         lib.appendChild (e, nullptr);
     }
     v.appendChild (lib, nullptr);
+    // the Session menu, so it survives closing the app / the plugin window
+    ValueTree ses ("SESSIONS");
+    ses.setProperty ("active", activeSession, nullptr);
+    for (auto& e : sessions)
+    {
+        ValueTree t ("SESSION");
+        t.setProperty ("name", e.name, nullptr);
+        t.setProperty ("file", e.file.getFullPathName(), nullptr);
+        t.setProperty ("json", JSON::toString (e.data, true), nullptr);
+        ses.appendChild (t, nullptr);
+    }
+    v.appendChild (ses, nullptr);
     return v;
 }
 
@@ -925,6 +1055,19 @@ void Model::fromValueTree (const ValueTree& v)
 {
     if (! v.hasType ("MODEL")) return;
     guidesVisible = (bool) v.getProperty ("guidesVisible", true);
+    if (auto ses = v.getChildWithName ("SESSIONS"); ses.isValid())
+    {
+        sessions.clear();
+        for (auto t : ses)
+        {
+            const var data = JSON::parse (t.getProperty ("json").toString());   // keep the var: getArray() of a temporary dangles
+            if (! isSessionObject (data)) continue;
+            const String path = t.getProperty ("file").toString();
+            sessions.push_back ({ t.getProperty ("name").toString(), File::isAbsolutePath (path) ? File (path) : File(), data });
+        }
+        activeSession = jlimit (-1, (int) sessions.size() - 1, (int) ses.getProperty ("active", -1));
+        listeners.call ([] (Listener& l) { l.sessionsChanged(); });
+    }
     const var data = JSON::parse (v.getProperty ("session").toString());
     if (data.isObject())
     {
