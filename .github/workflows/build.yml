@@ -109,16 +109,38 @@ jobs:
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: bash packaging/macos-sign.sh "$ARTEFACTS"
 
+      # Same packages as Slicer: Lauki-<branch or tag>-<platform>/ with JUCE's artefact folders, LICENSE and README
       - name: Package
         shell: bash
-        # Release packages carry the version (Lauki-v0.1.0-Linux), same scheme as Slicer
-        run: bash packaging/package.sh "$ARTEFACTS" "${{ startsWith(github.ref, 'refs/tags/v') && format('Lauki-{0}-{1}', github.ref_name, matrix.name) || format('Lauki-{0}', matrix.name) }}"
+        run: |
+          VERSION="${GITHUB_REF_NAME//\//-}"          # branch or tag, / -> -
+          PKG="Lauki-${VERSION}-${{ matrix.name }}"   # e.g. Lauki-v0.1.0-Linux, Lauki-main-macOS
+          mkdir -p "dist/$PKG"
+          for d in Standalone VST3 AU LV2; do
+            if [ -d "$ARTEFACTS/$d" ]; then cp -R "$ARTEFACTS/$d" "dist/$PKG/"; fi
+          done
+          cp LICENSE README.md "dist/$PKG/"
+          cd dist
+          case "$RUNNER_OS" in
+            macOS)   ditto -c -k --keepParent "$PKG" "$PKG.zip" ;;   # keeps the bundles' symlinks and signatures
+            Windows) 7z a -tzip "$PKG.zip" "$PKG" > /dev/null ;;
+            *)       zip -qry "$PKG.zip" "$PKG" ;;                  # -y keeps symlinks; zip keeps the execute bit
+          esac
+          echo "PKG=$PKG" >> "$GITHUB_ENV"
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload artifact              # Actions: the loose folder, so GitHub zips it only once
+        uses: actions/upload-artifact@v4
         with:
-          name: Lauki-${{ matrix.name }}
-          path: dist/*
+          name: ${{ env.PKG }}
+          path: dist/${{ env.PKG }}
           if-no-files-found: error
+
+      - name: Upload release zip           # tags only: the ready-made zip, for the release job
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.name }}
+          path: dist/${{ env.PKG }}.zip
 
   release:
     name: Release
@@ -130,6 +152,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: release-*
           path: dist
           merge-multiple: true
       - name: Create the Release
