@@ -2,7 +2,7 @@
 
 Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone + VST3 + LV2 on Windows, macOS (universal) and Linux. GPL v3.
 
-**Conventions:** everything in the project (code, comments, UI, help, docs, CI) is in English. The conversation with the owner is in Spanish. When asked for changes, modify only the affected part. Update this file at the end of each phase. **Workflow (see `CLAUDE.md`):** work on a branch; build, test and commit locally; push the branch only when the owner says "sube" (a branch push builds Linux only; `main`, tags and manual runs build the three platforms); open the PR and merge with `gh` only when the owner says "mergea", then start the next branch from `main`. The CI skips docs-only pushes and can be started by hand (*Actions → Build → Run workflow*).
+**Conventions:** everything in the project (code, comments, UI, help, docs, CI) is in English. The conversation with the owner is in Spanish. When asked for changes, modify only the affected part. Update this file at the end of each phase. **Workflow (see `CLAUDE.md`):** work on a branch; build, test and commit locally; push the branch only when the owner asks (a branch push builds Linux only; `main`, tags and manual runs build the three platforms); open the PR and merge with `gh` only when the owner asks, then start the next branch from `main`. The CI skips docs-only pushes and can be started by hand (*Actions → Build → Run workflow*).
 
 ## Phases
 - [x] **Phase 1 – Specification** → `docs/phase1-spec.md`
@@ -69,6 +69,7 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
 - Session section laid out exactly like Slicer's (agreed between both sessions): row `Session | menu | × | Save | Import`, then `new session` (left) / `reset to default` (right); same tooltips. × enabled from the menu's current selection. Import applies and selects the first imported session and reports files that are not Lauki sessions. Lauki's new session keeps the samples (Slicer's removes them; owner undecided, keep as is for now).
 - Version next to the title: "v" + the CMake project version (`LAUKI_VERSION` define), same as Slicer; the 25th anniversary stays in the help's about line.
 - Fixed an intermittent heap corruption in the LV2 plugin (seen once in CI, ~1 in 8 runs of the host test): the state was restored with `callAsync` on JUCE's LV2 message thread while the host thread was already saving it again. Now a host thread holds the message thread still (`MessageManagerLock`) while it reads or writes the model, and also while the processor is destroyed.
+- Panel field labels (Sample, Region, Vol., Retrigger…, Session, Vertical Pitch Range, Background…) no longer bold, as in the web version and Slicer (owner decision); card titles and values stay semibold.
 - The session menu no longer auto-selects: "None selected" / "No sessions".
 - `ConfirmButton` (ui/ConfirmButton.h): shared click-twice-to-confirm button (shows "Sure?" for 3 s, same as Slicer) for new session, reset to default and delete all samples.
 - Own Standalone app (`plugin/Source/StandaloneApp.cpp`, `JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1`): copy of JUCE's StandaloneFilterApp whose window overrides the private `buttonClicked` so Options = "Audio/MIDI Settings..." only. The plugins are unchanged.

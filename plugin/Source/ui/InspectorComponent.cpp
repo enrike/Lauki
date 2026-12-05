@@ -149,7 +149,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     triggerBtn.onClick = [this] { if (auto* p = model.selectedPad()) model.triggerPadAction (p->id); };
     addAndMakeVisible (triggerBtn);
 
-    styleLabel (sampleLbl, 11, true, Pal::text2);
+    styleLabel (sampleLbl, 11, false, Pal::text2);
     addAndMakeVisible (sampleLbl);
     sampleBox.setTextWhenNothingSelected (String::fromUTF8 ("\xe2\x80\x94 Choose or import audio \xe2\x80\x94"));
     sampleBox.onChange = [this]
@@ -159,7 +159,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     };
     addAndMakeVisible (sampleBox);
 
-    styleLabel (regionLbl, 11, true, Pal::text2);
+    styleLabel (regionLbl, 11, false, Pal::text2);
     regionLbl.setTooltip ("Double-click the region to reset to 0-100%");
     addAndMakeVisible (regionLbl);
     setBtnStyle (fullBtn, BtnStyle::Small);
@@ -174,7 +174,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     durLbl.setJustificationType (Justification::centred);
     outLbl.setJustificationType (Justification::centredRight);
 
-    styleLabel (volLbl, 11, true, Pal::text2);
+    styleLabel (volLbl, 11, false, Pal::text2);
     styleLabel (volValue, 10, true, Pal::text2, true);
     volValue.setJustificationType (Justification::centredRight);
     volSlider.setRange (-60.0, 6.0, 0.1);
@@ -191,7 +191,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     auto initRow = [this] (ToggleRow& r, const String& name, const String& tip)
     {
         r.name.setText (name, dontSendNotification);
-        styleLabel (r.name, 11, true, Pal::text2);
+        styleLabel (r.name, 11, false, Pal::text2);
         r.name.setTooltip (tip);
         r.name.setInterceptsMouseClicks (true, false);
         addAndMakeVisible (r.name);
@@ -235,7 +235,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     loadBtn.onClick = [this] { if (onLoadSamples) onLoadSamples(); };
     addAndMakeVisible (loadBtn);
 
-    styleLabel (sessionLbl, 11, true, Pal::text2);
+    styleLabel (sessionLbl, 11, false, Pal::text2);
     sessionLbl.setTooltip ("Everything: global settings, every pad and the samples used (found by their path, or next to the .json file)");
     addAndMakeVisible (sessionLbl);
     setBtnStyle (saveSessBtn, BtnStyle::SmallDark);
@@ -267,7 +267,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     resetDefaultBtn.onConfirm = [this] { model.resetToDefault(); };
     addAndMakeVisible (resetDefaultBtn);
 
-    styleLabel (pitchLbl, 11, true, Pal::text2);
+    styleLabel (pitchLbl, 11, false, Pal::text2);
     styleLabel (pitchVal, 10, true, Pal::text2, true);
     pitchVal.setJustificationType (Justification::centredRight);
     styleLabel (pitchScale, 9, false, Pal::muted, true);
@@ -288,7 +288,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
 
     snapToggle.onClick = [this] { model.snapToGrid = snapToggle.getToggleState(); };
     addAndMakeVisible (snapToggle);
-    styleLabel (bgLbl, 11, true, Pal::text2);
+    styleLabel (bgLbl, 11, false, Pal::text2);
     styleLabel (bgHex, 9, false, Pal::faint, true);
     addAndMakeVisible (bgLbl);
     addAndMakeVisible (bgHex);
