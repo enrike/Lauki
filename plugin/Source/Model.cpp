@@ -1019,27 +1019,25 @@ void Model::resetToDefault()
 
 void Model::loadSessionFiles (const Array<File>& files)
 {
-    int added = 0, lastIdx = -1;
+    int added = 0, refused = 0, firstIdx = -1;
     for (auto& f : files)
     {
-        if (! f.hasFileExtension ("json")) continue;
-        const var data = JSON::parse (f.loadFileAsString());
-        if (! isSessionObject (data)) continue;
+        const var data = f.hasFileExtension ("json") ? JSON::parse (f.loadFileAsString()) : var();
+        if (! isSessionObject (data)) { ++refused; continue; }
         const String name = f.getFileNameWithoutExtension();
         int idx = -1;
         for (size_t i = 0; i < sessions.size(); ++i) if (sessions[i].file == f || sessions[i].name == name) idx = (int) i;
         if (idx < 0) { sessions.push_back ({ name, f, data }); idx = (int) sessions.size() - 1; }
         else sessions[(size_t) idx] = { name, f, data };
-        lastIdx = idx;
+        if (firstIdx < 0) firstIdx = idx;
         ++added;
     }
     if (added == 0) { notifyToast ("No valid Lauki sessions found in the selection."); return; }
-    if (added == 1)
-    {
-        applySession (lastIdx);
-    }
-    else notifyToast ("Loaded " + String (added) + " sessions into the pulldown menu.");
+    applySession (firstIdx);              // the first imported session is applied and selected
     listeners.call ([] (Listener& l) { l.sessionsChanged(); });
+    if (added > 1 || refused > 0)
+        notifyToast ("Imported " + String (added) + " session(s) into the menu"
+                     + (refused > 0 ? " (" + String (refused) + " file(s) are not Lauki sessions)" : String()) + ".");
 }
 
 // ---------------------------------------------------------------- plugin state

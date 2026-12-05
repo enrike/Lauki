@@ -92,7 +92,7 @@ private:
     // Settings & Samples card
     juce::Label libCount;
     ConfirmButton clearBtn { "delete all samples", BtnStyle::SmallDanger };
-    juce::TextButton loadBtn { "Load Sample(s)" }, saveSessBtn { "Save" }, loadSessBtn { "Load" };
+    juce::TextButton loadBtn { "Load Sample(s)" }, saveSessBtn { "Save" }, loadSessBtn { "Import" };
     juce::Label sessionLbl { {}, "Session" }, pitchLbl { {}, "Vertical Pitch Range" }, pitchVal, pitchScale;
     ReselectComboBox sessionBox;
     juce::TextButton removeSessBtn { juce::String::fromUTF8 ("\xc3\x97") };

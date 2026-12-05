@@ -66,6 +66,7 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
 - `×` button next to the session menu: `Model::removeSession(index)` removes the selected entry from the menu (the file is kept); enabled only with a session selected.
 - Default editor size 1280x950 (clamped to the screen) so the right panel needs no scroll bar.
 - README shows a screenshot (`docs/screenshot.png`, made with a generated demo session under Xvfb).
+- Session section laid out exactly like Slicer's (agreed between both sessions): row `Session | menu | × | Save | Import`, then `new session` (left) / `reset to default` (right); same tooltips. × enabled from the menu's current selection. Import applies and selects the first imported session and reports files that are not Lauki sessions. Lauki's new session keeps the samples (Slicer's removes them; owner undecided, keep as is for now).
 - The session menu no longer auto-selects: "None selected" / "No sessions".
 - `ConfirmButton` (ui/ConfirmButton.h): shared click-twice-to-confirm button (3 s timeout) for new session, reset to default and delete all samples.
 - Own Standalone app (`plugin/Source/StandaloneApp.cpp`, `JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1`): copy of JUCE's StandaloneFilterApp whose window overrides the private `buttonClicked` so Options = "Audio/MIDI Settings..." only. The plugins are unchanged.

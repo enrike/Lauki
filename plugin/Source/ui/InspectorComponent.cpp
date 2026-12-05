@@ -240,8 +240,8 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     addAndMakeVisible (sessionLbl);
     setBtnStyle (saveSessBtn, BtnStyle::SmallDark);
     setBtnStyle (loadSessBtn, BtnStyle::Small);
-    saveSessBtn.setTooltip ("Save the whole state to a session file and add it to the menu");
-    loadSessBtn.setTooltip ("Load one or several session files");
+    saveSessBtn.setTooltip ("Save the session (settings and loaded samples) to a JSON file");
+    loadSessBtn.setTooltip ("Import Lauki JSON session(s): select one or several files");
     saveSessBtn.onClick = [this] { if (onSaveSession) onSaveSession(); };
     loadSessBtn.onClick = [this] { if (onLoadSession) onLoadSession(); };
     addAndMakeVisible (saveSessBtn);
@@ -250,20 +250,20 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     sessionBox.setTooltip ("Pick a session to load it (pick the current one again to go back to it)");
     sessionBox.onChange = [this]
     {
+        removeSessBtn.setEnabled (sessionBox.getSelectedItemIndex() >= 0);   // applySession does not rebuild the menu
         if (updating) return;
         model.applySession (sessionBox.getSelectedId() - 1);
-        removeSessBtn.setEnabled (model.activeSession >= 0);   // applySession does not rebuild the menu
     };
     sessionBox.onReselect = sessionBox.onChange;
     addAndMakeVisible (sessionBox);
     setBtnStyle (removeSessBtn, BtnStyle::SmallDanger);
-    removeSessBtn.setTooltip ("Remove the selected session from the menu (its .json file is not deleted)");
-    removeSessBtn.onClick = [this] { model.removeSession (model.activeSession); };
+    removeSessBtn.setTooltip ("Remove the selected session from the list (its file is not deleted)");
+    removeSessBtn.onClick = [this] { model.removeSession (sessionBox.getSelectedId() - 1); };
     addAndMakeVisible (removeSessBtn);
-    newSessBtn.setTooltip ("Start again: empty pads and default settings; the loaded samples and the session menu are kept (click twice to confirm)");
+    newSessBtn.setTooltip ("Start from scratch: empty pads and the default settings (the loaded samples, saved sessions and the list are kept)");
     newSessBtn.onConfirm = [this] { model.newSession(); };
     addAndMakeVisible (newSessBtn);
-    resetDefaultBtn.setTooltip ("Parameters, settings and pad layout back to default; samples and sessions are kept (click twice to confirm)");
+    resetDefaultBtn.setTooltip ("Back to the default settings and pad layout (keeps the samples and the session list)");
     resetDefaultBtn.onConfirm = [this] { model.resetToDefault(); };
     addAndMakeVisible (resetDefaultBtn);
 
@@ -383,7 +383,7 @@ void InspectorContent::rebuildSessions()
     // nothing is picked for you: "None selected" until a session is chosen
     sessionBox.setTextWhenNothingSelected (model.sessions.empty() ? "No sessions" : "None selected");
     if (model.activeSession >= 0) sessionBox.setSelectedId (model.activeSession + 1, dontSendNotification);
-    removeSessBtn.setEnabled (model.activeSession >= 0);
+    removeSessBtn.setEnabled (sessionBox.getSelectedItemIndex() >= 0);
 }
 
 void InspectorContent::updateTrimLabels (const Pad* p)
@@ -600,16 +600,24 @@ void InspectorContent::resized()
     loadBtn.setBounds (ix, y, iw, 28);
     y += 28;
     sep();
-    sessionLbl.setBounds (ix, y, 80, 20);
-    loadSessBtn.setBounds (ix + iw - 44, y, 44, 20);
-    saveSessBtn.setBounds (ix + iw - 44 - 50, y, 44, 20);
-    y += 28;
-    sessionBox.setBounds (ix, y, iw - 28, 24);
-    removeSessBtn.setBounds (ix + iw - 22, y + 1, 22, 22);
-    y += 24 + 6;
-    newSessBtn.setBounds (ix, y, 116, 18);
-    resetDefaultBtn.setBounds (ix + iw - 116, y, 116, 18);
-    y += 18;
+    {
+        // same layout as Slicer: Session | menu | x | Save | Import, then new session / reset to default
+        auto row = Rectangle<int> (ix, y, iw, 22);
+        const int lblW = GlyphArrangement::getStringWidthInt (sessionLbl.getFont(), sessionLbl.getText()) + 2;
+        sessionLbl.setBounds (row.removeFromLeft (lblW));
+        loadSessBtn.setBounds (row.removeFromRight (50));
+        row.removeFromRight (6);
+        saveSessBtn.setBounds (row.removeFromRight (40));
+        row.removeFromRight (6);
+        removeSessBtn.setBounds (row.removeFromRight (22));
+        row.removeFromRight (6);
+        row.removeFromLeft (6);
+        sessionBox.setBounds (row);
+        y += 22 + 4;
+        newSessBtn.setBounds (ix, y, 84, 20);
+        resetDefaultBtn.setBounds (ix + iw - 104, y, 104, 20);
+        y += 20;
+    }
     sep();
     pitchLbl.setBounds (ix, y, iw - 100, 16);
     pitchVal.setBounds (ix + iw - 100, y, 100, 16);
