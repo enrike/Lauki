@@ -15,22 +15,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Work branches build Linux only (what the owner tests); main, tags and manual runs build all three platforms.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        shell: bash
+        run: |
+          linux='{"name":"Linux","os":"ubuntu-22.04","generator":"Ninja"}'   # glibc 2.35: distros from 2022 onwards
+          windows='{"name":"Windows","os":"windows-2022","generator":"Visual Studio 17 2022"}'
+          macos='{"name":"macOS","os":"macos-latest","generator":"Ninja"}'
+          if [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/tags/* || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "matrix={\"include\":[$linux,$windows,$macos]}" >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix={\"include\":[$linux]}" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: ${{ matrix.name }}
+    needs: plan
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - name: Linux
-            os: ubuntu-22.04          # glibc 2.35: works on distros from 2022 onwards
-            generator: Ninja
-          - name: Windows
-            os: windows-2022
-            generator: Visual Studio 17 2022
-          - name: macOS
-            os: macos-latest
-            generator: Ninja
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       ARTEFACTS: build/Lauki_artefacts/Release
     steps:
