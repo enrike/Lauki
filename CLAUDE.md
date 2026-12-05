@@ -25,7 +25,8 @@
 - macOS packages are unsigned until the Apple secrets exist (`docs/macos-signing.md`): say so in the Release notes.
 - These sessions cannot create tags or Releases (403), so the owner creates the tag from their computer:
   `git fetch origin && git tag vX.Y.Z origin/main && git push origin vX.Y.Z` (or on GitHub: *Releases → Draft a new
-  release → new tag on `main`*). Marking a Release as pre-release is also done by the owner on the web.
+  release → new tag on `main`*; the workflow then uploads the packages to that Release with `--clobber`
+  instead of creating it). Marking a Release as pre-release is also done by the owner on the web.
 
 ## Working with the Slicer session
 
