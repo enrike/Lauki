@@ -17,11 +17,15 @@
   the packages and generated notes (`.github/workflows/build.yml`, job `release`).
 - Before tagging, the version in `CMakeLists.txt` (`project(Lauki VERSION ...)`, what DAWs show) must match the tag;
   change it on a branch and merge it first.
-- Naming (tag, Release title, CMake version, version shown in the UI): the same scheme as Slicer. Pending: asked the
-  Slicer session on 2026-12-05; write the agreed scheme here once known.
+- Versions (same scheme as Slicer): `vX.Y.Z`, semantic versioning, v0.x.y until the owner considers the app finished
+  (then v1.0.0). Keep `project(Lauki VERSION X.Y.Z)` in CMakeLists.txt equal to the tag (it is what DAWs show).
+  Release title "Lauki vX.Y.Z"; packages `Lauki-vX.Y.Z-<Linux|macOS|Windows>` (.tar.gz on Linux to keep the
+  execute permissions, .zip elsewhere). The version shown in the UI ("v.25th", from the web version): pending, the
+  owner decides it together with Slicer.
 - macOS packages are unsigned until the Apple secrets exist (`docs/macos-signing.md`): say so in the Release notes.
-- If the session cannot push the tag, tell the owner how to create it on GitHub (*Releases → Draft a new release →
-  choose a tag on `main`*).
+- These sessions cannot create tags or Releases (403), so the owner creates the tag from their computer:
+  `git fetch origin && git tag vX.Y.Z origin/main && git push origin vX.Y.Z` (or on GitHub: *Releases → Draft a new
+  release → new tag on `main`*). Marking a Release as pre-release is also done by the owner on the web.
 
 ## Working with the Slicer session
 
