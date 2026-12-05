@@ -7,8 +7,26 @@ Standalone app plus VST3 and LV2 instrument plugins for Windows, macOS and Linux
 
 ## Download
 
-Builds for every platform are produced by GitHub Actions (*Actions* tab → latest run → *Artifacts*),
-and tagged versions are published under *Releases*. Each package includes an `INSTALL.txt`.
+Tagged versions are published under *Releases* (`Lauki-vX.Y.Z-<Linux|macOS|Windows>.zip`); test builds are under
+*Actions* → run → *Artifacts*. Each package has the folders `Standalone/`, `VST3/`, `LV2/` (and `AU/` if present),
+plus this README and the license.
+
+## Install
+
+Lauki is an instrument: put it on a MIDI/instrument track and rescan plugins in your DAW.
+MIDI note 36 plays pad 1, 37 pad 2…; CC 120/123 stops everything.
+
+- **Linux:** run `Standalone/Lauki` (if it does not start after downloading from *Actions*, make it executable:
+  `chmod +x Standalone/Lauki`). Copy `VST3/Lauki.vst3` to `~/.vst3/` and `LV2/Lauki.lv2` to `~/.lv2/`
+  (or `/usr/lib/vst3/`, `/usr/lib/lv2/` for all users).
+- **Windows:** run `Standalone/Lauki.exe`. Copy `VST3/Lauki.vst3` to `C:\Program Files\Common Files\VST3\` and
+  `LV2/Lauki.lv2` to `%APPDATA%\LV2\`. The files are not signed: SmartScreen may warn the first time
+  (*More info* → *Run anyway*).
+- **macOS** (universal: Apple Silicon and Intel, macOS 10.13 or later): drag `Standalone/Lauki.app` to
+  `/Applications`, copy `VST3/Lauki.vst3` to `~/Library/Audio/Plug-Ins/VST3/` and `LV2/Lauki.lv2` to
+  `~/Library/Audio/Plug-Ins/LV2/`. If the build is not notarized, macOS says it "cannot be opened" or "is damaged":
+  remove the download quarantine once, in Terminal:
+  `xattr -dr com.apple.quarantine /Applications/Lauki.app ~/Library/Audio/Plug-Ins/VST3/Lauki.vst3 ~/Library/Audio/Plug-Ins/LV2/Lauki.lv2`
 
 ## Build
 
@@ -28,7 +46,7 @@ Tests: `ctest --test-dir build -C Release` (on a headless Linux: `xvfb-run ctest
 
 - `plugin/Source/` — plugin code (DSP in `dsp/`, user interface in `ui/`).
 - `plugin/tests/` — DSP tests, integration tests and a VST3/LV2 test host.
-- `packaging/` — packaging, macOS signing and install notes used by the CI.
+- `packaging/` — macOS signing script used by the CI (packaging itself is a step of the workflow).
 - `web/lauki.html` — web version with the new audio engine (AudioWorklet modelled on JUCE's `processBlock`). Open it in Chrome/Edge.
 - `web/lauki-original.html` — the original mockup (reference).
 - `web/test/` — DSP (Node) and browser (Playwright) tests of the web version.

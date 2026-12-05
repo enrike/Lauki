@@ -1,8 +1,0 @@
-Lauki - Linux
-
-Standalone:  ./Lauki
-VST3:        copy Lauki.vst3 to ~/.vst3/   (or /usr/lib/vst3/ for all users)
-LV2:         copy Lauki.lv2  to ~/.lv2/    (or /usr/lib/lv2/ for all users)
-
-Then rescan plugins in your DAW. Lauki is an instrument: put it on a MIDI/instrument track.
-MIDI note 36 plays pad 1, 37 pad 2...; CC 120/123 stops everything.

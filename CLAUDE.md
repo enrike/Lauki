@@ -20,8 +20,8 @@
   change it on a branch and merge it first.
 - Versions (same scheme as Slicer): `vX.Y.Z`, semantic versioning, v0.x.y until the owner considers the app finished
   (then v1.0.0). Keep `project(Lauki VERSION X.Y.Z)` in CMakeLists.txt equal to the tag (it is what DAWs show).
-  Release title "Lauki vX.Y.Z"; packages `Lauki-vX.Y.Z-<Linux|macOS|Windows>` (.tar.gz on Linux to keep the
-  execute permissions, .zip elsewhere). The UI shows "v" + that version next to the title (`LAUKI_VERSION`, set
+  Release title "Lauki vX.Y.Z"; packages `Lauki-vX.Y.Z-<Linux|macOS|Windows>.zip`, same contents and layout
+  as Slicer's (JUCE's artefact folders + LICENSE + README; install notes in the README). The UI shows "v" + that version next to the title (`LAUKI_VERSION`, set
   from CMake), same as Slicer.
 - macOS packages are unsigned until the Apple secrets exist (`docs/macos-signing.md`): say so in the Release notes.
 - These sessions cannot create tags or Releases (403), so the owner creates the tag from their computer:

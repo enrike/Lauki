@@ -2,7 +2,7 @@
 
 Without signing and notarization, macOS blocks the downloaded app and plugins ("cannot be opened"
 or "is damaged"). Users can remove the quarantine by hand (`xattr -dr com.apple.quarantine …`, see
-`INSTALL.txt`), but the normal route is to sign and notarize. The CI does it automatically as soon
+the README's *Install* section), but the normal route is to sign and notarize. The CI does it automatically as soon
 as the secrets below exist; without them it uses an ad-hoc signature (enough for Apple Silicon to
 load the binaries, but it does not remove the warning).
 

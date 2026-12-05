@@ -1,9 +1,0 @@
-Lauki - Windows
-
-Standalone:  Lauki.exe
-VST3:        copy Lauki.vst3 to C:\Program Files\Common Files\VST3\
-LV2:         copy Lauki.lv2  to %APPDATA%\LV2\   (or C:\Program Files\Common Files\LV2\)
-
-Then rescan plugins in your DAW. Lauki is an instrument: put it on a MIDI/instrument track.
-MIDI note 36 plays pad 1, 37 pad 2...; CC 120/123 stops everything.
-The files are not signed: Windows SmartScreen may warn the first time ("More info" > "Run anyway").
