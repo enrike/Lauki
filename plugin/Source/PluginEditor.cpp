@@ -1,9 +1,50 @@
 #include "PluginEditor.h"
 
+#if JUCE_LINUX || JUCE_BSD
+ #include <dlfcn.h>
+#endif
+
 using namespace juce;
 using namespace lauki;
 
 static constexpr double SPACE_TAP_MAX_MS = 300;
+
+// Is Space physically down right now?
+// On Linux JUCE only remembers the key events it received, so a lost key-up (seen with touchpads on KDE)
+// left Space "held" and move mode stuck on. There we ask the X server itself (libX11 is already loaded by JUCE).
+static bool isSpaceReallyDown()
+{
+   #if JUCE_LINUX || JUCE_BSD
+    struct X
+    {
+        using OpenFn = void* (*) (const char*);
+        using KeymapFn = int (*) (void*, char*);
+        using KeycodeFn = unsigned char (*) (void*, unsigned long);
+        void* display = nullptr;
+        KeymapFn queryKeymap = nullptr;
+        int keycode = 0;
+        X()
+        {
+            void* lib = dlopen ("libX11.so.6", RTLD_LAZY | RTLD_NOLOAD);
+            if (lib == nullptr) return;
+            auto open = (OpenFn) dlsym (lib, "XOpenDisplay");
+            auto toKeycode = (KeycodeFn) dlsym (lib, "XKeysymToKeycode");
+            queryKeymap = (KeymapFn) dlsym (lib, "XQueryKeymap");
+            if (open == nullptr || toKeycode == nullptr || queryKeymap == nullptr) return;
+            display = open (nullptr);
+            if (display != nullptr) keycode = toKeycode (display, 0x20 /* XK_space */);
+        }
+    };
+    static X x;
+    if (x.display != nullptr && x.keycode > 0)
+    {
+        char keys[32] = {};
+        x.queryKeymap (x.display, keys);
+        return (keys[x.keycode >> 3] & (1 << (x.keycode & 7))) != 0;
+    }
+   #endif
+    return KeyPress::isKeyCurrentlyDown (KeyPress::spaceKey);
+}
 
 // ---------------------------------------------------------------- help
 static const char* HELP_TEXT = R"(THE IDEA
@@ -133,8 +174,8 @@ LaukiEditor::LaukiEditor (LaukiProcessor& p)
     int w = 1280, h = 950;
     if (auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay())
     {
-        w = jmin (w, d->userArea.getWidth() - 40);
-        h = jmin (h, d->userArea.getHeight() - 60);   // room for the window's title bar
+        w = jmin (w, (int) d->userBounds.getWidth() - 40);
+        h = jmin (h, (int) d->userBounds.getHeight() - 60);   // room for the window's title bar
     }
     setSize (jmax (760, w), jmax (480, h));
     startTimerHz (15);
@@ -230,7 +271,7 @@ void LaukiEditor::timerCallback()
         if (auto* w = findParentComponentOfClass<DocumentWindow>())
             if (! w->isFullScreen()) windowRestoreBounds = w->getBounds();
     // a missed Space key-up (focus change...) must not leave move mode stuck on
-    if (spaceDown && ! KeyPress::isKeyCurrentlyDown (KeyPress::spaceKey)) keyStateChanged (false);
+    if (spaceDown && ! isSpaceReallyDown()) releaseSpace (false);
     inspector.content.tick();
     // parameters changed by the host (automation, state)
     const float pmin = proc.apvts.getRawParameterValue ("pitchMin")->load();
@@ -289,15 +330,21 @@ bool LaukiEditor::keyPressed (const KeyPress& k)
 
 bool LaukiEditor::keyStateChanged (bool)
 {
-    if (spaceDown && ! KeyPress::isKeyCurrentlyDown (KeyPress::spaceKey))
+    if (spaceDown && ! KeyPress::isKeyCurrentlyDown (KeyPress::spaceKey) && ! isSpaceReallyDown())
     {
-        spaceDown = false;
-        arena.setSpaceHeld (false);
-        const bool tap = ! spaceUsedWithPointer && Time::getMillisecondCounterHiRes() - spaceDownAt < SPACE_TAP_MAX_MS;
-        if (tap) arena.toggleMoveMode();
+        releaseSpace (true);
         return true;
     }
     return false;
+}
+
+void LaukiEditor::releaseSpace (bool mayBeTap)
+{
+    spaceDown = false;
+    arena.setSpaceHeld (false);
+    // a tap toggles move mode; a release noticed late (timer) never does
+    const bool tap = mayBeTap && ! spaceUsedWithPointer && Time::getMillisecondCounterHiRes() - spaceDownAt < SPACE_TAP_MAX_MS;
+    if (tap) arena.toggleMoveMode();
 }
 
 // ---------------------------------------------------------------- files

@@ -59,6 +59,7 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
 
     bool inspectorVisible = true, dragging = false, focusedOnce = false;
+    void releaseSpace (bool mayBeTap);
     bool spaceDown = false, spaceUsedWithPointer = false;
     double spaceDownAt = 0;
     bool windowMaximised = false;              // Standalone window maximised with our button
