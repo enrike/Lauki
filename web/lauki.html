@@ -64,7 +64,7 @@ kbd{padding:1px 5px;font-size:10px;background:#fff;border:1px solid #cbd5e1;bord
 .btn-rec.recording:hover{background:#ef4444}
 .btn.active{background:#fef3c7;border-color:#fbbf24;color:#78350f}
 .btn-sm{padding:2px 7px;font-size:10px}
-.btn-danger.armed{background:#e11d48;border-color:#be123c;color:#fff}
+.btn.armed,.btn-danger.armed{background:#e11d48;border-color:#be123c;color:#fff}
 .badge{display:inline-block;padding:1px 6px;font-size:9px;line-height:1.3;color:#64748b;background:#f1f5f9;
   border:1px solid #e2e8f0;border-radius:9px}
 .badge-blue{color:#1e40af;background:#dbeafe;border-color:#93c5fd}
@@ -253,7 +253,7 @@ input[type=text]:focus,input[type=number]:focus,select:focus{outline:0;border-co
     <header id="top">
         <div class="bar">
             <span class="logo"></span>
-            <h1>Lauki <small>v.25th · new engine</small></h1>
+            <h1>Lauki <small>v0.1.0</small></h1>
             <span class="site-group">
                 <a class="site" href="https://www.ixi-audio.net" target="_blank" rel="noopener noreferrer" title="Open www.ixi-audio.net">www.ixi-audio.net</a>
                 <img class="site-logo" src="https://www.ixi-audio.net/content/images/ixi_logo.gif" alt="ixi audio logo" />
@@ -423,7 +423,7 @@ input[type=text]:focus,input[type=number]:focus,select:focus{outline:0;border-co
 
                     <div class="grid2 mt">
                         <button id="randomiseLocBtn" class="btn" type="button" title="Randomise locations inside the selected pads' region, or across the whole arena if none are selected (locked pads stay in place)">Randomise Loc</button>
-                        <button id="resetPadsBtn" class="btn" type="button" title="Move every pad back to its initial position (locked pads stay in place)">Reset Positions</button>
+                        <button id="resetPadsBtn" class="btn" type="button" title="Put the selected pads (or all of them if none is selected) back on the initial grid (locked pads stay in place)">Reset Positions</button>
                     </div>
                 </div>
 
@@ -444,18 +444,19 @@ input[type=text]:focus,input[type=number]:focus,select:focus{outline:0;border-co
                     </label>
 
                     <div class="sec">
-                        <div class="row between">
+                        <div class="row" style="gap:4px">
                             <span class="lbl" title="Global and per-pad parameters (audio is not included: samples are re-linked by name)">Session</span>
-                            <span class="tags">
-                                <button id="saveSessionBtn" class="btn btn-sm btn-dark" type="button" title="Save global and all pad parameters to a session file">Save</button>
-                                <button id="loadSessionBtn" class="btn btn-sm" type="button" title="Load one or several session files (Ctrl/Cmd+A selects every file in a directory)">Load</button>
-                                <input id="sessionFileInput" type="file" accept=".json,application/json" multiple class="hidden" />
-                            </span>
-                        </div>
-                        <div class="row mt">
-                            <select id="sessionSelect" class="grow" aria-label="Loaded sessions">
-                                <option value="">— No sessions loaded —</option>
+                            <select id="sessionSelect" class="grow" aria-label="Sessions">
+                                <option value="">No sessions</option>
                             </select>
+                            <button id="removeSessionBtn" class="btn btn-sm" type="button" disabled title="Remove the selected session from the list (its file is not deleted)">&times;</button>
+                            <button id="saveSessionBtn" class="btn btn-sm btn-dark" type="button" title="Save the session (settings and the names of the loaded samples) to a JSON file">Save</button>
+                            <button id="loadSessionBtn" class="btn btn-sm" type="button" title="Import Lauki JSON session(s): select one or several files">Import</button>
+                            <input id="sessionFileInput" type="file" accept=".json,application/json" multiple class="hidden" />
+                        </div>
+                        <div class="row between mt">
+                            <button id="newSessionBtn" class="btn btn-sm" type="button" title="Start from scratch: empty pads and the default settings (the loaded samples, saved sessions and the list are kept)">new session</button>
+                            <button id="resetDefaultBtn" class="btn btn-sm btn-danger" type="button" title="Back to the default settings and pad layout (keeps the samples and the session list)">reset to default</button>
                         </div>
                     </div>
 
@@ -542,7 +543,7 @@ input[type=text]:focus,input[type=number]:focus,select:focus{outline:0;border-co
                 <ul>
                     <li>Turn move mode on with <kbd>M</kbd>, the <strong>Move</strong> button or a short tap on <kbd>Space</kbd>, then drag. You can also hold <kbd>Space</kbd> while dragging, or drag with the middle mouse button.</li>
                     <li>While dragging, guide lines and a label show the exact pitch and pan. Moving a looping pad changes its sound live.</li>
-                    <li><strong>Lock</strong> a pad so it can't be moved by accident. <strong>Randomise Loc</strong> scatters the selected pads inside the area they cover (or all pads across the arena if none are selected); <strong>Reset Positions</strong> sends them back to where they started. Locked pads stay put.</li>
+                    <li><strong>Lock</strong> a pad so it can't be moved by accident. <strong>Randomise Loc</strong> scatters the selected pads inside the area they cover (or all pads across the arena if none are selected); <strong>Reset Positions</strong> puts the selected pads (or all of them) back on the initial grid. Locked pads stay put.</li>
                 </ul>
 
                 <h3>Selecting</h3>
@@ -561,9 +562,11 @@ input[type=text]:focus,input[type=number]:focus,select:focus{outline:0;border-co
 
                 <h3>Settings &amp; top bar</h3>
                 <ul>
-                    <li><strong>Session</strong> — <em>Save</em> writes all pads and settings to a <code>.json</code> file. The audio is not saved: samples are re-linked by file name, so load the same files and the pads find them automatically. <em>Load</em> (or dropping <code>.json</code> files) accepts several sessions; pick them from the menu.</li>
+                    <li><strong>Session</strong> — <em>Save</em> writes all pads and settings to a <code>.json</code> file and adds it to the menu. The audio is not saved: samples are re-linked by file name, so load the same files and the pads find them automatically. <em>Import</em> (or dropping <code>.json</code> files) adds one or several sessions to the menu and loads the first; pick any of them from the menu. <strong>&times;</strong> removes the selected session from the menu (the file is kept). The menu is remembered by the browser.</li>
+                    <li><strong>new session</strong> starts from scratch: empty pads and the default settings (the samples and the session menu are kept). <strong>reset to default</strong> restores the default settings and puts every pad back on the initial grid (samples, sounds and sessions are kept). Both ask for a second click.</li>
                     <li><strong>Vertical Pitch Range</strong> sets the pitch at the bottom and top edges (−36 to +36 st; double-click to reset to ±12). <strong>Snap to Grid</strong> snaps pitch only (never pan) to the tick marks on the left. <strong>Background</strong> changes the arena colour and <strong>Guides</strong> (<kbd>G</kbd>) shows or hides the grid, the ruler and the axis labels.</li>
                     <li><strong>delete all samples</strong> empties the library (click twice).</li>
+                    <li>After loading a single sound, the next pad you click takes it (even if it had another sample).</li>
                     <li><strong>Loop crossfade</strong> smooths the jump at the loop point (5 ms, new engine only). <strong>Pad animation</strong> off saves CPU on slow computers (looping pads keep their green border).</li>
                     <li><strong>MIDI</strong>: enable it in the top bar. Note 36 plays pad 1, 37 pad 2… (like a click); CC 120/123 stops everything. <strong>Engine</strong> (<kbd>B</kbd>) switches between the new engine and the old one to compare them.</li>
                     <li>Top bar: the badge shows the audio engine state (if it says <em>suspended</em>, click it); L/R meters in dBFS with peak values (red above 0 dB, click to reset); master <strong>Vol</strong>; <strong>Rec WAV</strong> records the master output (16-bit stereo) until you press <strong>Stop Rec</strong>.</li>
@@ -1187,6 +1190,8 @@ registerProcessor('lauki-dsp', LaukiDSP);
             sessionLibrary: [], // { id, name, session }
             sessionById: new Map(),
             activeSessionId: null,
+            armedSampleId: null, // just imported: the next pad clicked takes it
+            armedSkipPadId: null, // the pad it was loaded into (its own auto-play doesn't count)
             lastSelectedSampleId: null, // Último sample elegido o cargado por el usuario
             selectedPadId: null,
             selectedPadIds: new Set(), // Selección múltiple de pads
@@ -1253,8 +1258,8 @@ registerProcessor('lauki-dsp', LaukiDSP);
             cachedArenaBounds = null;
         }
 
-        // Genera una rejilla compacta inicial dentro de la mesa
-        function populateInitialPadGrid() {
+        // Slots of the initial grid (rows and columns filling the arena), in normalised coordinates
+        function initialGridSlots() {
             invalidateArenaBounds();
             const b = getSafeArenaBounds();
             const halfSize = FIXED_PAD_SIZE / 2;
@@ -1280,21 +1285,22 @@ registerProcessor('lauki-dsp', LaukiDSP);
             const startCx = safeCenterX - gridW / 2 + halfSize;
             const startCy = safeCenterY - gridH / 2 + halfSize;
 
-            state.pads = [];
-            state.nextPadId = 1;
-
+            const slots = [];
             for (let r = 0; r < rows; r++) {
                 for (let c = 0; c < cols; c++) {
-                    if (state.pads.length >= MAX_PADS) break;
-                    const cx = startCx + c * step;
-                    const cy = startCy + r * step;
-                    const { normX, normY } = pixelToNorm(cx, cy);
-                    state.pads.push(createPadObject({
-                        name: `Pad ${state.nextPadId}`,
-                        normX,
-                        normY
-                    }));
+                    if (slots.length >= MAX_PADS) break;
+                    slots.push(pixelToNorm(startCx + c * step, startCy + r * step));
                 }
+            }
+            return slots;
+        }
+
+        // Fills the arena with the initial grid of empty pads
+        function populateInitialPadGrid() {
+            state.pads = [];
+            state.nextPadId = 1;
+            for (const { normX, normY } of initialGridSlots()) {
+                state.pads.push(createPadObject({ name: `Pad ${state.nextPadId}`, normX, normY }));
             }
             rebuildPadIndex();
         }
@@ -1394,20 +1400,27 @@ registerProcessor('lauki-dsp', LaukiDSP);
             );
         }
 
-        // Devuelve cada pad a su posición inicial (los bloqueados no se mueven)
+        // Back to the initial layout: pad N goes to grid slot N. Only the selected pads, or all of
+        // them when none is selected (locked pads stay in place)
         function resetPadPositions() {
             closePadContextMenu();
             if (state.pads.length === 0) {
                 showToast('No pads on the arena.');
                 return;
             }
+            const slots = initialGridSlots();
+            if (slots.length === 0) return;
+            const hasSel = state.selectedPadIds.size > 0;
 
             let moved = 0;
             let locked = 0;
-            for (const pad of state.pads) {
+            for (let i = 0; i < state.pads.length; i++) {
+                const pad = state.pads[i];
+                if (hasSel && !state.selectedPadIds.has(pad.id)) continue;
                 if (pad.locked) { locked++; continue; }
-                pad.normX = pad.homeNormX;
-                pad.normY = pad.homeNormY;
+                const slot = slots[i % slots.length];
+                pad.normX = pad.homeNormX = slot.normX;
+                pad.normY = pad.homeNormY = slot.normY;
 
                 const { semitones, pan } = getPadAudioParams(pad);
                 audioEngine.updateLoopParams(pad, semitones, pan);
@@ -1416,7 +1429,7 @@ registerProcessor('lauki-dsp', LaukiDSP);
             }
 
             showToast(
-                `Reset ${moved} pad${moved === 1 ? '' : 's'} to initial position` +
+                `Reset ${moved}${hasSel ? ' selected' : ''} pad${moved === 1 ? '' : 's'} to the initial grid` +
                 (locked > 0 ? ` · ${locked} locked kept in place` : '')
             );
         }
@@ -2819,6 +2832,23 @@ registerProcessor('lauki-rec',LaukiRec);`;
                 showToast(`Missing sample "${pad.pendingSample.name}": load it and it will link automatically.`);
                 return;
             }
+            // Just imported a sound: the next pad clicked takes it (even if it had another sample)
+            if (!forceStart && state.armedSampleId) {
+                const armed = getSampleById(state.armedSampleId);
+                if (armed && pad.id !== state.armedSkipPadId && pad.sampleId !== armed.id) {
+                    if (audioEngine.isPadLooping(pad.id)) audioEngine.stopLoop(pad.id);
+                    pad.sampleId = armed.id;
+                    pad.pendingSample = null;
+                    pad.name = armed.name.slice(0, 20);
+                    pad.trimStart = 0;
+                    pad.trimEnd = 1;
+                    sampleItem = armed;
+                    updateSinglePadElement(pad);
+                    if (pad.id === state.selectedPadId) syncInspectorUI();
+                    showToast(`Assigned "${armed.name}" to "${pad.name}"`);
+                }
+                if (!armed || pad.id !== state.armedSkipPadId) clearArmedSample();
+            }
             if (!sampleItem) {
                 const fallbackId = state.lastSelectedSampleId || (state.sampleLibrary[0]?.id ?? null);
                 const fallbackSample = getSampleById(fallbackId);
@@ -3702,6 +3732,8 @@ registerProcessor('lauki-rec',LaukiRec);`;
                 refreshAllPads();
                 showToast(`${newlyAdded.length} audio file${newlyAdded.length === 1 ? '' : 's'} added · ${relinked} pad${relinked === 1 ? '' : 's'} linked to the session.`);
             } else {
+                state.armedSampleId = newlyAdded[0].id;
+                state.armedSkipPadId = targets.length === 1 ? targets[0].id : null;
                 if (targets.length > 0) {
                     targets.forEach(p => {
                         if (audioEngine.isPadLooping(p.id)) audioEngine.stopLoop(p.id);
@@ -3729,15 +3761,33 @@ registerProcessor('lauki-rec',LaukiRec);`;
         // ============================================================================
         // BORRAR SAMPLES Y GUARDAR / CARGAR SESIONES
         // ============================================================================
-        let clearSamplesArmed = false;
-        let clearSamplesTimer = null;
+        // Click-twice button: the first click arms it ("Sure?" for 3 s), the second runs the action
+        function makeConfirmButton(btn, action) {
+            const label = btn.textContent;
+            let timer = null;
+            const disarm = () => {
+                if (timer) clearTimeout(timer);
+                timer = null;
+                btn.textContent = label;
+                btn.classList.remove('armed');
+            };
+            btn.addEventListener('click', () => {
+                if (btn.disabled) return;
+                if (!timer) {
+                    btn.textContent = 'Sure?';
+                    btn.classList.add('armed');
+                    timer = setTimeout(disarm, 3000);
+                    return;
+                }
+                disarm();
+                action();
+            });
+            return disarm;
+        }
 
-        function disarmClearSamples() {
-            clearSamplesArmed = false;
-            if (clearSamplesTimer) clearTimeout(clearSamplesTimer);
-            clearSamplesTimer = null;
-            clearSamplesBtn.textContent = 'delete all samples';
-            clearSamplesBtn.classList.remove('armed');
+        function clearArmedSample() {
+            state.armedSampleId = null;
+            state.armedSkipPadId = null;
         }
 
         function deleteAllSamples() {
@@ -3750,6 +3800,7 @@ registerProcessor('lauki-rec',LaukiRec);`;
 
             state.sampleLibrary = [];
             state.lastSelectedSampleId = null;
+            clearArmedSample();
             state.pads.forEach(pad => { pad.sampleId = null; });
 
             rebuildSampleLibrarySelect();
@@ -3757,17 +3808,8 @@ registerProcessor('lauki-rec',LaukiRec);`;
             showToast(`Deleted ${count} sample${count === 1 ? '' : 's'} from the library.`);
         }
 
-        clearSamplesBtn.addEventListener('click', () => {
-            if (state.sampleLibrary.length === 0) return;
-            if (!clearSamplesArmed) {
-                clearSamplesArmed = true;
-                clearSamplesBtn.textContent = 'Sure?';
-                clearSamplesBtn.classList.add('armed');
-                clearSamplesTimer = setTimeout(disarmClearSamples, 3000);
-                return;
-            }
-            disarmClearSamples();
-            deleteAllSamples();
+        const disarmClearSamples = makeConfirmButton(clearSamplesBtn, () => {
+            if (state.sampleLibrary.length > 0) deleteAllSamples();
         });
 
         const SESSION_APP_ID = 'Lauki';
@@ -3799,6 +3841,7 @@ registerProcessor('lauki-rec',LaukiRec);`;
                     padAnimation: state.padAnimation
                 },
                 params: P.all(),
+                samples: state.sampleLibrary.map(it => ({ name: it.name, duration: roundTo(it.duration, 4) })),
                 selectedPadIndex: selectedIndex,
                 pads: state.pads.map(pad => {
                     const item = getSampleById(pad.sampleId);
@@ -3822,12 +3865,21 @@ registerProcessor('lauki-rec',LaukiRec);`;
             };
         }
 
-        async function saveSession() {
-            const json = JSON.stringify(buildSessionData(), null, 2);
+        // lauki-<sample of the selected pad, or the first one>-<date>.json (same as the app)
+        function suggestedSessionName() {
+            const sel = getPadById(state.selectedPadId);
+            let sample = (sel && getSampleById(sel.sampleId)?.name) || state.sampleLibrary[0]?.name || '';
+            sample = sample.replace(/[\\/:*?"<>|]/g, '').replace(/ /g, '_').slice(0, 40);
             const d = new Date();
-            const pad2 = (n) => String(n).padStart(2, '0');
-            const stamp = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}_${pad2(d.getHours())}${pad2(d.getMinutes())}`;
-            const fileName = `lauki-session-${stamp}.json`;
+            const p2 = (n) => String(n).padStart(2, '0');
+            const stamp = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}_${p2(d.getHours())}-${p2(d.getMinutes())}`;
+            return `lauki${sample ? '-' + sample : ''}-${stamp}.json`;
+        }
+
+        async function saveSession() {
+            const data = buildSessionData();
+            const json = JSON.stringify(data, null, 2);
+            const fileName = suggestedSessionName();
 
             if (window.showSaveFilePicker) {
                 try {
@@ -3838,6 +3890,7 @@ registerProcessor('lauki-rec',LaukiRec);`;
                     const writable = await handle.createWritable();
                     await writable.write(json);
                     await writable.close();
+                    addSessionToMenu(handle.name.replace(/\.json$/i, ''), data, true);
                     showToast(`Session saved: ${handle.name}`);
                     return;
                 } catch (err) {
@@ -3854,12 +3907,19 @@ registerProcessor('lauki-rec',LaukiRec);`;
             a.click();
             a.remove();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
+            addSessionToMenu(fileName.replace(/\.json$/i, ''), data, true);
             showToast(`Session saved: ${fileName}`);
         }
 
+        // Sessions of another app (e.g. Slicer) are refused; files without "app" are accepted
+        function isSessionObject(data) {
+            if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+            if (typeof data.app === 'string' && data.app.toLowerCase() !== SESSION_APP_ID.toLowerCase()) return false;
+            return Array.isArray(data.pads) && data.pads.length > 0;
+        }
+
         function parseSessionData(data) {
-            if (!data || typeof data !== 'object' || data.app !== SESSION_APP_ID) return null;
-            if (!Array.isArray(data.pads) || data.pads.length === 0) return null;
+            if (!isSessionObject(data)) return null;
 
             const g = data.global && typeof data.global === 'object' ? data.global : {};
             let pitchMin = Math.round(clampNum(g.pitchMin, PITCH_SLIDER_MIN, PITCH_SLIDER_MAX, -12));
@@ -3897,6 +3957,9 @@ registerProcessor('lauki-rec',LaukiRec);`;
                 loopXfade: Boolean(g.loopXfade),
                 padAnimation: g.padAnimation === undefined ? true : Boolean(g.padAnimation),
                 selectedPadIndex: Math.round(clampNum(data.selectedPadIndex, 0, pads.length - 1, 0)),
+                samples: (Array.isArray(data.samples) ? data.samples : [])
+                    .filter(x => x && typeof x.name === 'string' && x.name)
+                    .map(x => ({ name: x.name.slice(0, 160), duration: clampNum(x.duration, 0, 86400, 0) })),
                 pads
             };
         }
@@ -3948,10 +4011,14 @@ registerProcessor('lauki-rec',LaukiRec);`;
             state.padAnimation = session.padAnimation;
             syncAnimUI();
 
-            let missing = 0;
+            clearArmedSample();
+            const missingNames = [];
+            const need = (ref) => {
+                if (!missingNames.some(n => n.toLowerCase() === ref.name.toLowerCase())) missingNames.push(ref.name);
+            };
             state.pads = session.pads.map(p => {
                 const item = findSampleForRef(p.sample);
-                if (p.sample && !item) missing++;
+                if (p.sample && !item) need(p.sample);
                 return createPadObject({
                     name: p.name,
                     sampleId: item ? item.id : null,
@@ -3975,11 +4042,14 @@ registerProcessor('lauki-rec',LaukiRec);`;
             syncPitchRangeUI();
             renderAllPads();
 
+            (session.samples || []).forEach(ref => { if (!findSampleForRef(ref)) need(ref); });
+
             const n = state.pads.length;
             showToast(
-                missing > 0
-                    ? `Session loaded: ${n} pad${n === 1 ? '' : 's'}. ${missing} sample${missing === 1 ? '' : 's'} missing: import ${missing === 1 ? 'it' : 'them'} and ${missing === 1 ? 'it' : 'they'} will link automatically.`
-                    : `Session loaded: ${n} pad${n === 1 ? '' : 's'}.`
+                `Session loaded: ${n} pad${n === 1 ? '' : 's'}` +
+                (missingNames.length
+                    ? ` · missing: ${missingNames.join(', ')} (import them and they link automatically)`
+                    : '') + '.'
             );
         }
 
@@ -3988,82 +4058,165 @@ registerProcessor('lauki-rec',LaukiRec);`;
         const sessionFileInput = document.getElementById('sessionFileInput');
         const sessionSelect = document.getElementById('sessionSelect');
 
+        const removeSessionBtn = document.getElementById('removeSessionBtn');
+        const newSessionBtn = document.getElementById('newSessionBtn');
+        const resetDefaultBtn = document.getElementById('resetDefaultBtn');
+        const SESSIONS_STORAGE_KEY = 'lauki.sessions';
+
+        // The session menu survives reloads (the app keeps it across restarts)
+        function storeSessionMenu() {
+            try {
+                localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify({
+                    active: state.sessionLibrary.findIndex(s => s.id === state.activeSessionId),
+                    sessions: state.sessionLibrary.map(s => ({ name: s.name, data: s.data }))
+                }));
+            } catch (err) {}
+        }
+
+        function restoreSessionMenu() {
+            let stored = null;
+            try { stored = JSON.parse(localStorage.getItem(SESSIONS_STORAGE_KEY) || 'null'); } catch (err) {}
+            if (!stored || !Array.isArray(stored.sessions)) return;
+            stored.sessions.forEach((s, i) => {
+                const session = s && parseSessionData(s.data);
+                if (!session || typeof s.name !== 'string') return;
+                const entry = { id: state.nextSessionId++, name: s.name, data: s.data, session };
+                state.sessionLibrary.push(entry);
+                if (i === stored.active) state.activeSessionId = entry.id;
+            });
+        }
+
+        function addSessionToMenu(name, data, select) {
+            const session = parseSessionData(data);
+            if (!session) return null;
+            let entry = state.sessionLibrary.find(s => s.name === name);
+            if (entry) {
+                entry.data = data;
+                entry.session = session;
+            } else {
+                entry = { id: state.nextSessionId++, name, data, session };
+                state.sessionLibrary.push(entry);
+            }
+            if (select) state.activeSessionId = entry.id;
+            rebuildSessionSelect();
+            return entry;
+        }
+
         function rebuildSessionSelect() {
             state.sessionById.clear();
             for (let i = 0; i < state.sessionLibrary.length; i++) {
                 state.sessionById.set(state.sessionLibrary[i].id, state.sessionLibrary[i]);
             }
+            if (!state.sessionById.has(state.activeSessionId)) state.activeSessionId = null;
             sessionSelect.innerHTML = '';
 
             const placeholderOpt = document.createElement('option');
             placeholderOpt.value = '';
-            placeholderOpt.textContent = state.sessionLibrary.length === 0
-                ? '— No sessions loaded —'
-                : '— Choose a session —';
+            placeholderOpt.textContent = state.sessionLibrary.length === 0 ? 'No sessions' : 'None selected';
             sessionSelect.appendChild(placeholderOpt);
 
             state.sessionLibrary.forEach(item => {
                 const opt = document.createElement('option');
                 opt.value = String(item.id);
-                opt.textContent = `${item.name} (${item.session.pads.length} pad${item.session.pads.length === 1 ? '' : 's'})`;
+                opt.textContent = item.name;
                 sessionSelect.appendChild(opt);
             });
 
             sessionSelect.value = state.activeSessionId ? String(state.activeSessionId) : '';
+            removeSessionBtn.disabled = !state.activeSessionId;
+            storeSessionMenu();
         }
 
+        function selectSession(id) {
+            const entry = state.sessionById.get(id);
+            if (!entry) return;
+            state.activeSessionId = entry.id;
+            rebuildSessionSelect();
+            applySession(entry.session);
+        }
+
+        // Import adds only the chosen files, applies and selects the first one
         async function loadSessionsToPulldown(fileList) {
-            const files = Array.from(fileList || []).filter(f =>
-                f.name.toLowerCase().endsWith('.json') || f.type === 'application/json'
-            );
-
-            if (files.length === 0) {
-                showToast('No valid session files selected.');
-                return;
-            }
-
+            const files = Array.from(fileList || []);
+            if (files.length === 0) return;
             files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
 
-            const added = [];
+            let added = 0;
+            let refused = 0;
+            let first = null;
             for (const file of files) {
-                let data;
-                try {
-                    data = JSON.parse(await file.text());
-                } catch (err) {
-                    continue;
+                let data = null;
+                if (file.name.toLowerCase().endsWith('.json')) {
+                    try { data = JSON.parse(await file.text()); } catch (err) {}
                 }
-                const session = parseSessionData(data);
-                if (!session) continue;
-
-                const cleanName = file.name.replace(/\.json$/i, '');
-                const existing = state.sessionLibrary.find(s => s.name === cleanName);
-                if (existing) {
-                    existing.session = session;
-                    added.push(existing);
-                } else {
-                    const entry = {
-                        id: state.nextSessionId++,
-                        name: cleanName,
-                        session
-                    };
-                    state.sessionLibrary.push(entry);
-                    added.push(entry);
-                }
+                const entry = isSessionObject(data) ? addSessionToMenu(file.name.replace(/\.json$/i, ''), data, false) : null;
+                if (!entry) { refused++; continue; }
+                if (!first) first = entry;
+                added++;
             }
 
-            if (added.length === 0) {
+            if (added === 0) {
                 showToast('No valid Lauki sessions found in the selection.');
                 return;
             }
-
-            if (added.length === 1) {
-                state.activeSessionId = added[0].id;
-                rebuildSessionSelect();
-                applySession(added[0].session);
-            } else {
-                rebuildSessionSelect();
-                showToast(`Loaded ${added.length} sessions into the pulldown menu.`);
+            selectSession(first.id);
+            if (added > 1 || refused > 0) {
+                showToast(`Imported ${added} session(s) into the menu` +
+                    (refused > 0 ? ` (${refused} file(s) are not Lauki sessions)` : '') + '.');
             }
+        }
+
+        function removeSelectedSession() {
+            const idx = state.sessionLibrary.findIndex(s => s.id === state.activeSessionId);
+            if (idx < 0) return;
+            const [entry] = state.sessionLibrary.splice(idx, 1);
+            state.activeSessionId = null;
+            rebuildSessionSelect();
+            showToast(`Removed "${entry.name}" from the menu (the file is kept).`);
+        }
+
+        // Defaults of every parameter and setting, every pad back on the initial grid (locked ones too)
+        function resetToDefault(silent = false) {
+            closePadContextMenu();
+            PARAMS.forEach(d => P.set(d.id, d.def));
+            masterVolumeSlider.value = state.masterVolumeDb;
+            masterVolumeDisplay.textContent = formatDb(state.masterVolumeDb);
+            audioEngine.setMasterVolumeDb(state.masterVolumeDb);
+            applyBackgroundColor(DEFAULT_BG_COLOR);
+            state.snapToGrid = false;
+            snapToggle.checked = false;
+            setGuidesVisible(true);
+            state.padAnimation = true;
+            syncAnimUI();
+            syncXfadeUI();
+            syncPitchRangeUI();
+
+            const slots = initialGridSlots();
+            state.pads.forEach((pad, i) => {
+                if (slots.length === 0) return;
+                const slot = slots[i % slots.length];
+                pad.normX = pad.homeNormX = slot.normX;
+                pad.normY = pad.homeNormY = slot.normY;
+                const { semitones, pan } = getPadAudioParams(pad);
+                audioEngine.updateLoopParams(pad, semitones, pan);
+            });
+            renderAllPads();
+            if (!silent) showToast('Reset to default: parameters, settings and pad layout (samples and sessions kept).');
+        }
+
+        // Empty pads and the default settings; the samples and the session menu are kept
+        function newSession() {
+            closePadContextMenu();
+            audioEngine.stopAll();
+            clearArmedSample();
+            populateInitialPadGrid();
+            state.selectedPadId = state.pads[0]?.id ?? null;
+            state.selectedPadIds = new Set(state.selectedPadId ? [state.selectedPadId] : []);
+            resetToDefault(true);
+            state.activeSessionId = null;
+            rebuildSessionSelect();
+            syncInspectorUI();
+            showToast('New session: empty pads, default settings (samples kept).');
         }
 
         saveSessionBtn.addEventListener('click', saveSession);
@@ -4075,17 +4228,18 @@ registerProcessor('lauki-rec',LaukiRec);`;
             }
             sessionFileInput.value = '';
         });
+        removeSessionBtn.addEventListener('click', removeSelectedSession);
+        makeConfirmButton(newSessionBtn, newSession);
+        makeConfirmButton(resetDefaultBtn, () => resetToDefault());
 
         sessionSelect.addEventListener('change', (e) => {
             const id = e.target.value ? parseInt(e.target.value, 10) : null;
             if (!id) {
                 state.activeSessionId = null;
+                rebuildSessionSelect();
                 return;
             }
-            const entry = state.sessionLibrary.find(s => s.id === id);
-            if (!entry) return;
-            state.activeSessionId = entry.id;
-            applySession(entry.session);
+            selectSession(id);
         });
 
         // ============================================================================
@@ -5027,6 +5181,7 @@ registerProcessor('lauki-rec',LaukiRec);`;
             applyBackgroundColor(state.backgroundColor);
             syncPitchRangeUI();
             rebuildSampleLibrarySelect();
+            restoreSessionMenu();
             rebuildSessionSelect();
             renderAllPads();
             syncXfadeUI();
