@@ -17,6 +17,9 @@ LaukiProcessor::LaukiProcessor()
 
 LaukiProcessor::~LaukiProcessor()
 {
+    // An LV2 host may destroy the plugin from its own thread while our message thread runs the model's
+    // timer or pending callbacks: keep it still until every member is destroyed.
+    destructionLock.acquireIfNeeded();
     stopRecording();
     writerThread.stopThread (2000);
 }
@@ -130,8 +133,14 @@ double LaukiProcessor::recordingSeconds() const
 }
 
 // ---------------------------------------------------------------- state
+// The model lives on the message thread. Hosts may save or restore the state from another thread
+// (JUCE's LV2 wrapper on Linux has its own message thread, so the host thread is never it): then the
+// message thread is held still while the model is read or written. Posting the work with callAsync,
+// as before, let it run at the same time as the next host call and corrupted the heap.
 void LaukiProcessor::getStateInformation (MemoryBlock& destData)
 {
+    MessageThreadLock mt;
+    mt.acquireIfNeeded();
     ValueTree root ("LAUKISTATE");
     root.setProperty ("version", 1, nullptr);
     root.appendChild (apvts.copyState(), nullptr);
@@ -145,15 +154,12 @@ void LaukiProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (xml == nullptr) return;
     auto root = ValueTree::fromXml (*xml);
     if (! root.hasType ("LAUKISTATE")) return;
+    MessageThreadLock mt;
+    mt.acquireIfNeeded();
     auto params = root.getChildWithName (apvts.state.getType());
     if (params.isValid()) apvts.replaceState (params);
     auto m = root.getChildWithName ("MODEL");
-    if (m.isValid())
-    {
-        // the host may call from another thread: the model lives on the message thread
-        if (MessageManager::getInstance()->isThisTheMessageThread()) model.fromValueTree (m);
-        else MessageManager::callAsync ([this, m] { model.fromValueTree (m); });
-    }
+    if (m.isValid()) model.fromValueTree (m);
 }
 
 AudioProcessorEditor* LaukiProcessor::createEditor() { return new LaukiEditor (*this); }
