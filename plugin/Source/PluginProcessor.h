@@ -43,6 +43,20 @@ public:
     bool isRecording() const { return recording.load(); }
     double recordingSeconds() const;
 
+    // Holds the message thread still while a host thread touches the model (see PluginProcessor.cpp).
+    // Declared first so that, when taken in the destructor, it is released after every other member is gone.
+    struct MessageThreadLock
+    {
+        std::unique_ptr<juce::MessageManagerLock> lock;
+        void acquireIfNeeded()
+        {
+            auto* mm = juce::MessageManager::getInstanceWithoutCreating();
+            if (lock == nullptr && mm != nullptr && ! mm->isThisTheMessageThread())
+                lock = std::make_unique<juce::MessageManagerLock>();
+        }
+    };
+    MessageThreadLock destructionLock;
+
     lauki::LaukiDSP dsp;
     juce::AudioProcessorValueTreeState apvts;
     lauki::Model model { dsp, apvts };
