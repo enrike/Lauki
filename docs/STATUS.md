@@ -2,7 +2,7 @@
 
 Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone + VST3 + LV2 on Windows, macOS (universal) and Linux. GPL v3.
 
-**Conventions:** everything in the project (code, comments, UI, help, docs, CI) is in English. The conversation with the owner is in Spanish. When asked for changes, modify only the affected part. Update this file at the end of each phase. **Workflow (see `CLAUDE.md`):** work on a branch; build, test and commit locally; push the branch only when the owner says "sube" (a branch push builds Linux only; `main`, tags and manual runs build the three platforms); open the PR and merge with `gh` only when the owner says "mergea", then start the next branch from `main`. The CI skips docs-only pushes and can be started by hand (*Actions → Build → Run workflow*).
+**Conventions:** everything in the project (code, comments, UI, help, docs, CI) is in English. The conversation with the owner is in Spanish. When asked for changes, modify only the affected part. Update this file at the end of each phase. **Workflow (see `CLAUDE.md`):** work on a branch; build, test and commit locally; push the branch only when the owner asks (a branch push builds Linux only; `main`, tags and manual runs build the three platforms); open the PR and merge with `gh` only when the owner asks, then start the next branch from `main`. The CI skips docs-only pushes and can be started by hand (*Actions → Build → Run workflow*).
 
 ## Phases
 - [x] **Phase 1 – Specification** → `docs/phase1-spec.md`
