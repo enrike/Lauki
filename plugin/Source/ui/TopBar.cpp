@@ -186,7 +186,7 @@ void TopBar::paint (Graphics& g)
     g.drawText ("Lauki", 14, 0, 50, getHeight(), Justification::centredLeft);
     g.setColour (Pal::muted);
     g.setFont (uiFont (11.0f));
-    g.drawText ("v.25th", 58, 0, 50, getHeight(), Justification::centredLeft);
+    g.drawText ("v" + String (LAUKI_VERSION), 58, 0, 50, getHeight(), Justification::centredLeft);   // from CMake, as in Slicer
     // ixi logo (next to the site link, as in the web version)
     if (ixiLogo.isValid() && ! logoArea.isEmpty())
         g.drawImage (ixiLogo, logoArea.toFloat(), RectanglePlacement::centred);
