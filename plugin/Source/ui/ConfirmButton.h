@@ -9,7 +9,7 @@ namespace lauki
 class ConfirmButton : public juce::TextButton, private juce::Timer
 {
 public:
-    ConfirmButton (const juce::String& label, BtnStyle normalStyle, const juce::String& armedLabel = "Sure? click again")
+    ConfirmButton (const juce::String& label, BtnStyle normalStyle, const juce::String& armedLabel = "Sure?")
         : juce::TextButton (label), idleText (label), sureText (armedLabel), style (normalStyle)
     {
         setBtnStyle (*this, style);
