@@ -343,10 +343,11 @@ struct Runner : private Timer
                 m.addSavedSession (sessFile, m.toSessionJson());
                 // New session
                 setP ("masterVolume", -10.0f);
+                const auto libBefore = m.library.size();
                 m.newSession();
-                check (m.library.empty() && ! m.pads.empty() && m.pads[0].sampleId == 0 && m.activeSession == -1 && m.sessions.size() == 1
+                check (m.library.size() == libBefore && libBefore > 0 && ! m.pads.empty() && m.pads[0].sampleId == 0 && m.activeSession == -1 && m.sessions.size() == 1
                            && std::abs (proc->apvts.getRawParameterValue ("masterVolume")->load()) < 1e-4f,
-                       "new session: no samples, empty pads, defaults, menu kept");
+                       "new session: samples kept, empty pads, defaults, menu kept");
                 // ConfirmButton: first click arms, second click confirms
                 lauki::ConfirmButton cb { "x", lauki::BtnStyle::Small };
                 int confirmed = 0; cb.onConfirm = [&] { ++confirmed; };

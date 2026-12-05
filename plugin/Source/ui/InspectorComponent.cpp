@@ -260,7 +260,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     removeSessBtn.setTooltip ("Remove the selected session from the menu (its .json file is not deleted)");
     removeSessBtn.onClick = [this] { model.removeSession (model.activeSession); };
     addAndMakeVisible (removeSessBtn);
-    newSessBtn.setTooltip ("Start from scratch: no samples, empty pads, default settings; saved sessions are kept (click twice to confirm)");
+    newSessBtn.setTooltip ("Start again: empty pads and default settings; the loaded samples and the session menu are kept (click twice to confirm)");
     newSessBtn.onConfirm = [this] { model.newSession(); };
     addAndMakeVisible (newSessBtn);
     resetDefaultBtn.setTooltip ("Parameters, settings and pad layout back to default; samples and sessions are kept (click twice to confirm)");

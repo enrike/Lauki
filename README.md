@@ -3,6 +3,8 @@
 A spatial sampler by [ixi audio](https://www.ixi-audio.net): pads on a 2D surface (X = stereo pan, Y = pitch).
 Standalone app plus VST3 and LV2 instrument plugins for Windows, macOS and Linux, built with JUCE. License: GPL v3.
 
+![Lauki: the pad surface on the left, the pad and session panel on the right](docs/screenshot.png)
+
 ## Download
 
 Builds for every platform are produced by GitHub Actions (*Actions* tab → latest run → *Artifacts*),

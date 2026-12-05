@@ -957,13 +957,13 @@ void Model::addSavedSession (const File& file, const var& data)
 
 void Model::newSession()
 {
-    stopAll();
-    deleteAllSamples();
+    stopAll();                             // samples stay loaded; delete all samples empties the library
+    armedSampleId = 0; armedSkipPadId = -1;
     populateInitialGrid();                 // empty pads with default fields on the initial grid
     resetToDefault();
     activeSession = -1;
     listeners.call ([] (Listener& l) { l.padsStructureChanged(); l.selectionChanged(); l.sessionsChanged(); });
-    notifyToast ("New session: no samples, default settings.");
+    notifyToast ("New session: empty pads, default settings (samples kept).");
 }
 
 void Model::removeSession (int index)

@@ -44,7 +44,7 @@ SETTINGS & TOP BAR
 - Session: Save writes everything to a .json file (named lauki-<sample>-<date>.json, compatible with the web version): settings, every pad and the list of samples in the library. The audio itself is not copied: when a session is loaded its samples are found by their file path or, if they moved, next to the .json file; missing ones are listed and link automatically once you import them. Samples already loaded are not loaded again, so switching sessions is instant.
 - Saved and loaded sessions go to the menu below (it is kept when you close Lauki). Pick one to load it; pick the current one again to go back to how it was saved. Load (or dropping .json files) accepts several sessions. Sessions of other apps (e.g. Slicer) are refused.
 - The x next to the menu removes the selected session from it (the .json file is not deleted). Nothing is selected until you pick a session.
-- new session (click twice) starts from scratch: no samples, empty pads and default settings; the session menu is kept.
+- new session (click twice) starts again with empty pads and default settings; the loaded samples and the session menu are kept (use delete all samples to empty the library). A new pad takes the last selected sample, whole, with default settings.
 - reset to default (click twice) puts the parameters, the settings and the pad layout back to default; samples, pad sounds and sessions are kept.
 - Standalone app: Options only has the audio and MIDI settings; use Session to save and load.
 - The plugin state saved by your DAW includes the pads and the paths of the samples, which are reloaded automatically.
@@ -129,7 +129,14 @@ LaukiEditor::LaukiEditor (LaukiProcessor& p)
     setWantsKeyboardFocus (true);
     setResizable (true, true);
     setResizeLimits (760, 480, 4000, 3000);
-    setSize (1200, 760);
+    // Tall enough for the whole right panel without a scroll bar, but never bigger than the screen
+    int w = 1280, h = 950;
+    if (auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay())
+    {
+        w = jmin (w, d->userArea.getWidth() - 40);
+        h = jmin (h, d->userArea.getHeight() - 60);   // room for the window's title bar
+    }
+    setSize (jmax (760, w), jmax (480, h));
     startTimerHz (15);
 }
 

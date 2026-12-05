@@ -62,8 +62,10 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
 
 - Sessions (requested via the Slicer session, same design there): the session JSON also lists the library (`samples: [{name, path, duration}]`, ignored by the web version); on load each sample is found by path, else by file name next to the .json (`Model::resolveSampleFile`), missing ones are listed in the toast; samples already in the library are not reloaded. `Model::sessions` (name, file, JSON) + `activeSession` are stored in the plugin state (`SESSIONS` child of `MODEL`). Saving adds the session to the menu. `ReselectComboBox` reloads the current entry when picked again. Suggested file name `lauki-<sample>-<date>.json`; JSON with another `"app"` is refused, JSON without `"app"` accepted.
 - `reset to default` button (Session section, click twice): `Model::resetToDefault()` = APVTS defaults, background/snap/guides/animation defaults, every pad to the initial grid; keeps samples, pad sounds and sessions.
-- `new session` button (click twice): `Model::newSession()` = stop all, delete all samples, fresh initial grid of empty pads, defaults; `activeSession = -1`; the session menu is kept.
+- `new session` button (click twice): `Model::newSession()` = stop all, fresh initial grid of empty pads, defaults; `activeSession = -1`; the loaded samples and the session menu are kept (owner decision). A pad without a sample still takes the last selected sample, whole region, default fields (owner decision).
 - `×` button next to the session menu: `Model::removeSession(index)` removes the selected entry from the menu (the file is kept); enabled only with a session selected.
+- Default editor size 1280x950 (clamped to the screen) so the right panel needs no scroll bar.
+- README shows a screenshot (`docs/screenshot.png`, made with a generated demo session under Xvfb).
 - The session menu no longer auto-selects: "None selected" / "No sessions".
 - `ConfirmButton` (ui/ConfirmButton.h): shared click-twice-to-confirm button (3 s timeout) for new session, reset to default and delete all samples.
 - Own Standalone app (`plugin/Source/StandaloneApp.cpp`, `JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1`): copy of JUCE's StandaloneFilterApp whose window overrides the private `buttonClicked` so Options = "Audio/MIDI Settings..." only. The plugins are unchanged.
