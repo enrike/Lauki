@@ -30,12 +30,12 @@ public:
         {
             menu.addItem (1, getTextWhenNoChoicesAvailable(), false, false);
         }
-        juce::Label* label = nullptr;   // the ComboBox's own label is private: find it among the children
+        juce::Label* ownLabel = nullptr;   // the ComboBox's own label is private: find it among the children
         for (auto* c : getChildren())
-            if (auto* l = dynamic_cast<juce::Label*> (c)) { label = l; break; }
+            if (auto* l = dynamic_cast<juce::Label*> (c)) { ownLabel = l; break; }
         auto& lf = getLookAndFeel();
         menu.setLookAndFeel (&lf);
-        auto options = label != nullptr ? lf.getOptionsForComboBoxPopupMenu (*this, *label)
+        auto options = ownLabel != nullptr ? lf.getOptionsForComboBoxPopupMenu (*this, *ownLabel)
                                         : juce::PopupMenu::Options().withTargetComponent (this);
         menu.showMenuAsync (options, [safe = juce::Component::SafePointer<ReselectComboBox> (this)] (int result)
         {

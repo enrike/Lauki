@@ -602,17 +602,17 @@ void InspectorContent::resized()
     sep();
     {
         // same layout as Slicer: Session | menu | x | Save | Import, then new session / reset to default
-        auto row = Rectangle<int> (ix, y, iw, 22);
+        auto sessRow = Rectangle<int> (ix, y, iw, 22);
         const int lblW = GlyphArrangement::getStringWidthInt (sessionLbl.getFont(), sessionLbl.getText()) + 2;
-        sessionLbl.setBounds (row.removeFromLeft (lblW));
-        loadSessBtn.setBounds (row.removeFromRight (50));
-        row.removeFromRight (6);
-        saveSessBtn.setBounds (row.removeFromRight (40));
-        row.removeFromRight (6);
-        removeSessBtn.setBounds (row.removeFromRight (22));
-        row.removeFromRight (6);
-        row.removeFromLeft (6);
-        sessionBox.setBounds (row);
+        sessionLbl.setBounds (sessRow.removeFromLeft (lblW));
+        loadSessBtn.setBounds (sessRow.removeFromRight (50));
+        sessRow.removeFromRight (6);
+        saveSessBtn.setBounds (sessRow.removeFromRight (40));
+        sessRow.removeFromRight (6);
+        removeSessBtn.setBounds (sessRow.removeFromRight (22));
+        sessRow.removeFromRight (6);
+        sessRow.removeFromLeft (6);
+        sessionBox.setBounds (sessRow);
         y += 22 + 4;
         newSessBtn.setBounds (ix, y, 84, 20);
         resetDefaultBtn.setBounds (ix + iw - 104, y, 104, 20);

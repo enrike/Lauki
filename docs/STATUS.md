@@ -2,7 +2,7 @@
 
 Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone + VST3 + LV2 on Windows, macOS (universal) and Linux. GPL v3.
 
-**Conventions:** everything in the project (code, comments, UI, help, docs, CI) is in English. The conversation with the owner is in Spanish. When asked for changes, modify only the affected part. Update this file at the end of each phase. **Workflow:** changes are built and tested locally and committed, but only pushed (which triggers the 3-platform CI) when the owner asks; the CI skips docs-only pushes and can be started by hand (*Actions → Build → Run workflow*).
+**Conventions:** everything in the project (code, comments, UI, help, docs, CI) is in English. The conversation with the owner is in Spanish. When asked for changes, modify only the affected part. Update this file at the end of each phase. **Workflow (see `CLAUDE.md`):** work on a branch; build, test and commit locally; push the branch only when the owner says "sube" (every branch push triggers the 3-platform CI); open the PR and merge with `gh` only when the owner says "mergea", then start the next branch from `main`. The CI skips docs-only pushes and can be started by hand (*Actions → Build → Run workflow*).
 
 ## Phases
 - [x] **Phase 1 – Specification** → `docs/phase1-spec.md`
@@ -56,7 +56,7 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
 - Reset Positions puts the selected pads (or all if none is selected) back on the initial grid: pad N → grid slot N (`Model::initialGridSlots()`). The pads' `homeX/homeY` stay in the state for compatibility but are no longer used by Reset.
 - Standalone window: maximise button added (JUCE's window only has minimise/close by default).
 - Maximise toggles back to the previous size (own handling: JUCE on Linux loses the maximised flag with non-native title bars). Confirmed by the owner on KDE.
-- Stuck MOVE mode with a trackpad (Space + left click, release lost): stale drags are reset on mouseDown, mouseDrag checks the real button state, the timer catches a missed Space key-up. Accepted by the owner; not reproducible with xdotool, so watch for reports.
+- Stuck MOVE mode with a trackpad (Space + left click, release lost): stale drags are reset on mouseDown, mouseDrag checks the real button state, the timer catches a missed Space key-up. The owner still saw it: reproduced under Xvfb by releasing Space while another window has focus (JUCE on Linux only knows key state from the events it receives, so a lost key-up kept Space "held" and move mode on whatever the Move button said). Fix: on Linux the editor asks the X server (`XQueryKeymap` through the libX11 that JUCE already loaded) whether Space is really down, both on key events and in the timer; a release noticed late never counts as a tap.
 - ixi audio logo next to the site link (as in Slicer). Fixed leftover pad fragments after Randomise Loc.
 - Touchpad bug (Space + drag, then click: stuck moving pads): a new click always ends a stale drag, a drag ends when the system says no button is down, a missed Space key-up is caught by the editor timer, and a stuck middle-button flag no longer turns clicks into moves.
 
