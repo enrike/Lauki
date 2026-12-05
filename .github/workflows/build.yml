@@ -5,11 +5,9 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: ['**']   # work happens on branches: every push builds (no pull_request trigger, so a PR doesn't build twice)
     tags: ['v*']
     paths-ignore: ['docs/**', '**.md', 'web/**']   # docs-only pushes don't build (ignored for tags)
-  pull_request:
-    paths-ignore: ['docs/**', '**.md', 'web/**']
   workflow_dispatch:
 
 concurrency:
