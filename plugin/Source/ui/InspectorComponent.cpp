@@ -252,6 +252,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     {
         if (updating) return;
         model.applySession (sessionBox.getSelectedId() - 1);
+        removeSessBtn.setEnabled (model.activeSession >= 0);   // applySession does not rebuild the menu
     };
     sessionBox.onReselect = sessionBox.onChange;
     addAndMakeVisible (sessionBox);
