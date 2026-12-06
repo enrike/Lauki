@@ -3,6 +3,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <cctype>
+#include <string>
 
 using namespace juce;
 
@@ -54,23 +56,23 @@ static MemoryBlock makeState (const File& wavFile)
 
 // The host wraps the plugin blob (copyXmlToBinary: "VC2!"...) in JUCE base64 ("size.data"),
 // inside XML (VST3) or Turtle (LV2). Replaces that blob with another one, keeping whatever follows it.
-static String replaceBlobInText (const String& text, const MemoryBlock& newBlob)
+static String replaceBlobInText (const String& juceText, const MemoryBlock& newBlob)
 {
-    const int p = text.indexOf ("VMjLg");                 // "VC2!" in JUCE base64
-    if (p < 0) return {};
-    int a = p - 1;
-    if (a < 0 || text[a] != '.') return {};
-    while (a > 0 && CharacterFunctions::isDigit (text[a - 1])) --a;
-    int b = p;
-    static const String alpha (".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+");
-    while (b < text.length() && alpha.containsChar (text[b])) ++b;
+    // std::string: juce::String is UTF-8, so operator[] and length() walk from the start (O(n²) on big states)
+    const std::string text = juceText.toStdString();
+    const size_t p = text.find ("VMjLg");                 // "VC2!" in JUCE base64
+    if (p == std::string::npos || p == 0 || text[p - 1] != '.') return {};
+    size_t a = p - 1;
+    while (a > 0 && std::isdigit ((unsigned char) text[a - 1])) --a;
+    const size_t b = text.find_first_not_of (".ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+", p);
+    const size_t end = b == std::string::npos ? text.size() : b;
     MemoryBlock old;
-    if (! old.fromBase64Encoding (text.substring (a, b))) return {};
+    if (! old.fromBase64Encoding (String (text.substr (a, end - a)))) return {};
     const auto* d = static_cast<const uint8*> (old.getData());
     const size_t oldLen = 8 + (size_t) ByteOrder::littleEndianInt (d + 4);
     MemoryBlock repl (newBlob);
     if (old.getSize() > oldLen) repl.append (d + oldLen, old.getSize() - oldLen);   // the wrapper's private data
-    return text.substring (0, a) + repl.toBase64Encoding() + text.substring (b);
+    return String (text.substr (0, a)) + repl.toBase64Encoding() + String (text.substr (end));
 }
 
 static MemoryBlock injectState (const MemoryBlock& hosted, const MemoryBlock& newBlob)
