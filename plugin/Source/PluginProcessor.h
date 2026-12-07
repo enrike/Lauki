@@ -6,8 +6,11 @@
 
 #include "dsp/LaukiDSP.h"
 #include "Model.h"
+#include "TimedMessageLock.h"
 
-class LaukiProcessor : public juce::AudioProcessor
+class LaukiProcessor : public juce::AudioProcessor,
+                       private juce::AsyncUpdater,
+                       private juce::Timer
 {
 public:
     LaukiProcessor();
@@ -43,25 +46,25 @@ public:
     bool isRecording() const { return recording.load(); }
     double recordingSeconds() const;
 
-    // Holds the message thread still while a host thread touches the model (see PluginProcessor.cpp).
-    // Declared first so that, when taken in the destructor, it is released after every other member is gone.
-    struct MessageThreadLock
-    {
-        std::unique_ptr<juce::MessageManagerLock> lock;
-        void acquireIfNeeded()
-        {
-            auto* mm = juce::MessageManager::getInstanceWithoutCreating();
-            if (lock == nullptr && mm != nullptr && ! mm->isThisTheMessageThread())
-                lock = std::make_unique<juce::MessageManagerLock>();
-        }
-    };
-    MessageThreadLock destructionLock;
+    // Holds the message thread still (with a time limit) while the host destroys the plugin from its own
+    // thread. Declared first so that it is released after every other member is gone (see PluginProcessor.cpp).
+    std::unique_ptr<ixi::TimedMessageLock> destructionLock;
 
     lauki::LaukiDSP dsp;
     juce::AudioProcessorValueTreeState apvts;
     lauki::Model model { dsp, apvts };
 
 private:
+    // ---- state from host threads (ixi-juce-guide templates/snippets/TimedMessageLock.h) ----
+    void writeState (juce::MemoryBlock&);           // message thread, or with the message thread locked
+    void readState (const void* data, int size);    // idem
+    void refreshStateCache();                       // message thread
+    void handleAsyncUpdate() override;              // applies a state that couldn't be applied at once
+    void timerCallback() override { refreshStateCache(); }
+    juce::CriticalSection stateCacheLock;
+    juce::MemoryBlock stateCache, pendingState;     // under stateCacheLock
+    bool hasPendingState = false;
+
     std::atomic<float>* pMaster = nullptr;
     std::atomic<float>* pPitchMin = nullptr;
     std::atomic<float>* pPitchMax = nullptr;

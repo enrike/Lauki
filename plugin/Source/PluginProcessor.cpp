@@ -13,13 +13,20 @@ LaukiProcessor::LaukiProcessor()
     pXfade    = apvts.getRawParameterValue ("loopXfade");
     midiEvents.reserve (4096);
     writerThread.startThread();
+    if (auto* mm = MessageManager::getInstanceWithoutCreating(); mm != nullptr && mm->isThisTheMessageThread())
+        refreshStateCache();
+    else
+        triggerAsyncUpdate();          // fills the cache on the message thread
+    startTimer (1000);                 // keeps the cache fresh for getState calls that can't lock in time
 }
 
 LaukiProcessor::~LaukiProcessor()
 {
     // An LV2 host may destroy the plugin from its own thread while our message thread runs the model's
     // timer or pending callbacks: keep it still until every member is destroyed.
-    destructionLock.acquireIfNeeded();
+    destructionLock = ixi::TimedMessageLock::ifNeeded();
+    stopTimer();
+    cancelPendingUpdate();
     stopRecording();
     writerThread.stopThread (2000);
 }
@@ -136,11 +143,13 @@ double LaukiProcessor::recordingSeconds() const
 // The model lives on the message thread. Hosts may save or restore the state from another thread
 // (JUCE's LV2 wrapper on Linux has its own message thread, so the host thread is never it): then the
 // message thread is held still while the model is read or written. Posting the work with callAsync,
-// as before, let it run at the same time as the next host call and corrupted the heap.
-void LaukiProcessor::getStateInformation (MemoryBlock& destData)
+// as at first, let it run at the same time as the next host call and corrupted the heap. Waiting for
+// the lock without a limit can deadlock in hosts that block their message thread while they ask for
+// the state (seen by Slicer with JUCE's VST3 host), so the lock gives up after 200 ms: getState then
+// returns the cached state (refreshed every second and after every setState) and setState is applied
+// just after on the message thread. Same pattern as Slicer (ixi-juce-guide, TimedMessageLock.h).
+void LaukiProcessor::writeState (MemoryBlock& destData)
 {
-    MessageThreadLock mt;
-    mt.acquireIfNeeded();
     ValueTree root ("LAUKISTATE");
     root.setProperty ("version", 1, nullptr);
     root.appendChild (apvts.copyState(), nullptr);
@@ -148,18 +157,66 @@ void LaukiProcessor::getStateInformation (MemoryBlock& destData)
     if (auto xml = root.createXml()) copyXmlToBinary (*xml, destData);
 }
 
-void LaukiProcessor::setStateInformation (const void* data, int sizeInBytes)
+void LaukiProcessor::readState (const void* data, int sizeInBytes)
 {
     auto xml = getXmlFromBinary (data, sizeInBytes);
     if (xml == nullptr) return;
     auto root = ValueTree::fromXml (*xml);
     if (! root.hasType ("LAUKISTATE")) return;
-    MessageThreadLock mt;
-    mt.acquireIfNeeded();
     auto params = root.getChildWithName (apvts.state.getType());
     if (params.isValid()) apvts.replaceState (params);
     auto m = root.getChildWithName ("MODEL");
     if (m.isValid()) model.fromValueTree (m);
+}
+
+void LaukiProcessor::refreshStateCache()
+{
+    MemoryBlock mb;
+    writeState (mb);
+    const ScopedLock sl (stateCacheLock);
+    stateCache = std::move (mb);
+}
+
+void LaukiProcessor::getStateInformation (MemoryBlock& destData)
+{
+    const auto mm = ixi::TimedMessageLock::ifNeeded();
+    if (mm == nullptr || mm->isLocked())
+    {
+        {   // a setState still waiting for the message thread is the newest state
+            const ScopedLock sl (stateCacheLock);
+            if (hasPendingState) { destData = pendingState; return; }
+        }
+        writeState (destData);
+        return;
+    }
+    const ScopedLock sl (stateCacheLock);
+    destData = hasPendingState ? pendingState : stateCache;
+}
+
+void LaukiProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    const auto mm = ixi::TimedMessageLock::ifNeeded();
+    if (mm == nullptr || mm->isLocked())
+    {
+        { const ScopedLock sl (stateCacheLock); hasPendingState = false; pendingState.reset(); }
+        readState (data, sizeInBytes);
+        refreshStateCache();
+        return;
+    }
+    { const ScopedLock sl (stateCacheLock); pendingState.replaceAll (data, (size_t) sizeInBytes); hasPendingState = true; }
+    triggerAsyncUpdate();
+}
+
+void LaukiProcessor::handleAsyncUpdate()
+{
+    MemoryBlock mb;
+    {
+        const ScopedLock sl (stateCacheLock);
+        if (! hasPendingState) { mb.reset(); }
+        else { mb = std::move (pendingState); pendingState.reset(); hasPendingState = false; }
+    }
+    if (mb.getSize() > 0) readState (mb.getData(), (int) mb.getSize());
+    refreshStateCache();
 }
 
 AudioProcessorEditor* LaukiProcessor::createEditor() { return new LaukiEditor (*this); }
