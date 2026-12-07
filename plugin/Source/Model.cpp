@@ -536,8 +536,8 @@ void Model::randomiseLocations (float minX, float maxX, float minY, float maxY, 
     if (ids.empty()) { notifyToast ("All target pads are locked."); return; }
     padsChanged (ids);
     const int n = (int) ids.size();
-    notifyToast ((hasSelection ? "Randomised " + String (n) + " selected pad" + (n == 1 ? "" : "s") + " within selected area"
-                               : "Randomised all " + String (n) + " pad" + (n == 1 ? "" : "s") + " across the arena")
+    notifyToast ((hasSelection ? "Scrambled " + String (n) + " selected pad" + (n == 1 ? "" : "s") + " within selected area"
+                               : "Scrambled all " + String (n) + " pad" + (n == 1 ? "" : "s") + " across the arena")
                  + (lockedSkipped > 0 ? String::fromUTF8 (" \xc2\xb7 ") + String (lockedSkipped) + " locked kept in place" : String()));
 }
 

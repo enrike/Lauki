@@ -69,7 +69,7 @@ Shows the pad's pitch and pan, and lets you switch Loop, Reverse and Lock positi
 MOVING PADS
 - Turn move mode on with M, the Move button or a short tap on Space, then drag. You can also hold Space while dragging, or drag with the middle mouse button.
 - While dragging, guide lines and a label show the exact pitch and pan. Moving a looping pad changes its sound live.
-- Lock a pad so it can't be moved by accident. Randomise Loc scatters the selected pads inside the area they cover (or all pads across the arena if none are selected); Reset Positions puts the selected pads (or all of them if none are selected) back on the initial grid of rows and columns. Locked pads stay put.
+- Lock a pad so it can't be moved by accident. Scramble shuffles the selected pads inside the area they cover (or all pads across the arena if none are selected); Reset Positions puts the selected pads (or all of them if none are selected) back on the initial grid of rows and columns. Locked pads stay put.
 
 SELECTING
 - Click selects a pad. Shift / Ctrl / Cmd + click adds or removes pads; drag on empty space to box-select (with those keys it adds to the selection).
