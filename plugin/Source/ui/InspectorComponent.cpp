@@ -214,7 +214,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     killBtn.setTooltip ("Kill selected pad(s) (Del)");
     moveBtn.setTooltip ("Toggle move mode (M or tap Space), then drag pads. Holding Space or middle-click also works");
     stopAllBtn.setTooltip ("Stop all active loops and sounds (Esc)");
-    randBtn.setTooltip ("Randomise locations inside the selected pads' region, or across the whole arena if none are selected (locked pads stay in place)");
+    randBtn.setTooltip ("Scramble the locations inside the selected pads' region, or across the whole arena if none are selected (locked pads stay in place)");
     resetBtn.setTooltip ("Put the selected pads (or all of them if none are selected) back on the initial grid (locked pads stay in place)");
     newBtn.onClick = [this] { model.addNewPad(); };
     killBtn.onClick = [this] { model.deleteSelectedPads(); };

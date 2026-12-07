@@ -87,7 +87,7 @@ private:
 
     // Pad Control card
     juce::TextButton newBtn { "+ New Pad" }, killBtn { "Kill Pad" }, moveBtn { "Move (M)" }, stopAllBtn { "Stop All (Esc)" },
-                     randBtn { "Randomise Loc" }, resetBtn { "Reset Positions" };
+                     randBtn { "Scramble" }, resetBtn { "Reset Positions" };
 
     // Settings & Samples card
     juce::Label libCount;

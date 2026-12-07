@@ -424,7 +424,7 @@ input[type=text]:focus,input[type=number]:focus,select:focus{outline:0;border-co
                     </div>
 
                     <div class="grid2 mt">
-                        <button id="randomiseLocBtn" class="btn" type="button" title="Randomise locations inside the selected pads' region, or across the whole arena if none are selected (locked pads stay in place)">Randomise Loc</button>
+                        <button id="randomiseLocBtn" class="btn" type="button" title="Scramble the locations inside the selected pads' region, or across the whole arena if none are selected (locked pads stay in place)">Scramble</button>
                         <button id="resetPadsBtn" class="btn" type="button" title="Put the selected pads (or all of them if none is selected) back on the initial grid (locked pads stay in place)">Reset Positions</button>
                     </div>
                 </div>
@@ -545,7 +545,7 @@ input[type=text]:focus,input[type=number]:focus,select:focus{outline:0;border-co
                 <ul>
                     <li>Turn move mode on with <kbd>M</kbd>, the <strong>Move</strong> button or a short tap on <kbd>Space</kbd>, then drag. You can also hold <kbd>Space</kbd> while dragging, or drag with the middle mouse button.</li>
                     <li>While dragging, guide lines and a label show the exact pitch and pan. Moving a looping pad changes its sound live.</li>
-                    <li><strong>Lock</strong> a pad so it can't be moved by accident. <strong>Randomise Loc</strong> scatters the selected pads inside the area they cover (or all pads across the arena if none are selected); <strong>Reset Positions</strong> puts the selected pads (or all of them) back on the initial grid. Locked pads stay put.</li>
+                    <li><strong>Lock</strong> a pad so it can't be moved by accident. <strong>Scramble</strong> shuffles the selected pads inside the area they cover (or all pads across the arena if none are selected); <strong>Reset Positions</strong> puts the selected pads (or all of them) back on the initial grid. Locked pads stay put.</li>
                 </ul>
 
                 <h3>Selecting</h3>
@@ -1397,8 +1397,8 @@ registerProcessor('lauki-dsp', LaukiDSP);
             const lockNote = lockedSkipped > 0 ? ` · ${lockedSkipped} locked kept in place` : '';
             showToast(
                 (hasSelection
-                    ? `Randomised ${targets.length} selected pad${targets.length === 1 ? '' : 's'} within selected area`
-                    : `Randomised all ${targets.length} pad${targets.length === 1 ? '' : 's'} across the arena`) + lockNote
+                    ? `Scrambled ${targets.length} selected pad${targets.length === 1 ? '' : 's'} within selected area`
+                    : `Scrambled all ${targets.length} pad${targets.length === 1 ? '' : 's'} across the arena`) + lockNote
             );
         }
 

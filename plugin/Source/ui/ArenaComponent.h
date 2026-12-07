@@ -38,7 +38,7 @@ public:
     void setSpaceHeld (bool held);
     std::function<void (bool)> onMoveModeChanged;
 
-    void randomise();                   // Randomise Loc button
+    void randomise();                   // Scramble button
     void cloneSelected (int id);
     void invalidateGrid() { gridImage = {}; repaint(); }
 
