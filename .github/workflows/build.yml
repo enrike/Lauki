@@ -1,11 +1,16 @@
-# Lauki — builds Standalone, VST3 and LV2 on Linux, Windows and macOS (universal arm64 + x86_64),
-# runs the tests and pluginval, and packages. Pushing a v* tag creates a Release with the packages.
+# Lauki — CI on demand (same rule in every ixi app, see the ixi-juce-guide):
+#   - push to a work branch (only when the owner wants to try a build): Linux Standalone only,
+#     no plugins, no tests, no pluginval (the full tests run in the Claude session);
+#   - push to main and pull requests: nothing;
+#   - v* tag or manual run (Actions -> Build -> Run workflow): full build — Standalone, VST3 and LV2 on
+#     Linux, Windows and macOS (universal arm64 + x86_64), tests, pluginval, packages. A v* tag also
+#     creates the Release with the packages (only if every build passes).
 # macOS signing and notarization: see docs/macos-signing.md (only done when the secrets exist).
 name: Build
 
 on:
   push:
-    branches: ['**']   # work happens on branches: every push builds (no pull_request trigger, so a PR doesn't build twice)
+    branches-ignore: ['main']   # merging builds nothing; no pull_request trigger either
     tags: ['v*']
     paths-ignore: ['docs/**', '**.md', 'web/**']   # docs-only pushes don't build (ignored for tags)
   workflow_dispatch:
@@ -15,11 +20,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Work branches build Linux only (what the owner tests); main, tags and manual runs build all three platforms.
+  # Work branches: Linux Standalone only (what the owner tests). Tags and manual runs: full build.
   plan:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
+      full: ${{ steps.m.outputs.full }}
     steps:
       - id: m
         shell: bash
@@ -27,10 +33,12 @@ jobs:
           linux='{"name":"Linux","os":"ubuntu-22.04","generator":"Ninja"}'   # glibc 2.35: distros from 2022 onwards
           windows='{"name":"Windows","os":"windows-2022","generator":"Visual Studio 17 2022"}'
           macos='{"name":"macOS","os":"macos-latest","generator":"Ninja"}'
-          if [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/tags/* || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+          if [[ "$GITHUB_REF" == refs/tags/* || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             echo "matrix={\"include\":[$linux,$windows,$macos]}" >> "$GITHUB_OUTPUT"
+            echo "full=true" >> "$GITHUB_OUTPUT"
           else
             echo "matrix={\"include\":[$linux]}" >> "$GITHUB_OUTPUT"
+            echo "full=false" >> "$GITHUB_OUTPUT"
           fi
 
   build:
@@ -42,6 +50,7 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       ARTEFACTS: build/Lauki_artefacts/Release
+      FULL: ${{ needs.plan.outputs.full }}
     steps:
       - uses: actions/checkout@v4
 
@@ -65,9 +74,16 @@ jobs:
           cmake "${args[@]}"
 
       - name: Build
-        run: cmake --build build --config Release --parallel 4
+        shell: bash
+        run: |
+          if [ "$FULL" = true ]; then
+            cmake --build build --config Release --parallel 4
+          else
+            cmake --build build --config Release --parallel 4 --target Lauki_Standalone
+          fi
 
       - name: Tests
+        if: env.FULL == 'true'
         shell: bash
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
@@ -84,6 +100,7 @@ jobs:
           lipo "$ARTEFACTS/VST3/Lauki.vst3/Contents/MacOS/Lauki" -verify_arch arm64 x86_64
 
       - name: pluginval (VST3)
+        if: env.FULL == 'true'
         shell: bash
         run: |
           case "$RUNNER_OS" in
@@ -116,7 +133,9 @@ jobs:
           VERSION="${GITHUB_REF_NAME//\//-}"          # branch or tag, / -> -
           PKG="Lauki-${VERSION}-${{ matrix.name }}"   # e.g. Lauki-v0.1.0-Linux, Lauki-main-macOS
           mkdir -p "dist/$PKG"
-          for d in Standalone VST3 AU LV2; do
+          # Branch builds: Standalone only (JUCE creates empty VST3/LV2 folders at configure time)
+          if [ "$FULL" = true ]; then formats="Standalone VST3 AU LV2"; else formats="Standalone"; fi
+          for d in $formats; do
             if [ -d "$ARTEFACTS/$d" ]; then cp -R "$ARTEFACTS/$d" "dist/$PKG/"; fi
           done
           cp LICENSE README.md "dist/$PKG/"
