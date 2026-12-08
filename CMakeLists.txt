@@ -19,6 +19,13 @@ FetchContent_Declare(JUCE
     GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(JUCE)
 
+# Formats: Standalone + VST3 + LV2 everywhere, AU on macOS (as in Slicer and the ixi-juce-guide; Lauki also keeps LV2
+# on Windows and macOS).
+set(LAUKI_FORMATS Standalone VST3 LV2)
+if(APPLE)
+    list(APPEND LAUKI_FORMATS AU)
+endif()
+
 juce_add_plugin(Lauki
     PRODUCT_NAME "Lauki"
     COMPANY_NAME "ixi audio"
@@ -26,13 +33,14 @@ juce_add_plugin(Lauki
     BUNDLE_ID net.ixi-audio.lauki
     PLUGIN_MANUFACTURER_CODE Ixia
     PLUGIN_CODE Lauk
-    FORMATS Standalone VST3 LV2
+    FORMATS ${LAUKI_FORMATS}
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     VST3_CATEGORIES Instrument Sampler
+    AU_MAIN_TYPE kAudioUnitType_MusicDevice
     LV2URI "https://www.ixi-audio.net/lauki"
     COPY_PLUGIN_AFTER_BUILD FALSE)
 

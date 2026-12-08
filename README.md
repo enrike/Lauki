@@ -1,7 +1,7 @@
 # Lauki
 
 A spatial sampler by [ixi audio](https://www.ixi-audio.net): pads on a 2D surface (X = stereo pan, Y = pitch).
-Standalone app plus VST3 and LV2 instrument plugins for Windows, macOS and Linux, built with JUCE. License: GPL v3.
+Standalone app plus VST3 and LV2 instrument plugins for Windows, macOS and Linux (and AU on macOS), built with JUCE. License: GPL v3.
 
 ![Lauki: the pad surface on the left, the pad and session panel on the right](docs/screenshot.png)
 
@@ -23,10 +23,12 @@ MIDI note 36 plays pad 1, 37 pad 2…; CC 120/123 stops everything.
   `LV2/Lauki.lv2` to `%APPDATA%\LV2\`. The files are not signed: SmartScreen may warn the first time
   (*More info* → *Run anyway*).
 - **macOS** (universal: Apple Silicon and Intel, macOS 10.13 or later): drag `Standalone/Lauki.app` to
-  `/Applications`, copy `VST3/Lauki.vst3` to `~/Library/Audio/Plug-Ins/VST3/` and `LV2/Lauki.lv2` to
-  `~/Library/Audio/Plug-Ins/LV2/`. If the build is not notarized, macOS says it "cannot be opened" or "is damaged":
-  remove the download quarantine once, in Terminal:
-  `xattr -dr com.apple.quarantine /Applications/Lauki.app ~/Library/Audio/Plug-Ins/VST3/Lauki.vst3 ~/Library/Audio/Plug-Ins/LV2/Lauki.lv2`
+  `/Applications`, copy `VST3/Lauki.vst3` to `~/Library/Audio/Plug-Ins/VST3/`, `AU/Lauki.component` to
+  `~/Library/Audio/Plug-Ins/Components/` (Logic, GarageBand…) and `LV2/Lauki.lv2` to `~/Library/Audio/Plug-Ins/LV2/`.
+  If the build is not notarized, macOS says it "cannot be opened" or "is damaged", and a DAW may fail to load the
+  plugins (Logic reports the AU as failing validation): remove the download quarantine once, in Terminal, then rescan
+  the plugins (in Logic: *Plug-in Manager → Reset & Rescan Selection*):
+  `xattr -dr com.apple.quarantine /Applications/Lauki.app ~/Library/Audio/Plug-Ins/VST3/Lauki.vst3 ~/Library/Audio/Plug-Ins/Components/Lauki.component ~/Library/Audio/Plug-Ins/LV2/Lauki.lv2`
 
 ## Build
 
@@ -38,7 +40,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
 
-Output in `build/Lauki_artefacts/Release/`: `Standalone/`, `VST3/Lauki.vst3`, `LV2/Lauki.lv2`.
+Output in `build/Lauki_artefacts/Release/`: `Standalone/`, `VST3/Lauki.vst3`, `LV2/Lauki.lv2` and, on macOS, `AU/Lauki.component`.
 For a universal macOS build add `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"`.
 Tests: `ctest --test-dir build -C Release` (on a headless Linux: `xvfb-run ctest …`).
 

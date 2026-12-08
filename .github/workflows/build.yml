@@ -98,6 +98,7 @@ jobs:
           lipo -info "$ARTEFACTS/Standalone/Lauki.app/Contents/MacOS/Lauki"
           lipo -info "$ARTEFACTS/VST3/Lauki.vst3/Contents/MacOS/Lauki"
           lipo "$ARTEFACTS/VST3/Lauki.vst3/Contents/MacOS/Lauki" -verify_arch arm64 x86_64
+          lipo "$ARTEFACTS/AU/Lauki.component/Contents/MacOS/Lauki" -verify_arch arm64 x86_64
 
       - name: pluginval (VST3)
         if: env.FULL == 'true'
@@ -125,6 +126,16 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: bash packaging/macos-sign.sh "$ARTEFACTS"
+
+      - name: auval (AU, macOS)            # Apple's AU validator, as Logic runs it when it scans the plugin
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$ARTEFACTS/AU/Lauki.component" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true   # make the system see the new component
+          sleep 2
+          auval -a | grep -i lauki || true
+          auval -strict -v aumu Lauk Ixia
 
       # Same packages as Slicer: Lauki-<branch or tag>-<platform>/ with JUCE's artefact folders, LICENSE and README
       - name: Package
