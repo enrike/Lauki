@@ -20,6 +20,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "PitchGrid.h"
+
 namespace lauki
 {
 
@@ -62,6 +64,8 @@ struct Params
     float pitchMin = -12.0f;
     float pitchMax = 12.0f;
     bool loopXfade = false;
+    PitchGrid pitchGrid = PitchGrid::Off;   // Scale / Harmonic quantise every pad's sounding pitch
+    int scale = kDefaultScale;              // index in kScales
 };
 
 struct MidiEvent
@@ -149,7 +153,7 @@ private:
     int  allocVoice() noexcept;
     void region (int p, const SampleData& d, double& rs, double& re) const noexcept;
     void startVoice (int slot, const SampleData* d, bool isLoop) noexcept;
-    void renderVoice (int v, float* outL, float* outR, int n, float pmin, float pmax, bool xfadeOn) noexcept;
+    void renderVoice (int v, float* outL, float* outR, int n, const Params& prm) noexcept;
     void publishStatus() noexcept;
 
     CommandQueue queue;

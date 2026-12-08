@@ -283,7 +283,7 @@ void LaukiDSP::startVoice (int slot, const SampleData* d, bool isLoop) noexcept
 }
 
 // ------------------------------------------------------------------ voice render
-void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, float pmin, float pmax, bool xfadeOn) noexcept
+void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params& prm) noexcept
 {
     const SampleData* d = vData[v];
     if (d == nullptr) { kill (v); return; }
@@ -295,7 +295,8 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, float pmin, 
     const bool loop = vLoop[v] == 1;
     float m4[4];
     const int mi = v * 4;
-    const float span = std::max (pmax, pmin + 1.0f) - pmin;
+    const float pmin = prm.pitchMin, pmax = std::max (prm.pitchMax, pmin + 1.0f), span = pmax - pmin;
+    const bool xfadeOn = prm.loopXfade;
 
     for (int off = 0; off < n; off += CHUNK)
     {
@@ -311,7 +312,8 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, float pmin, 
         const double X = (loop && xfadeOn) ? std::min (XFADE_S * d->sr, XFADE_MAX_FRAC * L) : 0.0;
 
         // Control targets (live)
-        const float st = pmin + (pads.y[p].load (relaxed) + 1.0f) * 0.5f * span;
+        const float st = (float) quantisePitch (prm.pitchGrid, prm.scale,
+                                                pmin + (pads.y[p].load (relaxed) + 1.0f) * 0.5f * span, pmin, pmax);
         const float rateT = (float) (std::pow (2.0, st / 12.0) * d->sr / sr);
         const float gainT = pads.gain[p].load (relaxed);
         const float panT = clamp1 (pads.x[p].load (relaxed));
@@ -425,7 +427,6 @@ void LaukiDSP::process (float* outL, float* outR, int n, const Params& prm,
     std::fill (outR, outR + n, 0.0f);
 
     const float mT = dbToGain (prm.masterDb);
-    const float pmin = prm.pitchMin, pmax = prm.pitchMax;
 
     // Render in segments between MIDI events (sample-accurate)
     bool any = false;
@@ -443,7 +444,7 @@ void LaukiDSP::process (float* outL, float* outR, int n, const Params& prm,
         {
             if (! vOn[v]) continue;
             any = true;
-            renderVoice (v, outL + pos, outR + pos, len, pmin, pmax, prm.loopXfade);
+            renderVoice (v, outL + pos, outR + pos, len, prm);
         }
         pos = segEnd;
     }

@@ -10,6 +10,8 @@ LaukiProcessor::LaukiProcessor()
     pMaster   = apvts.getRawParameterValue ("masterVolume");
     pPitchMin = apvts.getRawParameterValue ("pitchMin");
     pPitchMax = apvts.getRawParameterValue ("pitchMax");
+    pPitchGrid = apvts.getRawParameterValue ("pitchGrid");
+    pScale = apvts.getRawParameterValue ("scale");
     pXfade    = apvts.getRawParameterValue ("loopXfade");
     midiEvents.reserve (4096);
     writerThread.startThread();
@@ -69,6 +71,8 @@ void LaukiProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     p.pitchMin = pPitchMin->load (std::memory_order_relaxed);
     p.pitchMax = std::max (pPitchMax->load (std::memory_order_relaxed), p.pitchMin + 1.0f);
     p.loopXfade = pXfade->load (std::memory_order_relaxed) >= 0.5f;
+    p.pitchGrid = lauki::pitchGridFromIndex ((int) std::lround (pPitchGrid->load (std::memory_order_relaxed)));
+    p.scale = lauki::clampScale ((int) std::lround (pScale->load (std::memory_order_relaxed)));
 
     float* L = buffer.getWritePointer (0);
     float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;

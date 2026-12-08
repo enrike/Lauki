@@ -286,8 +286,33 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     for (auto* c : std::initializer_list<Component*> { &pitchLbl, &pitchVal, &pitchRange }) addAndMakeVisible (c);
     pitchRange.addMouseListener (this, false);
 
-    snapToggle.onClick = [this] { model.snapToGrid = snapToggle.getToggleState(); };
-    addAndMakeVisible (snapToggle);
+    // Pitch grid: same selectors, texts and tooltips as Slicer
+    styleLabel (gridLbl, 11, false, Pal::text2);
+    for (int i = 0; i < kNumPitchGrids; ++i) gridBox.addItem (kPitchGridNames[i], i + 1);
+    gridBox.setTooltip ("What a dragged pad sticks to. Scale and Harmonic also keep every pad's pitch on the grid.");
+    gridBox.onChange = [this]
+    {
+        const int g = gridBox.getSelectedId() - 1;
+        if (updating || g < 0) return;
+        model.setPitchGrid ((PitchGrid) g);
+        static const char* msg[] = { "Pitch grid off: pads move freely.",
+                                     "Pads snap to the cent marks.",
+                                     "Every pad plays in the scale (root = each sample's own pitch).",
+                                     "Every pad plays on the harmonic series of the lowest pitch of the range." };
+        model.notifyToast (msg[g]);
+        syncParams();
+    };
+    for (int i = 0; i < kNumScales; ++i) scaleBox.addItem (kScales[i].name, i + 1);
+    scaleBox.setTooltip ("Scale for the Scale grid. Its root is each sample's own pitch (0 st).");
+    scaleBox.onChange = [this]
+    {
+        const int sc = scaleBox.getSelectedId() - 1;
+        if (updating || sc < 0) return;
+        model.setScale (sc);
+        model.notifyToast (String ("Scale: ") + kScales[sc].name + ".");
+        syncParams();
+    };
+    for (auto* c : std::initializer_list<Component*> { &gridLbl, &gridBox, &scaleBox }) addAndMakeVisible (c);
     styleLabel (bgLbl, 11, false, Pal::text2);
     styleLabel (bgHex, 9, false, Pal::faint, true);
     addAndMakeVisible (bgLbl);
@@ -407,6 +432,10 @@ void InspectorContent::syncParams()
     const bool xf = apvts.getRawParameterValue ("loopXfade")->load() >= 0.5f;
     xfadeRow.seg.setOn (xf);
     xfadeRow.pill.set (xf ? "5 ms ON" : "5 ms OFF", xf ? Badge::Green : Badge::Grey);
+    const auto grid = model.pitchGrid();
+    gridBox.setSelectedId ((int) grid + 1, dontSendNotification);
+    scaleBox.setSelectedId (model.scaleIndex() + 1, dontSendNotification);
+    scaleBox.setEnabled (grid == PitchGrid::Scale);
 }
 
 void InspectorContent::syncFromModel()
@@ -449,7 +478,6 @@ void InspectorContent::syncFromModel()
         lockRow.pill.set (pad->locked ? "LOCKED" : "UNLOCKED", pad->locked ? Badge::Red : Badge::Grey);
         lastPadState = -1;
     }
-    snapToggle.setToggleState (model.snapToGrid, dontSendNotification);
     animRow.seg.setOn (model.padAnimation);
     bgHex.setText ("#" + model.background.toDisplayString (false).toLowerCase(), dontSendNotification);
     bgBtn.setColour (TextButton::buttonColourId, model.background);
@@ -626,11 +654,20 @@ void InspectorContent::resized()
     y += 22;
     pitchScale.setBounds (ix, y, iw, 12);
     y += 12;
+    y += 6;
+    {
+        auto gridRow = Rectangle<int> (ix, y, iw, 22);
+        gridLbl.setBounds (gridRow.removeFromLeft (GlyphArrangement::getStringWidthInt (gridLbl.getFont(), gridLbl.getText()) + 2));
+        gridRow.removeFromLeft (6);
+        gridBox.setBounds (gridRow.removeFromLeft (92));
+        gridRow.removeFromLeft (6);
+        scaleBox.setBounds (gridRow);
+        y += 22;
+    }
     sep();
-    snapToggle.setBounds (ix, y, 110, 22);
+    bgLbl.setBounds (ix, y, 70, 22);
     bgHex.setBounds (ix + iw - 54, y, 54, 22);
     bgBtn.setBounds (ix + iw - 54 - 34, y, 28, 22);
-    bgLbl.setBounds (ix + iw - 54 - 34 - 72, y, 70, 22);
     y += 22;
     sep();
     y -= 4;

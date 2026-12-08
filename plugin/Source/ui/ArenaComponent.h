@@ -79,6 +79,8 @@ private:
     Model& model;
     juce::Image gridImage;
     float gridPitchMin = 0, gridPitchMax = 0;
+    PitchGrid gridMode = PitchGrid::Off;
+    int gridScale = -1;
     juce::Colour gridBg;
     bool gridGuides = true;
 
