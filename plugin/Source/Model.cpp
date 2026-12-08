@@ -33,9 +33,20 @@ AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
             case ParamDef::Bool:
                 layout.add (std::make_unique<AudioParameterBool> (pid, d.name, d.def > 0.5f));
                 break;
+            case ParamDef::Choice:
+                layout.add (std::make_unique<AudioParameterChoice> (pid, d.name, choiceNames (d.id), (int) d.def));
+                break;
         }
     }
     return layout;
+}
+
+StringArray choiceNames (const char* paramId)
+{
+    StringArray names;
+    if (String (paramId) == "pitchGrid") for (auto* n : kPitchGridNames) names.add (n);
+    if (String (paramId) == "scale")     for (const auto& sc : kScales) names.add (sc.name);
+    return names;
 }
 
 static void setParam (AudioProcessorValueTreeState& apvts, const char* id, float value)
@@ -131,6 +142,30 @@ std::vector<Pad*> Model::targetPads()
 float Model::pitchMin() const { return apvts.getRawParameterValue ("pitchMin")->load(); }
 float Model::pitchMax() const { return std::max (apvts.getRawParameterValue ("pitchMax")->load(), pitchMin() + 1.0f); }
 float Model::semitonesOf (const Pad& p) const { return pitchMin() + (p.y + 1.0f) * 0.5f * (pitchMax() - pitchMin()); }
+float Model::soundingSemitonesOf (const Pad& p) const
+{
+    return (float) quantisePitch (pitchGrid(), scaleIndex(), semitonesOf (p), pitchMin(), pitchMax());
+}
+
+PitchGrid Model::pitchGrid() const { return pitchGridFromIndex ((int) std::lround (apvts.getRawParameterValue ("pitchGrid")->load())); }
+int Model::scaleIndex() const { return clampScale ((int) std::lround (apvts.getRawParameterValue ("scale")->load())); }
+void Model::setPitchGrid (PitchGrid g) { setParam (apvts, "pitchGrid", (float) (int) g); }
+void Model::setScale (int index) { setParam (apvts, "scale", (float) clampScale (index)); }
+
+float Model::snapNormY (float ny, int centsStep) const
+{
+    const float lo = pitchMin(), hi = pitchMax();
+    const float st = lo + (ny + 1) * 0.5f * (hi - lo);
+    switch (pitchGrid())
+    {
+        case PitchGrid::Off:      return ny;
+        case PitchGrid::Cents:    return normYForSemitones (jlimit (lo * 100.0f, hi * 100.0f, std::round (st * 100.0f / centsStep) * centsStep) / 100.0f);
+        case PitchGrid::Scale:    return normYForSemitones ((float) snapToScale (st, scaleIndex(), lo, hi));
+        case PitchGrid::Harmonic: return normYForSemitones ((float) snapToHarmonic (st, lo, hi));
+    }
+    return ny;
+}
+
 float Model::normYForSemitones (float st) const
 {
     const float span = pitchMax() - pitchMin();
@@ -765,7 +800,9 @@ var Model::toSessionJson() const
     global->setProperty ("pitchMax", (int) apvts.getRawParameterValue ("pitchMax")->load());
     global->setProperty ("masterVolumeDb", std::round (apvts.getRawParameterValue ("masterVolume")->load() * 10) / 10);
     global->setProperty ("backgroundColor", colourToHex (background));
-    global->setProperty ("snapToGrid", snapToGrid);
+    global->setProperty ("snapToGrid", pitchGrid() == PitchGrid::Cents);           // the web version's snap
+    global->setProperty ("pitchGrid", kPitchGridIds[(int) pitchGrid()]);             // native only
+    global->setProperty ("scale", kScales[scaleIndex()].id);
     global->setProperty ("loopXfade", apvts.getRawParameterValue ("loopXfade")->load() >= 0.5f);
     global->setProperty ("padAnimation", padAnimation);
     root->setProperty ("global", var (global.release()));
@@ -914,6 +951,17 @@ bool Model::isSessionObject (const var& data)
     return arr != nullptr && ! arr->isEmpty();
 }
 
+void Model::applyPitchGridJson (const var& g)
+{
+    int grid = -1;
+    for (int i = 0; i < kNumPitchGrids; ++i)
+        if (g["pitchGrid"].toString() == kPitchGridIds[i]) grid = i;
+    if (grid < 0) grid = (bool) g["snapToGrid"] ? (int) PitchGrid::Cents : (int) PitchGrid::Off;   // web / older sessions
+    setPitchGrid ((PitchGrid) grid);
+    for (int i = 0; i < kNumScales; ++i)
+        if (g["scale"].toString() == kScales[i].id) setScale (i);
+}
+
 bool Model::applySessionJson (const var& data, String& error, const File& sessionFile)
 {
     if (data.isObject() && data["app"].isString() && ! data["app"].toString().equalsIgnoreCase (SESSION_APP_ID))
@@ -929,7 +977,7 @@ bool Model::applySessionJson (const var& data, String& error, const File& sessio
     setParam (apvts, "masterVolume", (float) clampNum (g["masterVolumeDb"], -60, 6, 0));
     setParam (apvts, "loopXfade", (bool) g["loopXfade"] ? 1.0f : 0.0f);
     background = hexToColour (g["backgroundColor"].toString(), Colours::white);
-    snapToGrid = (bool) g["snapToGrid"];
+    applyPitchGridJson (g);
     padAnimation = g["padAnimation"].isVoid() ? true : (bool) g["padAnimation"];
     restorePads (data["pads"], (int) clampNum (data["selectedPadIndex"], 0, MAX_PADS, 0), true, sessionFile, data["samples"]);
     return true;
@@ -999,7 +1047,6 @@ void Model::resetToDefault()
             prm->endChangeGesture();
         }
     background = Colours::white;
-    snapToGrid = false;
     guidesVisible = true;
     padAnimation = true;
     // every pad back on the initial grid (locked ones too: this is a full reset); sounds and samples stay
@@ -1093,7 +1140,8 @@ void Model::fromValueTree (const ValueTree& v)
     {
         const var& g = data["global"];
         background = hexToColour (g["backgroundColor"].toString(), Colours::white);
-        snapToGrid = (bool) g["snapToGrid"];
+        if (! g.hasProperty ("pitchGrid") && (bool) g["snapToGrid"])   // state saved before the pitch grid (v0.1.0)
+            setPitchGrid (PitchGrid::Cents);
         padAnimation = g["padAnimation"].isVoid() ? true : (bool) g["padAnimation"];
         restorePads (data["pads"], (int) clampNum (data["selectedPadIndex"], 0, MAX_PADS, 0), false);
     }

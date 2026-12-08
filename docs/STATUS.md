@@ -11,7 +11,7 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
 - [x] **Phase 4 – GitHub Actions + macOS signing/notarization** → `.github/workflows/build.yml`, `packaging/`, `docs/macos-signing.md`
 
 ## Decisions (Phase 1)
-- Only the globals are automatable: `masterVolume` (−60…+6 dB, def. 0), `pitchMin` (−36…36, def. −12), `pitchMax` (def. +12), `loopXfade`.
+- Only the globals are automatable: `masterVolume` (−60…+6 dB, def. 0), `pitchMin` (−36…36, def. −12), `pitchMax` (def. +12), `loopXfade`; later also `pitchGrid` and `scale` (see the pitch grid below).
 - Pads (0–1024) are state, not automatable.
 - New engine: fixed pool of 64 voices + the 12-sounding-pads rule (FIFO) on the audio thread; UI→audio command queue and audio→UI status; samples loaded in the background at their native rate.
 - Pan law identical to StereoPannerNode (separate mono and stereo cases). One-pole smoothing τ 20 ms (pads) and 15 ms (master). Exponential release to −80 dB in 20/25 ms, as in the original.
@@ -63,7 +63,7 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
 - Touchpad bug (Space + drag, then click: stuck moving pads): a new click always ends a stale drag, a drag ends when the system says no button is down, a missed Space key-up is caught by the editor timer, and a stuck middle-button flag no longer turns clicks into moves.
 
 - Sessions (requested via the Slicer session, same design there): the session JSON also lists the library (`samples: [{name, path, duration}]`; the web version reads the names to list missing samples); on load each sample is found by path, else by file name next to the .json (`Model::resolveSampleFile`), missing ones are listed in the toast; samples already in the library are not reloaded. `Model::sessions` (name, file, JSON) + `activeSession` are stored in the plugin state (`SESSIONS` child of `MODEL`). Saving adds the session to the menu. `ReselectComboBox` reloads the current entry when picked again. Suggested file name `lauki-<sample>-<date>.json`; JSON with another `"app"` is refused, JSON without `"app"` accepted.
-- `reset to default` button (Session section, click twice): `Model::resetToDefault()` = APVTS defaults, background/snap/guides/animation defaults, every pad to the initial grid; keeps samples, pad sounds and sessions.
+- `reset to default` button (Session section, click twice): `Model::resetToDefault()` = APVTS defaults, background/guides/animation defaults (the pitch grid is a parameter), every pad to the initial grid; keeps samples, pad sounds and sessions.
 - `new session` button (click twice): `Model::newSession()` = stop all, fresh initial grid of empty pads, defaults; `activeSession = -1`; the loaded samples and the session menu are kept (owner decision). A pad without a sample still takes the last selected sample, whole region, default fields (owner decision).
 - `×` button next to the session menu: `Model::removeSession(index)` removes the selected entry from the menu (the file is kept); enabled only with a session selected.
 - Default editor size 1280x950 (clamped to the screen) so the right panel needs no scroll bar.
@@ -75,6 +75,7 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
 - The session menu no longer auto-selects: "None selected" / "No sessions".
 - `ConfirmButton` (ui/ConfirmButton.h): shared click-twice-to-confirm button (shows "Sure?" for 3 s, same as Slicer) for new session, reset to default and delete all samples.
 - Own Standalone app (`plugin/Source/StandaloneApp.cpp`, `JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1`): copy of JUCE's StandaloneFilterApp whose window overrides the private `buttonClicked` so Options = "Audio/MIDI Settings..." only. The plugins are unchanged.
+- Vertical pitch grid (same design as Slicer, owner decision): the **Grid** selector (Off / Cents / Scale / Harmonic) + **Scale** selector replace Snap to Grid. Host parameters `pitchGrid` / `scale` (choices; same 9 scales, ids and names as Slicer and SonicPen, default Minor pentatonic). Off: free; Cents: the old snap to the tick marks; Scale: dragged pads stick to the scale's notes and **the DSP quantises every pad's sounding pitch** to the nearest scale note (root = each sample's own pitch, 0 st; ties go up, as in Slicer); Harmonic: same with the harmonic series of the lowest pitch of the range (±12 → h1..h4; ±36 → h1..h64). Quantised pitches stay inside the range; pads are not moved when the grid or the range changes, they just sound on the grid. Pad labels and the context menu show the sounding pitch. Code: `dsp/PitchGrid.h` (no JUCE, shared by the DSP and the UI), `Model::snapNormY` / `soundingSemitonesOf`. Lines: scale notes (root/octaves stronger) or harmonics with h labels, over the semitone lines. Sessions: `global.pitchGrid` / `global.scale` (ids); `snapToGrid` still written (true = Cents) and read from the web version / older sessions and v0.1.0 plugin states. The web version keeps Snap to Grid (not ported).
 
 ## Pending
 - The owner has to try Phase 3/4 builds on their machines (Standalone and plugins in their DAW).

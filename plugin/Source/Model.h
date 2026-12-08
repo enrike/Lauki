@@ -23,7 +23,7 @@ struct ParamDef
     const char* name;
     float min, max, def, step;
     const char* unit;
-    enum Kind { Float, Int, Bool } kind;
+    enum Kind { Float, Int, Bool, Choice } kind;   // Choice: names from choiceNames()
 };
 
 inline constexpr ParamDef PARAMS[] = {
@@ -31,7 +31,12 @@ inline constexpr ParamDef PARAMS[] = {
     { "pitchMin",     "Pitch Range Min", -36.0f, 36.0f, -12.0f, 1.0f, "st",     ParamDef::Int },
     { "pitchMax",     "Pitch Range Max", -36.0f, 36.0f, 12.0f,  1.0f, "st",     ParamDef::Int },
     { "loopXfade",    "Loop Crossfade",  0.0f,   1.0f,  0.0f,   1.0f, "on/off", ParamDef::Bool },
+    // Native only (the web version has the old Snap to Grid): see dsp/PitchGrid.h
+    { "pitchGrid",    "Pitch Grid",      0.0f,   (float) (kNumPitchGrids - 1), 0.0f, 1.0f, "", ParamDef::Choice },
+    { "scale",        "Scale",           0.0f,   (float) (kNumScales - 1), (float) kDefaultScale, 1.0f, "", ParamDef::Choice },
 };
+
+juce::StringArray choiceNames (const char* paramId);
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -112,7 +117,7 @@ public:
     std::set<int> selectedIds;
     int lastSelectedSampleId = 0;
     int armedSampleId = 0, armedSkipPadId = -1;   // sound just imported: goes to the next pad clicked
-    bool snapToGrid = false, guidesVisible = true, padAnimation = true;
+    bool guidesVisible = true, padAnimation = true;
     juce::Colour background { 0xffffffff };
 
     Pad* getPad (int id);
@@ -123,8 +128,17 @@ public:
 
     float pitchMin() const;
     float pitchMax() const;
-    float semitonesOf (const Pad& p) const;
+    float semitonesOf (const Pad& p) const;           // as positioned
+    float soundingSemitonesOf (const Pad& p) const;   // what plays (Scale / Harmonic grids quantise it)
     float normYForSemitones (float st) const;
+
+    // ---- vertical pitch grid (host parameters "pitchGrid" / "scale", see dsp/PitchGrid.h) ----
+    PitchGrid pitchGrid() const;
+    int scaleIndex() const;
+    void setPitchGrid (PitchGrid g);
+    void setScale (int index);
+    /** Where a dragged pad sticks vertically (ny −1..1) for the current grid; centsStep for the Cents grid. */
+    float snapNormY (float ny, int centsStep) const;
 
     // ---- bridge to the DSP (== NewEngine) ----
     void padChanged (Pad& p);                         // writes the DSP table
@@ -168,6 +182,7 @@ public:
     juce::var toSessionJson() const;
     // sessionFile: where the .json is, to find samples that moved next to it
     bool applySessionJson (const juce::var& data, juce::String& error, const juce::File& sessionFile = {});
+    void applyPitchGridJson (const juce::var& global);   // "pitchGrid" / "scale", or the old "snapToGrid"
     static bool isSessionObject (const juce::var& data);   // a Lauki (or app-less) session with pads
     struct SessionEntry { juce::String name; juce::File file; juce::var data; };
     std::vector<SessionEntry> sessions;                    // the Session menu (kept in the plugin state)

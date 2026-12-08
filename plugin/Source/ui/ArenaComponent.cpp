@@ -111,14 +111,7 @@ Point<float> ArenaComponent::pixelToNorm (float px, float py) const
     const auto b = bounds();
     const float nx = jlimit (-1.0f, 1.0f, (jlimit (b.left, b.right, px) - b.cx) / b.halfW);
     float ny = jlimit (-1.0f, 1.0f, -(jlimit (b.top, b.bottom, py) - b.cy) / b.halfH);
-    if (model.snapToGrid)
-    {
-        // Snap only on pitch (vertical axis), never on pan
-        const int step = pitchStepCents();
-        const float rawCents = (model.pitchMin() + (ny + 1) * 0.5f * (model.pitchMax() - model.pitchMin())) * 100.0f;
-        const float snapped = jlimit (model.pitchMin() * 100.0f, model.pitchMax() * 100.0f, std::round (rawCents / step) * step);
-        ny = model.normYForSemitones (snapped / 100.0f);
-    }
+    ny = model.snapNormY (ny, pitchStepCents());   // pitch grid: only the vertical axis, never pan
     return { nx, ny };
 }
 
@@ -157,6 +150,7 @@ void ArenaComponent::buildGrid()
     const float scale = (float) Component::getApproximateScaleFactorForComponent (this);
     gridImage = Image (Image::RGB, std::max (1, roundToInt (w * scale)), std::max (1, roundToInt (h * scale)), true);
     gridPitchMin = model.pitchMin(); gridPitchMax = model.pitchMax();
+    gridMode = model.pitchGrid(); gridScale = model.scaleIndex();
     gridBg = model.background; gridGuides = model.guidesVisible;
 
     Graphics g (gridImage);
@@ -191,6 +185,35 @@ void ArenaComponent::buildGrid()
         g.setColour (semi ? Pal::faint : Colour (0xffcbd5e1));
         g.fillRect (0.0f, y - th / 2, tw, th);
     }
+    // Scale / Harmonic grids: solid lines where pads land and sound (root / octaves stronger)
+    auto gridLine = [&] (double st, bool strong)
+    {
+        const float y = std::round (yOfCents ((float) (st * 100.0)));
+        if (y < 0 || y >= h) return -1.0f;
+        g.setColour (Colour (0xff475569).withAlpha (strong ? 0.70f : 0.38f));
+        g.fillRect (0.0f, y, (float) w, 1.0f);
+        return y;
+    };
+    if (gridMode == PitchGrid::Scale)
+    {
+        for (int st = (int) std::ceil (gridPitchMin); st <= (int) std::floor (gridPitchMax); ++st)
+            if (inScale (st, gridScale)) gridLine (st, st % 12 == 0);
+    }
+    else if (gridMode == PitchGrid::Harmonic)
+    {
+        g.setFont (monoFont (9.0f, true));
+        float lastLabel = 1e9f;
+        for (int k = 1, n = harmonicCount (gridPitchMin, gridPitchMax); k <= n; ++k)
+        {
+            const bool octave = (k & (k - 1)) == 0;                    // 1, 2, 4, 8...
+            const float y = gridLine (harmonicSemitones (gridPitchMin, k), octave);
+            if (y < 34 || y > h - 34 || std::abs (y - h / 2.0f) < 16 || lastLabel - y < 12) continue;
+            lastLabel = y;
+            g.setColour (Pal::muted);
+            g.drawText ("h" + String (k), Rectangle<float> ((float) w - 52, y - 13, 40, 12), Justification::bottomRight);
+        }
+    }
+
     g.setColour (Pal::muted);
     g.setFont (monoFont (10.0f, true));
     const int labelStep = labelSemi * 100;
@@ -254,6 +277,7 @@ void ArenaComponent::buildGrid()
 void ArenaComponent::paint (Graphics& g)
 {
     if (gridImage.isNull() || gridPitchMin != model.pitchMin() || gridPitchMax != model.pitchMax()
+        || gridMode != model.pitchGrid() || gridScale != model.scaleIndex()
         || gridBg != model.background || gridGuides != model.guidesVisible)
         buildGrid();
     g.drawImage (gridImage, getLocalBounds().toFloat());
@@ -280,7 +304,7 @@ void ArenaComponent::paint (Graphics& g)
             g.setColour (Pal::faint);
             g.drawDashedLine (Line<float> (c.x, 0, c.x, (float) getHeight()), dashes, 2, 1.0f);
             g.drawDashedLine (Line<float> (0, c.y, (float) getWidth(), c.y), dashes, 2, 1.0f);
-            const String tp = formatPitch (std::round (model.semitonesOf (*p) * 100) / 100), tn = formatPan (std::round (p->x * 100) / 100);
+            const String tp = formatPitch (std::round (model.soundingSemitonesOf (*p) * 100) / 100), tn = formatPan (std::round (p->x * 100) / 100);
             g.setFont (monoFont (11.0f));
             const auto& f = g.getCurrentFont();
             const String parts[] = { "Pitch: ", tp, "  |  Pan: ", tn };
@@ -617,7 +641,7 @@ void ArenaComponent::openContextMenu (Pad& pad, Point<int> screenPos)
     const bool looping = model.isPadLooping (id);
     PopupMenu m;
     m.addSectionHeader ("#" + String (model.padIndex (id)) + " " + pad.name);
-    m.addItem (PopupMenu::Item ("P: " + formatPitch (std::round (model.semitonesOf (pad) * 100) / 100) + "  |  Pan: " + formatPan (std::round (pad.x * 100) / 100))
+    m.addItem (PopupMenu::Item ("P: " + formatPitch (std::round (model.soundingSemitonesOf (pad) * 100) / 100) + "  |  Pan: " + formatPan (std::round (pad.x * 100) / 100))
                    .setEnabled (false));
     m.addSeparator();
     m.addItem (1, String::fromUTF8 ("\xe2\x86\xbb Loop"), true, pad.loop);

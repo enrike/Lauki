@@ -145,6 +145,19 @@ int main (int argc, char** argv)
       r.owned[0]->retired = true; r.dsp->samples[1] = nullptr; r.dsp->pushCommand ({ Command::StopAll, -1, 0, 9 });
       r.render (L, R, 256); const int during = r.dsp->status.retiredRefs; r.render (L, R, 4096);
       ok (during == 1 && r.dsp->status.retiredRefs == 0, "retired samples: references counted until the voice dies"); }
+    // Pitch grid (dsp/PitchGrid.h): Scale / Harmonic quantise the sounding pitch, inside the range
+    ok (snapToScale (1.4, 6, -12, 12) == 0 && snapToScale (11.6, 6, -12, 12) == 12 && snapToScale (11.6, 6, -12, 11) == 10
+            && snapToScale (-13.0, 1, -12, 12) == -12 && snapToScale (1.0, 1, -12, 12) == 2,
+        "pitch grid: nearest scale note, kept inside the range");
+    ok (harmonicCount (-12, 12) == 4 && harmonicCount (-36, 36) == 64 && harmonicCount (0, 11) == 1
+            && approx (snapToHarmonic (6, -12, 12), -12 + 12 * std::log2 (3.0), 1e-9) && snapToHarmonic (30, -12, 12) == 12,
+        "pitch grid: harmonic series of the lowest pitch");
+    for (int g = 0; g < 4; ++g)
+    { Rig r; r.prm.pitchGrid = (PitchGrid) g; r.prm.scale = 1;   // Major
+      r.sample (1, sine (441, SR, 2), {}, SR); Rig::PadCfg c; c.y = 0.1f; r.pad (0, c); r.trig (0); r.render (L, R, iSR);
+      const double want[] = { 441 * std::pow (2.0, 1.2 / 12), 441 * std::pow (2.0, 1.2 / 12), 441 * std::pow (2.0, 2 / 12.0), 441 };
+      ok (approx (zc (L, iSR / 10, iSR) / 0.9, want[g], 3), std::string ("pitch grid ") + kPitchGridNames[g] + ": the pad sounds at "
+          + std::to_string ((int) std::lround (want[g])) + " Hz", std::to_string (zc (L, iSR / 10, iSR) / 0.9) + " Hz"); }
     { Rig r; r.sample (1, sine (300, SR, 4), sine (301, SR, 4), SR); Rig::PadCfg c; c.x = 0.3f; c.y = 0.2f; r.pad (0, c);
       for (int i = 0; i < 64; ++i) r.trig (0);
       std::vector<float> l (128), rr (128); r.dsp->process (l.data(), rr.data(), 128, r.prm, nullptr, 0);
@@ -153,6 +166,15 @@ int main (int argc, char** argv)
       for (int b = 0; b < blocks; ++b) r.dsp->process (l.data(), rr.data(), 128, r.prm, nullptr, 0);
       const double ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count();
       std::printf ("INFO performance: 64 stereo voices, 3 s of audio in %.0f ms -> %.1f %% of a core\n", ms, ms / 30.0); }
+    { Rig r; r.prm.pitchGrid = PitchGrid::Harmonic; r.prm.pitchMin = -36; r.prm.pitchMax = 36;
+      r.sample (1, sine (300, SR, 4), sine (301, SR, 4), SR); Rig::PadCfg c; c.x = 0.3f; c.y = 0.2f; r.pad (0, c);
+      for (int i = 0; i < 64; ++i) r.trig (0);
+      std::vector<float> l (128), rr (128);
+      const int blocks = (int) (SR * 3 / 128);
+      auto t0 = std::chrono::steady_clock::now();
+      for (int b = 0; b < blocks; ++b) r.dsp->process (l.data(), rr.data(), 128, r.prm, nullptr, 0);
+      const double ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count();
+      std::printf ("INFO performance with the Harmonic grid (+/-36 st): %.0f ms -> %.1f %% of a core\n", ms, ms / 30.0); }
 
     std::printf (fails ? "\n%d FALLOS\n" : "\nAll OK\n", fails);
     return fails ? 1 : 0;

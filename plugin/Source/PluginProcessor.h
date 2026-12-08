@@ -68,6 +68,8 @@ private:
     std::atomic<float>* pMaster = nullptr;
     std::atomic<float>* pPitchMin = nullptr;
     std::atomic<float>* pPitchMax = nullptr;
+    std::atomic<float>* pPitchGrid = nullptr;
+    std::atomic<float>* pScale = nullptr;
     std::atomic<float>* pXfade = nullptr;
 
     std::vector<lauki::MidiEvent> midiEvents;

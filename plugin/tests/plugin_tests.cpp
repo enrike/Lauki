@@ -42,7 +42,7 @@ struct Runner : private Timer
     std::unique_ptr<AudioProcessorEditor> editor;
     AudioBuffer<float> buf { 2, 512 };
     MidiBuffer midi;
-    int step = 0, waited = 0;
+    int step = 0, waited = 0, gridTicks = 0;
     File wavA, wavB, rec;
     MemoryBlock state;
     std::function<void()> onDone;
@@ -315,16 +315,47 @@ struct Runner : private Timer
                 auto setP = [&] (const char* id, float v) { auto* prm = proc->apvts.getParameter (id); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
                 setP ("masterVolume", -10.0f);
                 setP ("pitchMax", 24.0f);
-                m.background = Colours::black; m.snapToGrid = true;
+                m.background = Colours::black; setP ("pitchGrid", 2.0f); setP ("scale", 1.0f);
                 m.pads[0].x = 0.9f; m.pads[0].locked = true;
                 m.resetToDefault();
                 const auto slots = lauki::Model::initialGridSlots();
                 check (std::abs (proc->apvts.getRawParameterValue ("masterVolume")->load()) < 1e-4f
                            && std::abs (proc->apvts.getRawParameterValue ("pitchMax")->load() - 12.0f) < 1e-4f,
                        "reset to default: parameters back to default");
-                check (m.background == Colours::white && ! m.snapToGrid && std::abs (m.pads[0].x - slots[0].x) < 1e-5f,
+                check (m.background == Colours::white && m.pitchGrid() == lauki::PitchGrid::Off && m.scaleIndex() == lauki::kDefaultScale && std::abs (m.pads[0].x - slots[0].x) < 1e-5f,
                        "reset to default: settings and pad layout");
                 check (m.library.size() == 2 && m.sessions.size() == 2 && m.pads[0].sampleId > 0, "reset to default keeps samples, sessions and pad sounds");
+                // Pitch grid: sessions (native ids + the web version's snapToGrid), sounding pitch, plugin state
+                {
+                    using lauki::PitchGrid;
+                    m.setPitchGrid (PitchGrid::Scale); m.setScale (1);   // Major
+                    auto js = m.toSessionJson();
+                    check (js["global"]["pitchGrid"] == var ("scale") && js["global"]["scale"] == var ("major") && ! (bool) js["global"]["snapToGrid"],
+                           "pitch grid saved in the session");
+                    m.pads[0].y = 0.1f;                                    // +1.2 st with the default range
+                    check (std::abs (m.semitonesOf (m.pads[0]) - 1.2f) < 1e-4f && std::abs (m.soundingSemitonesOf (m.pads[0]) - 2.0f) < 1e-4f,
+                           "Scale grid: the pad sounds on the nearest scale note");
+                    check (std::abs (m.snapNormY (0.1f, 10) - m.normYForSemitones (2.0f)) < 1e-5f, "Scale grid: a dragged pad sticks to the scale");
+                    m.setPitchGrid (PitchGrid::Harmonic);
+                    check (std::abs (m.soundingSemitonesOf (m.pads[0])) < 1e-4f, "Harmonic grid: the pad sounds on the nearest harmonic (h2 = 0 st)");
+                    m.setPitchGrid (PitchGrid::Cents);
+                    check (std::abs (m.snapNormY (0.1f, 50) - m.normYForSemitones (1.0f)) < 1e-5f
+                               && std::abs (m.soundingSemitonesOf (m.pads[0]) - 1.2f) < 1e-4f, "Cents grid: drag snaps, sound as positioned");
+                    m.setPitchGrid (PitchGrid::Off); m.setScale (0);
+                    String err;
+                    check (m.applySessionJson (js, err) && m.pitchGrid() == PitchGrid::Scale && m.scaleIndex() == 1, "pitch grid restored from the session");
+                    if (auto* go = js["global"].getDynamicObject()) { go->removeProperty ("pitchGrid"); go->removeProperty ("scale"); go->setProperty ("snapToGrid", true); }
+                    check (m.applySessionJson (js, err) && m.pitchGrid() == PitchGrid::Cents && m.scaleIndex() == 1,
+                           "web / older session: snapToGrid = the Cents grid");
+                    m.setPitchGrid (PitchGrid::Harmonic); m.setScale (4);
+                    MemoryBlock gst;
+                    proc->getStateInformation (gst);
+                    auto p4 = std::make_unique<LaukiProcessor>();
+                    p4->setStateInformation (gst.getData(), (int) gst.getSize());
+                    check (p4->model.pitchGrid() == PitchGrid::Harmonic && p4->model.scaleIndex() == 4, "pitch grid kept in the plugin state");
+                    p4.reset();
+                    m.setPitchGrid (PitchGrid::Off); m.setScale (lauki::kDefaultScale);
+                }
                 // the session menu reloads the current entry when it is chosen again
                 lauki::ReselectComboBox combo;
                 combo.addItem ("a", 1); combo.addItem ("b", 2);
@@ -361,6 +392,21 @@ struct Runner : private Timer
             case 10:
                 render (2, *proc);
                 if (! waitFor (m.library.empty(), "final deletion")) return;
+                // pitch grid on screen (the editor follows the parameters on its timer)
+                editor->setSize (1280, 950);
+                m.setPitchGrid (lauki::PitchGrid::Scale); m.setScale (1);
+                ++step; return;
+            case 11:
+                if (! waitFor (++gridTicks > 6, "pitch grid on screen")) return;
+                snapshot ("editor_grid_scale.png");
+                gridTicks = 0;
+                m.setPitchGrid (lauki::PitchGrid::Harmonic);
+                { auto* prm = proc->apvts.getParameter ("pitchMin"); prm->setValueNotifyingHost (prm->convertTo0to1 (-36.0f)); }
+                { auto* prm = proc->apvts.getParameter ("pitchMax"); prm->setValueNotifyingHost (prm->convertTo0to1 (36.0f)); }
+                ++step; return;
+            case 12:
+                if (! waitFor (++gridTicks > 6, "harmonic grid on screen")) return;
+                snapshot ("editor_grid_harmonic.png");
                 sessDir.deleteRecursively();
                 editor.reset();
                 proc2.reset();

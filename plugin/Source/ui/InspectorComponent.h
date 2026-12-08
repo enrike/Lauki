@@ -98,7 +98,8 @@ private:
     juce::TextButton removeSessBtn { juce::String::fromUTF8 ("\xc3\x97") };
     ConfirmButton newSessBtn { "new session", BtnStyle::Small }, resetDefaultBtn { "reset to default", BtnStyle::SmallDanger };
     juce::Slider pitchRange { juce::Slider::TwoValueHorizontal, juce::Slider::NoTextBox };
-    juce::ToggleButton snapToggle { "Snap to Grid" };
+    juce::Label gridLbl { {}, "Grid" };
+    juce::ComboBox gridBox, scaleBox;
     juce::Label bgLbl { {}, "Background" }, bgHex;
     juce::TextButton bgBtn;
     ToggleRow xfadeRow { juce::Colour (0xff1e293b) }, animRow { juce::Colour (0xff1e293b) };

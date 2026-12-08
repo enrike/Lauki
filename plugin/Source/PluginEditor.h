@@ -64,7 +64,7 @@ private:
     double spaceDownAt = 0;
     bool windowMaximised = false;              // Standalone window maximised with our button
     juce::Rectangle<int> windowRestoreBounds;
-    float lastPitchMin = 1e9f, lastPitchMax = 1e9f, lastXfade = -1;
+    float lastPitchMin = 1e9f, lastPitchMax = 1e9f, lastXfade = -1, lastGrid = -1, lastScale = -1;
 
     struct PointerWatch : juce::MouseListener
     {
