@@ -66,14 +66,22 @@ public:
        #else
         const juce::Array<juce::StandalonePluginHolder::PluginInOuts> channelConfig;
        #endif
-        const bool hadAudioSetup = appProperties.getUserSettings()->containsKey ("audioSetup");
+        auto* settings = appProperties.getUserSettings();
+        const bool jackChecked = settings->getBoolValue ("jackChecked", false);
         auto holder = std::make_unique<juce::StandalonePluginHolder> (appProperties.getUserSettings(), false, juce::String{},
                                                                       nullptr, channelConfig, false);
        #if JUCE_LINUX && JUCE_JACK
-        // First run on Linux: if a JACK server answers (jackd, or PipeWire's pipewire-jack), use it, so Lauki is a
-        // client of its own in qpwgraph / Helvum / Carla with its ports. Otherwise ALSA as before; a device chosen
-        // later in Audio/MIDI Settings is saved and always wins.
-        if (! hadAudioSetup) preferJack (holder->deviceManager);
+        // Once on Linux (also over a setup saved by an older version): if a JACK server answers (jackd, or
+        // PipeWire's pipewire-jack), use it, so Lauki is one client with its inputs and outputs in qpwgraph /
+        // Helvum / Carla (ALSA through PipeWire shows up as two nodes, capture and playback). Otherwise ALSA as
+        // before; a device chosen later in Audio/MIDI Settings is saved and always wins.
+        if (! jackChecked)
+        {
+            preferJack (holder->deviceManager);
+            holder->saveAudioDeviceState();   // keep the switch even if this run does not quit cleanly
+            settings->setValue ("jackChecked", true);
+            settings->saveIfNeeded();
+        }
        #endif
         // JUCE mutes the input of a plugin with inputs and outputs "to avoid a feedback loop". Lauki never sends
         // its input to the output (the input only feeds the SAMPLING card), so there is no loop: keep it open.
