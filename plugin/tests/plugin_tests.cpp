@@ -264,6 +264,22 @@ struct Runner : private Timer
                 bool all = true;
                 for (size_t i = 0; i < m.pads.size(); ++i) all = all && atSlot (i);
                 check (all, "Reset Positions with no selection: every pad back to the initial grid");
+                // delete one sample: its pads become empty, the rest of the library and pads stay
+                {
+                    const size_t before = m.library.size();
+                    const int gone = m.library.front()->id;
+                    std::vector<std::pair<int, int>> others;   // pad id, sample id
+                    for (auto& p : m.pads) if (p.sampleId != gone) others.push_back ({ p.id, p.sampleId });
+                    m.pads[0].sampleId = gone;
+                    m.triggerPadAction (m.pads[0].id, true);
+                    m.deleteSample (gone);
+                    bool emptied = true, kept = true;
+                    for (auto& p : m.pads) if (p.sampleId == gone) emptied = false;
+                    for (auto& [id, sid] : others) if (id != m.pads[0].id && m.getPad (id)->sampleId != sid) kept = false;
+                    check (m.library.size() == before - 1 && m.getSample (gone) == nullptr && emptied && kept,
+                           "delete one sample: only that sample goes, its pads become empty");
+                    check (! m.isPadLooping (m.pads[0].id), "delete one sample: its pads stop");
+                }
                 m.deleteAllSamples();
                 render (8, *proc);
                 ++step; return;

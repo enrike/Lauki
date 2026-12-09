@@ -208,6 +208,17 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     fullBtn.setTooltip ("Reset to full region (0% - 100%). Also: double-click the region");
     fullBtn.onClick = [this] { applyToTargets ([] (Pad& p) { p.trimStart = 0; p.trimEnd = 1; }); };
     addAndMakeVisible (fullBtn);
+    // Load Sample(s) | delete | delete all, under the Sample menu
+    setBtnStyle (loadBtn, BtnStyle::Dark);
+    loadBtn.setTooltip ("Load one audio file, or select several to add them all");
+    loadBtn.onClick = [this] { if (onLoadSamples) onLoadSamples(); };
+    addAndMakeVisible (loadBtn);
+    deleteBtn.setTooltip ("Remove the sample shown in the menu from the library; pads that use it become empty (click twice to confirm)");
+    deleteBtn.onConfirm = [this] { if (sampleBox.getSelectedId() > 1) model.deleteSample (sampleBox.getSelectedId() - 1); };
+    addAndMakeVisible (deleteBtn);
+    clearBtn.setTooltip ("Remove every sample from the library (click twice to confirm)");
+    clearBtn.onConfirm = [this] { model.deleteAllSamples(); };
+    addAndMakeVisible (clearBtn);
     region.setTooltip ("Drag the handles to set Start/End, drag the band to move the region. Double-click: reset 0-100%");
     region.onChange = [this] (float s, float e) { applyToTargets ([s, e] (Pad& p) { p.trimStart = s; p.trimEnd = e; }); };
     addAndMakeVisible (region);
@@ -307,14 +318,8 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
 
     // Settings & Samples
     styleLabel (libCount, 9, false, Pal::faint, true);
+    libCount.setJustificationType (Justification::centredRight);
     addAndMakeVisible (libCount);
-    clearBtn.setTooltip ("Remove every sample from the library (click twice to confirm)");
-    clearBtn.onConfirm = [this] { model.deleteAllSamples(); };
-    addAndMakeVisible (clearBtn);
-    setBtnStyle (loadBtn, BtnStyle::Dark);
-    loadBtn.setTooltip ("Load one audio file, or select several to add them all");
-    loadBtn.onClick = [this] { if (onLoadSamples) onLoadSamples(); };
-    addAndMakeVisible (loadBtn);
 
     styleLabel (sessionLbl, 11, false, Pal::text2);
     sessionLbl.setTooltip ("Everything: global settings, every pad and the samples used (found by their path, or next to the .json file)");
@@ -479,7 +484,15 @@ void InspectorContent::rebuildSampleList()
         sampleBox.addItem (s->name + " (" + String (s->duration, 2) + "s)", s->id + 1);
     const int n = (int) model.library.size();
     libCount.setText (String (n) + " loaded", dontSendNotification);
-    clearBtn.setEnabled (n > 0);
+    updateSampleButtons();
+}
+
+void InspectorContent::updateSampleButtons()
+{
+    clearBtn.setEnabled (! model.library.empty());
+    deleteBtn.setEnabled (sampleBox.getSelectedId() > 1);
+    if (! deleteBtn.isEnabled()) deleteBtn.disarm();
+    if (! clearBtn.isEnabled()) clearBtn.disarm();
 }
 
 void InspectorContent::rebuildSessions()
@@ -562,6 +575,7 @@ void InspectorContent::syncFromModel()
     bgHex.setText ("#" + model.background.toDisplayString (false).toLowerCase(), dontSendNotification);
     bgBtn.setColour (TextButton::buttonColourId, model.background);
     setGuidesText (model.guidesVisible);
+    updateSampleButtons();
     tick();
     repaint();
 }
@@ -700,7 +714,18 @@ void InspectorContent::resized()
     y += 15 + 6;
     sampleLbl.setBounds (ix, y, 46, 24);
     sampleBox.setBounds (ix + 52, y, iw - 52, 24);
-    y += 24;
+    y += 24 + 5;
+    {
+        // Load Sample(s) | delete | delete all
+        auto r = Rectangle<int> (ix, y, iw, btnH);
+        const int small = (iw - 12) / 4;
+        clearBtn.setBounds (r.removeFromRight (small));
+        r.removeFromRight (6);
+        deleteBtn.setBounds (r.removeFromRight (small));
+        r.removeFromRight (6);
+        loadBtn.setBounds (r);
+        y += btnH;
+    }
     sep();
     regionLbl.setBounds (ix, y, iw - 50, 18);
     fullBtn.setBounds (ix + iw - 40, y, 40, 18);
@@ -784,13 +809,8 @@ void InspectorContent::resized()
     // ---- Settings & Samples
     top = y;
     y += cardPad;
-    clearBtn.setBounds (ix + iw - 116, y - 2, 116, 18);
-    y += 14 + 2;
-    libCount.setBounds (ix, y, iw, 12);
-    y += 12 + 5;
-    loadBtn.setBounds (ix, y, iw, bigBtnH);
-    y += bigBtnH;
-    sep();
+    libCount.setBounds (ix + iw - 116, y, 116, 14);    // library size, right of the card title
+    y += 14 + 6;
     {
         // same layout as Slicer: Session | menu | x | Save | Import, then new session / reset to default
         auto sessRow = Rectangle<int> (ix, y, iw, 22);

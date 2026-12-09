@@ -175,6 +175,7 @@ public:
 
     // ---- library ----
     void importAudioFiles (const juce::Array<juce::File>& files);
+    void deleteSample (int sampleId);    // pads that use it become empty
     void deleteAllSamples();
     int relinkPendingPads();
 

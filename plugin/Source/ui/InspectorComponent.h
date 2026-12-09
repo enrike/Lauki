@@ -93,6 +93,9 @@ private:
     juce::Label sampleLbl { {}, "Sample" }, regionLbl { {}, "Region (Start / End)" };
     juce::ComboBox sampleBox;
     juce::TextButton fullBtn { "Full" };
+    juce::TextButton loadBtn { "Load Sample(s)" };
+    ConfirmButton deleteBtn { "delete", BtnStyle::SmallDanger }, clearBtn { "delete all", BtnStyle::SmallDanger };
+    void updateSampleButtons();
     RegionEditor region;
     juce::Label inLbl, durLbl, outLbl;
     juce::Label volLbl { {}, "Vol." }, volValue;
@@ -118,8 +121,7 @@ private:
 
     // Settings & Samples card
     juce::Label libCount;
-    ConfirmButton clearBtn { "delete all samples", BtnStyle::SmallDanger };
-    juce::TextButton loadBtn { "Load Sample(s)" }, saveSessBtn { "Save" }, loadSessBtn { "Import" };
+    juce::TextButton saveSessBtn { "Save" }, loadSessBtn { "Import" };
     juce::Label sessionLbl { {}, "Session" }, pitchLbl { {}, "Vertical Pitch Range" }, pitchVal, pitchScale;
     ReselectComboBox sessionBox;
     juce::TextButton removeSessBtn { juce::String::fromUTF8 ("\xc3\x97") };

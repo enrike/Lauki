@@ -781,6 +781,33 @@ int Model::relinkPendingPads()
     return count;
 }
 
+void Model::deleteSample (int sampleId)
+{
+    auto it = std::find_if (library.begin(), library.end(), [sampleId] (auto& s) { return s->id == sampleId; });
+    if (it == library.end()) return;
+    std::vector<int> ids;
+    for (auto& p : pads)
+        if (p.sampleId == sampleId)
+        {
+            stopLoop (p.id);
+            stopVoice (p.id);
+            p.sampleId = 0;
+            ids.push_back (p.id);
+        }
+    const String name = (*it)->name;
+    (*it)->data->retired.store (true, relaxed);
+    dsp.samples[(*it)->dspSlot].store (nullptr, std::memory_order_release);
+    freeSampleSlots.push_back ((*it)->dspSlot);
+    graveyard.push_back (std::move (*it));
+    graveyardSerial = dsp.status.serial.load (relaxed);
+    library.erase (it);
+    if (lastSelectedSampleId == sampleId) lastSelectedSampleId = 0;
+    if (armedSampleId == sampleId) { armedSampleId = 0; armedSkipPadId = -1; }
+    padsChanged (ids);
+    listeners.call ([] (Listener& l) { l.libraryChanged(); });
+    notifyToast ("Deleted " + name + " from the library.");
+}
+
 void Model::deleteAllSamples()
 {
     const int count = (int) library.size();
