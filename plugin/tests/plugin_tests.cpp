@@ -118,6 +118,17 @@ struct Runner : private Timer
                 check (m.library.size() == 1, "WAV imported into the library");
                 check (m.pads.front().sampleId == m.library.front()->id, "one file -> assigned to the selected pad");
                 check (m.isPadLooping (m.pads.front().id), "and starts looping");
+                {
+                    // a loop start flashes the pad (flash + expanding ring in the arena), like a one-shot
+                    struct FlashCount : lauki::Model::Listener { int n = 0; void padFlash (int) override { ++n; } } fc;
+                    m.addListener (&fc);
+                    const int id = m.pads.front().id;
+                    m.triggerPadAction (id);   // stops the loop: no flash
+                    const int afterStop = fc.n;
+                    m.triggerPadAction (id);   // starts it again
+                    m.removeListener (&fc);
+                    check (afterStop == 0 && fc.n == 1 && m.isPadLooping (id), "a loop start flashes the pad, a stop does not");
+                }
                 check (render (20, *proc) > 0.05f, "processBlock produces the loop audio");
                 ++step; return;
             case 1:

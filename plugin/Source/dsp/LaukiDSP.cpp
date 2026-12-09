@@ -161,7 +161,7 @@ void LaukiDSP::trigger (int slot, bool force, bool fromMidi) noexcept
     registerActive (slot);
     startVoice (slot, d, isLoop);
 
-    if (fromMidi && ! isLoop)
+    if (fromMidi)   // the pad flashes (and rings) for loops too (owner request; the web worklet only for one-shots)
     {
         const auto h = status.flashHead.load (relaxed);
         if (h - status.flashTail.load (std::memory_order_acquire) < status.flash.size())
