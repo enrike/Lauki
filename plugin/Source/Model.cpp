@@ -355,11 +355,8 @@ void Model::triggerPadAction (int id, bool forceStart)
     padChanged (*pad);
     sendCmd (Command::Trig, pad->slot, 1);
     if (pad->loop) activeLoops[id] = { 0.0f, 0.0f, Time::getMillisecondCounterHiRes() };
-    else
-    {
-        activeVoices.insert (id);
-        listeners.call ([id] (Listener& l) { l.padFlash (id); });
-    }
+    else activeVoices.insert (id);
+    listeners.call ([id] (Listener& l) { l.padFlash (id); });   // flash + ring whenever a pad starts, loops too
     padsChanged ({ id });
 }
 
