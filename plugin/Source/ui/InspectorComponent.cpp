@@ -668,9 +668,9 @@ void InspectorContent::paint (Graphics& g)
     g.setFont (uiFont (10.0f, true));
     if (cards.size() >= 4)
     {
-        g.drawText ("PAD CONTROL", cards[1].getX() + 10, cards[1].getY() + 10, 200, 14, Justification::centredLeft);
-        g.drawText ("SAMPLING", cards[2].getX() + 10, cards[2].getY() + 10, 200, 14, Justification::centredLeft);
-        g.drawText ("SETTINGS & SAMPLES", cards[3].getX() + 10, cards[3].getY() + 10, 200, 14, Justification::centredLeft);
+        g.drawText ("PAD CONTROL", cards[1].getX() + 10, cards[1].getY() + 8, 200, 14, Justification::centredLeft);
+        g.drawText ("SAMPLING", cards[2].getX() + 10, cards[2].getY() + 8, 200, 14, Justification::centredLeft);
+        g.drawText ("SETTINGS & SAMPLES", cards[3].getX() + 10, cards[3].getY() + 8, 200, 14, Justification::centredLeft);
     }
 }
 
@@ -679,13 +679,15 @@ void InspectorContent::resized()
     const int W = getWidth();
     cards.clear();
     separators.clear();
-    int y = 8;
+    // compact metrics (owner request: as much as possible fits without scrolling)
+    constexpr int cardGap = 6, cardPad = 8, btnH = 24, btnGap = 5, bigBtnH = 26, rowH = 24, regionH = 26;
+    int y = cardGap;
     const int x0 = 8, cw = W - 16, ix = x0 + 10, iw = cw - 20;
-    auto sep = [&] { y += 8; separators.push_back (y); y += 7; };
+    auto sep = [&] { y += 6; separators.push_back (y); y += 5; };
 
     // ---- Pad
     int top = y;
-    y += 10;
+    y += cardPad;
     const int tw = (int) GlyphArrangement::getStringWidth (padTitle.getFont(), padTitle.getText()) + 4;
     padTitle.setBounds (ix, y, tw, 15);
     int bx = ix + tw;
@@ -695,16 +697,16 @@ void InspectorContent::resized()
     sourceBadge.setBounds (ix + iw - sbw, y, sbw, 15);
     if (loopingTag.isVisible()) { loopingTag.setBounds (bx, y, loopingTag.idealWidth(), 15); bx += loopingTag.idealWidth() + 4; }
     if (reverseTag.isVisible()) reverseTag.setBounds (bx, y, reverseTag.idealWidth(), 15);
-    y += 15 + 8;
+    y += 15 + 6;
     sampleLbl.setBounds (ix, y, 46, 24);
     sampleBox.setBounds (ix + 52, y, iw - 52, 24);
     y += 24;
     sep();
     regionLbl.setBounds (ix, y, iw - 50, 18);
     fullBtn.setBounds (ix + iw - 40, y, 40, 18);
-    y += 22;
-    region.setBounds (ix, y, iw, 36);
-    y += 39;
+    y += 21;
+    region.setBounds (ix, y, iw, regionH);
+    y += regionH + 3;
     inLbl.setBounds (ix, y, iw / 3 + 10, 12);
     durLbl.setBounds (ix + iw / 3, y, iw / 3, 12);
     outLbl.setBounds (ix + iw - iw / 3 - 10, y, iw / 3 + 10, 12);
@@ -719,37 +721,37 @@ void InspectorContent::resized()
     {
         if (sepAbove) { separators.push_back (y); }
         const int nw = (int) GlyphArrangement::getStringWidth (r.name.getFont(), r.name.getText()) + 6;
-        r.name.setBounds (ix, y + 4, nw, 20);
-        if (r.pill.isVisible()) r.pill.setBounds (ix + nw + 4, y + 6, r.pill.idealWidth(), 16);
-        r.seg.setBounds (ix + iw - 76, y + 4, 76, 20);
-        y += 28;
+        r.name.setBounds (ix, y + 2, nw, 20);
+        if (r.pill.isVisible()) r.pill.setBounds (ix + nw + 4, y + 4, r.pill.idealWidth(), 16);
+        r.seg.setBounds (ix + iw - 76, y + 2, 76, 20);
+        y += rowH;
     };
-    y -= 4;
+    y -= 2;
     row (retrigRow, false); row (revRow, true); row (loopRow, true); row (lockRow, true);
-    y += 6;
+    y += 4;
     cards.push_back ({ x0, top, cw, y - top });
-    y += 8;
+    y += cardGap;
 
     // ---- Pad Control
     top = y;
-    y += 10 + 14 + 8;
+    y += cardPad + 14 + 6;
     auto grid2 = [&] (Button& a, Button& b)
     {
         const int w2 = (iw - 6) / 2;
-        a.setBounds (ix, y, w2, 26);
-        b.setBounds (ix + iw - w2, y, w2, 26);
-        y += 26 + 8;
+        a.setBounds (ix, y, w2, btnH);
+        b.setBounds (ix + iw - w2, y, w2, btnH);
+        y += btnH + btnGap;
     };
     grid2 (newBtn, killBtn);
     grid2 (moveBtn, stopAllBtn);
     grid2 (randBtn, resetBtn);
-    y += 2;
+    y += cardPad - btnGap;
     cards.push_back ({ x0, top, cw, y - top });
-    y += 8;
+    y += cardGap;
 
     // ---- Sampling: title | meter | status badge (the meter takes the room the widest badge leaves)
     top = y;
-    y += 10;
+    y += cardPad;
     {
         const int bw = recBadge.idealWidth();
         recBadge.setBounds (ix + iw - bw, y - 1, bw, 16);
@@ -757,12 +759,12 @@ void InspectorContent::resized()
         const int slotW = (int) std::ceil (GlyphArrangement::getStringWidth (monoFont (9.0f), String::fromUTF8 ("\xe2\x97\x8f REC 0:00.0"))) + 14;
         recMeter.setBounds (ix + titleW, y + 2, iw - titleW - slotW - 8, 10);
     }
-    y += 14 + 8;
+    y += 14 + 6;
     {
         auto r = Rectangle<int> (ix, y, iw, 22);
         recSourceLbl.setBounds (r.removeFromLeft (52));
         recSourceBox.setBounds (r);
-        y += 22 + 8;
+        y += 22 + 6;
         r = Rectangle<int> (ix, y, iw, 20);
         recStartLbl.setBounds (r.removeFromLeft (52));
         recStartVal.setBounds (r.removeFromRight (56));
@@ -771,23 +773,23 @@ void InspectorContent::resized()
         y += 20;
     }
     sep();
-    y -= 4;
+    y -= 2;
     row (intoPadRow, false);
     y += 2;
-    recBtn.setBounds (ix, y, iw, 28);
-    y += 28 + 10;
+    recBtn.setBounds (ix, y, iw, bigBtnH);
+    y += bigBtnH + cardPad;
     cards.push_back ({ x0, top, cw, y - top });
-    y += 8;
+    y += cardGap;
 
     // ---- Settings & Samples
     top = y;
-    y += 10;
+    y += cardPad;
     clearBtn.setBounds (ix + iw - 116, y - 2, 116, 18);
-    y += 14 + 4;
+    y += 14 + 2;
     libCount.setBounds (ix, y, iw, 12);
-    y += 12 + 6;
-    loadBtn.setBounds (ix, y, iw, 28);
-    y += 28;
+    y += 12 + 5;
+    loadBtn.setBounds (ix, y, iw, bigBtnH);
+    y += bigBtnH;
     sep();
     {
         // same layout as Slicer: Session | menu | x | Save | Import, then new session / reset to default
@@ -802,7 +804,7 @@ void InspectorContent::resized()
         sessRow.removeFromRight (6);
         sessRow.removeFromLeft (6);
         sessionBox.setBounds (sessRow);
-        y += 22 + 4;
+        y += 22 + 3;
         newSessBtn.setBounds (ix, y, 84, 20);
         resetDefaultBtn.setBounds (ix + iw - 104, y, 104, 20);
         y += 20;
@@ -810,12 +812,12 @@ void InspectorContent::resized()
     sep();
     pitchLbl.setBounds (ix, y, iw - 100, 16);
     pitchVal.setBounds (ix + iw - 100, y, 100, 16);
-    y += 18;
+    y += 16;
     pitchRange.setBounds (ix - 5, y, iw + 10, 22);
-    y += 22;
+    y += 21;
     pitchScale.setBounds (ix, y, iw, 12);
     y += 12;
-    y += 6;
+    y += 4;
     {
         auto gridRow = Rectangle<int> (ix, y, iw, 22);
         gridLbl.setBounds (gridRow.removeFromLeft (GlyphArrangement::getStringWidthInt (gridLbl.getFont(), gridLbl.getText()) + 2));
@@ -826,19 +828,18 @@ void InspectorContent::resized()
         y += 22;
     }
     sep();
-    bgLbl.setBounds (ix, y, 70, 22);
-    bgHex.setBounds (ix + iw - 54, y, 54, 22);
-    bgBtn.setBounds (ix + iw - 54 - 34, y, 28, 22);
-    y += 22;
+    bgLbl.setBounds (ix, y, 70, 20);
+    bgHex.setBounds (ix + iw - 54, y, 54, 20);
+    bgBtn.setBounds (ix + iw - 54 - 34, y, 28, 20);
+    y += 20;
     sep();
-    y -= 4;
+    y -= 2;
     row (xfadeRow, false); row (animRow, true);
-    y += 2;
     sep();
-    guidesBtn.setBounds (ix, y, iw, 26);
-    y += 26 + 10;
+    guidesBtn.setBounds (ix, y, iw, btnH);
+    y += btnH + cardPad;
     cards.push_back ({ x0, top, cw, y - top });
-    y += 8;
+    y += cardGap;
     contentHeight = y;
     repaint();
 }
