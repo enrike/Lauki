@@ -90,7 +90,7 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
 
 ## Pending
 - v0.3.0 (branch `audio-recorder`, approved by the owner and merged): SAMPLING card, input bus, compact panel, Background | Hide Guides row, Pad name/Trigger removed, JACK on Linux. The owner creates the `v0.3.0` tag on `main` (the tag build makes the Release; macOS unsigned).
-- Tell the other sessions (Slicer and the other ixi apps) what affects them: compact panel metrics and the Background | Hide Guides row; Pad name field and Trigger button removed; JACK on Linux (`JUCE_JACK=1`, switch once to JACK with `jackChecked`, keep the input unmuted only where there is no loop) so every app shows up as one node in qpwgraph (owner: "for every app"). Possibly add a JACK note to ixi-juce-guide (not decided).
+- Told (2026-12-09, Slicer and SonicPen sessions) what affects them: compact panel metrics and the Background | Hide Guides row; Pad name field and Trigger button removed; JACK on Linux (`JUCE_JACK=1`, switch once to JACK with `jackChecked`, keep the input unmuted only where there is no loop) so every app shows up as one node in qpwgraph (owner: "for every app"). Possibly add a JACK note to ixi-juce-guide (not decided).
 - The owner has to try Phase 3/4 builds on their machines (Standalone and plugins in their DAW).
 - Optional: Windows code signing; a macOS `.pkg` installer.
 - Repo: `github.com/enrike/Lauki` (branch `main`).
