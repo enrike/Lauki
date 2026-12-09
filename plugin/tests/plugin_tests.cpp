@@ -249,6 +249,15 @@ struct Runner : private Timer
                 m.triggerPadAction (m.pads[12].id);
                 check (m.pads[12].sampleId == m.library.front()->id, "...only the next one");
                 m.stopAll();
+                m.setSelection ({ m.pads[30].id }, m.pads[30].id);
+                m.assignSampleToTargets (m.library.front()->id);          // pad 31 plays, pad 32 stays stopped
+                m.setSelection ({ m.pads[30].id, m.pads[31].id }, m.pads[30].id);
+                m.assignSampleToTargets (m.library[1]->id);
+                check (m.pads[30].sampleId == m.library[1]->id && m.pads[31].sampleId == m.library[1]->id
+                       && m.isPadSounding (m.pads[30].id) && ! m.isPadSounding (m.pads[31].id),
+                       "Sample menu with several pads selected: all take it, the playing one goes on, the stopped one stays stopped");
+                m.stopAll();
+                m.stopAll();
                 // Reset Positions -> initial grid (selected pads only, or all)
                 const auto slots = lauki::Model::initialGridSlots();
                 m.setSelection ({}, m.selectedPadId);
@@ -501,7 +510,9 @@ struct Runner : private Timer
                 // Lauki output, into the selected pad, with the card on screen
                 m.selectPad (m.pads[10].id);
                 m.assignSampleToTargets (m.library.front()->id);   // starts looping
-                m.selectPad (m.pads[20].id);
+                m.selectPad (m.pads[21].id);
+                m.assignSampleToTargets (m.library.front()->id);   // pad 22 loops; pads 21 and 23 stay stopped
+                m.setSelection ({ m.pads[20].id, m.pads[21].id, m.pads[22].id }, m.pads[20].id);
                 m.setRecSource (lauki::RecSource::Output);
                 m.setRecThresholdDb (-30.0f);
                 m.recIntoPad = true;
@@ -533,7 +544,10 @@ struct Runner : private Timer
                 check (it.data->stereo && it.duration > 0.6, "Lauki output recorded in stereo (" + String (it.duration, 2) + " s)");
                 float mx = 0; for (auto v : it.data->c0) mx = std::max (mx, std::abs (v));
                 check (mx > 0.05f, "it has the loop's sound");
-                check (m.getPad (m.pads[20].id)->sampleId == it.id, "Into selected pad on: the selected pad takes it");
+                check (m.getPad (m.pads[20].id)->sampleId == it.id && m.getPad (m.pads[21].id)->sampleId == it.id
+                       && m.getPad (m.pads[22].id)->sampleId == it.id, "Into selected pad on: every selected pad takes it");
+                check (m.isPadSounding (m.pads[21].id) && ! m.isPadSounding (m.pads[20].id) && ! m.isPadSounding (m.pads[22].id),
+                       "...the one that was playing goes on with it, the stopped ones stay stopped");
                 }
                 m.stopAll();
                 // the 1 minute limit: writing stops at 60 s and the model's timer stops and loads it
