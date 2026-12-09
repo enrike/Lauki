@@ -124,9 +124,11 @@ void SampleRecorder::write (const float* const* chans, int n)
     if (n <= 0 || full.load (std::memory_order_relaxed)) return;
     const SpinLock::ScopedTryLockType lock (writerLock);
     if (! lock.isLocked() || writer == nullptr) return;
-    if (writer->write (chans, n)) framesWritten.fetch_add (n, std::memory_order_relaxed);
-    if ((double) framesWritten.load (std::memory_order_relaxed) >= kRecMaxSeconds * sampleRate.load (std::memory_order_relaxed))
-        full.store (true, std::memory_order_relaxed);
+    // stop exactly at the limit
+    const auto maxFrames = (int64) (kRecMaxSeconds * sampleRate.load (std::memory_order_relaxed));
+    const int m = (int) std::min<int64> (n, maxFrames - framesWritten.load (std::memory_order_relaxed));
+    if (m > 0 && writer->write (chans, m)) framesWritten.fetch_add (m, std::memory_order_relaxed);
+    if (framesWritten.load (std::memory_order_relaxed) >= maxFrames) full.store (true, std::memory_order_relaxed);
 }
 
 void SampleRecorder::takePeaks (float& l, float& r)

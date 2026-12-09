@@ -1,4 +1,4 @@
-// Lauki — right panel: Pad, Pad Control, Record, Settings & Samples
+// Lauki — right panel: Pad, Pad Control, Sampling, Settings & Samples
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -34,7 +34,7 @@ private:
     int sampleId = 0;
 };
 
-// RECORD card meter: the chosen source (one bar if mono), with the Start at level as a white mark
+// SAMPLING card meter: the chosen source (one bar if mono), with the Start at level as a white mark
 class RecMeter : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -107,7 +107,7 @@ private:
     juce::TextButton newBtn { "+ New Pad" }, killBtn { "Kill Pad" }, moveBtn { "Move (M)" }, stopAllBtn { "Stop All (Esc)" },
                      randBtn { "Scramble" }, resetBtn { "Reset Positions" };
 
-    // Record card
+    // Sampling card
     Badge recBadge;
     juce::Label recSourceLbl { {}, "Source" }, recStartLbl { {}, "Start at" }, recStartVal, recDbVal;
     juce::ComboBox recSourceBox;

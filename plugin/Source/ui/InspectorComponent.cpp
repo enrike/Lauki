@@ -287,7 +287,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     resetBtn.onClick = [this] { model.resetPadPositions(); };
     for (auto* b : { &newBtn, &killBtn, &moveBtn, &stopAllBtn, &randBtn, &resetBtn }) addAndMakeVisible (b);
 
-    // Record
+    // Sampling
     addAndMakeVisible (recBadge);
     recBadge.setTooltip ("Recordings are saved in " + model.recordingsFolder().getFullPathName() + " and added to the samples");
     styleLabel (recSourceLbl, 11, false, Pal::text2);
@@ -307,7 +307,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     recDbVal.setJustificationType (Justification::centredRight);
     addAndMakeVisible (recDbVal);
     styleLabel (recStartLbl, 11, false, Pal::text2);
-    recStartLbl.setTooltip ("Rec waits until the source reaches this level, so the sample starts with the sound. "
+    recStartLbl.setTooltip ("Sample waits until the source reaches this level, so the sample starts with the sound. "
                             "All the way left: off, recording starts at once");
     addAndMakeVisible (recStartLbl);
     recThreshold.setRange (kRecThresholdOff, 0.0, 1.0);
@@ -325,7 +325,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     initRow (intoPadRow, "Into selected pad", "On: the new recording goes to the selected pad(s) at once. "
                                               "Off: it waits for the next pad you click");
     intoPadRow.seg.onChange = [this] (bool on) { model.recIntoPad = on; syncRecorder(); };
-    recBtn.setTooltip ("Start / stop recording (R)");
+    recBtn.setTooltip ("Start / stop sampling (R)");
     recBtn.onClick = [this] { model.toggleRecorder(); };
     addAndMakeVisible (recBtn);
 
@@ -624,7 +624,7 @@ void InspectorContent::syncRecorder()
 void InspectorContent::tick()
 {
     {
-        // RECORD card: meter, state, time (the button blinks twice a second while recording)
+        // SAMPLING card: meter, state, time (the button blinks twice a second while recording)
         const double now = Time::getMillisecondCounterHiRes();
         float l = 0, r = 0;
         model.recorder.takePeaks (l, r);
@@ -655,7 +655,7 @@ void InspectorContent::tick()
             {
                 recBadge.set ("READY", Badge::Grey);
                 setBtnStyle (recBtn, BtnStyle::Danger);
-                recBtn.setButtonText (String::fromUTF8 ("\xe2\x97\x8f Rec (R)"));
+                recBtn.setButtonText (String::fromUTF8 ("\xe2\x97\x8f Sample (R)"));
             }
             const int bw = recBadge.idealWidth();
             if (recBadge.getWidth() != bw && ! cards.empty())
@@ -701,7 +701,7 @@ void InspectorContent::paint (Graphics& g)
     if (cards.size() >= 4)
     {
         g.drawText ("PAD CONTROL", cards[1].getX() + 10, cards[1].getY() + 10, 200, 14, Justification::centredLeft);
-        g.drawText ("RECORD", cards[2].getX() + 10, cards[2].getY() + 10, 200, 14, Justification::centredLeft);
+        g.drawText ("SAMPLING", cards[2].getX() + 10, cards[2].getY() + 10, 200, 14, Justification::centredLeft);
         g.drawText ("SETTINGS & SAMPLES", cards[3].getX() + 10, cards[3].getY() + 10, 200, 14, Justification::centredLeft);
     }
 }
@@ -782,7 +782,7 @@ void InspectorContent::resized()
     cards.push_back ({ x0, top, cw, y - top });
     y += 8;
 
-    // ---- Record
+    // ---- Sampling
     top = y;
     y += 10;
     {

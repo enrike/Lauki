@@ -3,7 +3,7 @@
 
 using namespace juce;
 
-// Audio input for the RECORD card. The Standalone opens the sound card's inputs; in a plugin the input bus
+// Audio input for the SAMPLING card. The Standalone opens the sound card's inputs; in a plugin the input bus
 // starts disabled and the host enables it when it can feed an instrument (otherwise only Lauki's own output
 // can be recorded). The AU (an instrument, aumu) gets no input: auval and most AU hosts expect none.
 AudioProcessor::BusesProperties LaukiProcessor::makeBuses()

@@ -173,7 +173,7 @@ struct Runner : private Timer
                 check (inst->acceptsMidi(), "accepts MIDI");
                 check (inst->getTotalNumOutputChannels() == 2, "stereo output");
                 {
-                    // RECORD card: an optional stereo input that the host can enable; it is never heard
+                    // SAMPLING card: an optional stereo input that the host can enable; it is never heard
                     auto layout = inst->getBusesLayout();
                     const bool hasIn = inst->getBusCount (true) == 1 && layout.getMainInputChannelSet().isDisabled();
                     check (hasIn, "optional audio input, disabled by default");

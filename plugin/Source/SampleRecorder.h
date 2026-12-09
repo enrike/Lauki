@@ -1,4 +1,4 @@
-// Lauki — sample recorder (RECORD card): records an audio input, Lauki's own output or both into a WAV
+// Lauki — sample recorder (SAMPLING card): records an audio input, Lauki's own output or both into a WAV
 // file that becomes a sample of the library. The audio thread only copies into preallocated buffers and
 // hands the frames to a ThreadedWriter (no allocation, no locks it waits for).
 #pragma once
@@ -16,7 +16,7 @@ inline const char* const kRecSourceNames[kNumRecSources] = {
 inline const char* const kRecSourceIds[kNumRecSources] = { "in1", "in2", "in12", "out", "inout" };
 
 constexpr float kRecThresholdOff = -61.0f;   // "Start at" slider minimum = off (record at once)
-constexpr double kRecMaxSeconds = 600.0;      // a recording stops by itself after 10 minutes
+constexpr double kRecMaxSeconds = 60.0;       // a recording stops by itself after 1 minute (owner decision)
 
 class SampleRecorder
 {

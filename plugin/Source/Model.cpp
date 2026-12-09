@@ -261,7 +261,7 @@ void Model::timerCallback()
     if (recorder.reachedLimit() && isRecorderActive())
     {
         stopRecorder();
-        notifyToast ("Recording stopped at the " + String ((int) (kRecMaxSeconds / 60)) + " minute limit.");
+        notifyToast ("Recording stopped at the " + String ((int) kRecMaxSeconds) + " s limit.");
     }
     auto& st = dsp.status;
     const auto serial = st.serial.load (std::memory_order_acquire);
@@ -1103,7 +1103,7 @@ void Model::loadSessionFiles (const Array<File>& files)
                      + (refused > 0 ? " (" + String (refused) + " file(s) are not Lauki sessions)" : String()) + ".");
 }
 
-// ---------------------------------------------------------------- RECORD card
+// ---------------------------------------------------------------- SAMPLING card
 File Model::recordingsFolder() const
 {
     if (recordingsDir != File()) return recordingsDir;

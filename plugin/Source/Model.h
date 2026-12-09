@@ -178,7 +178,7 @@ public:
     void deleteAllSamples();
     int relinkPendingPads();
 
-    // ---- RECORD card (see SampleRecorder.h) ----
+    // ---- SAMPLING card (see SampleRecorder.h) ----
     // Every recording is written to recordingsFolder()/rec-NNN.wav while it records, then loaded into the
     // library like an imported file (sessions and the plugin state find it by its path).
     SampleRecorder recorder;               // its audio side runs in LaukiProcessor::processBlock

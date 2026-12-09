@@ -426,7 +426,7 @@ struct Runner : private Timer
                 m.setPitchGrid (lauki::PitchGrid::Off);
                 { auto* prm = proc->apvts.getParameter ("pitchMin"); prm->setValueNotifyingHost (prm->convertTo0to1 (-12.0f)); }
                 { auto* prm = proc->apvts.getParameter ("pitchMax"); prm->setValueNotifyingHost (prm->convertTo0to1 (12.0f)); }
-                // RECORD card: give the processor an input (the Standalone has one; plugins when the host enables it)
+                // SAMPLING card: give the processor an input (the Standalone has one; plugins when the host enables it)
                 recDir = dir.getChildFile ("recordings");
                 recDir.deleteRecursively();
                 m.recordingsDir = recDir;
@@ -456,7 +456,7 @@ struct Runner : private Timer
             case 13:
             {
                 if (! waitFor (m.library.size() == 1, "recording loaded")) return;
-                if (m.library.empty()) { step = 16; return; }
+                if (m.library.empty()) { step = 18; return; }
                 auto& it = *m.library.front();
                 check (it.name == "rec-001" && File (it.path).getParentDirectory() == recDir, "saved as recordings/rec-001.wav: " + it.path);
                 check (it.data->stereo && std::abs (it.duration - 47 * 512 / 48000.0) < 0.02, "stereo, starts at the crossing (+pre-roll): "
@@ -479,7 +479,7 @@ struct Runner : private Timer
             case 14:
             {
                 if (! waitFor (m.library.size() == 2, "mono recording loaded")) return;
-                if (m.library.size() < 2) { step = 16; return; }
+                if (m.library.size() < 2) { step = 18; return; }
                 auto& it = *m.library.back();
                 check (it.name == "rec-002" && ! it.data->stereo, "Input 2 gives a mono rec-002");
                 // Lauki output, into the selected pad, with the card on screen
@@ -520,11 +520,31 @@ struct Runner : private Timer
                 check (m.getPad (m.pads[20].id)->sampleId == it.id, "Into selected pad on: the selected pad takes it");
                 }
                 m.stopAll();
+                // the 1 minute limit: writing stops at 60 s and the model's timer stops and loads it
+                m.recIntoPad = false;
+                m.setRecThresholdDb (lauki::kRecThresholdOff);
+                m.startRecorder();
+                ++step; return;
+            }
+            case 17:
+                // ~0.6 s of audio per tick, so the writer thread keeps up (as it does in real time)
+                renderInput (60, 0.0f);
+                if (! waitFor (m.recorder.reachedLimit() || ! m.isRecorderActive(), "recording limit")) return;
+                check (std::abs (m.recorder.recordedSeconds() - lauki::kRecMaxSeconds) < 0.001,
+                       "recording stops writing at the limit (" + String (m.recorder.recordedSeconds(), 3) + " s)");
+                m.setRecThresholdDb (-30.0f);
+                m.recIntoPad = true;
+                ++step; return;
+            case 18:
+            {
+                if (! waitFor (m.library.size() == 4, "limit recording loaded")) return;
+                check (! m.isRecorderActive() && m.library.size() == 4
+                       && std::abs (m.library.back()->duration - lauki::kRecMaxSeconds) < 0.001, "at the limit it stops by itself and loads the sample");
                 // state round trip of the card's settings
                 MemoryBlock mb; proc->getStateInformation (mb);
                 LaukiProcessor p3; p3.setStateInformation (mb.getData(), (int) mb.getSize());
                 check (p3.model.recSource() == lauki::RecSource::Output && p3.model.recIntoPad
-                       && std::abs (p3.model.recThresholdDb() + 30.0f) < 0.01f, "RECORD settings kept in the plugin state");
+                       && std::abs (p3.model.recThresholdDb() + 30.0f) < 0.01f, "SAMPLING settings kept in the plugin state");
                 m.deleteAllSamples();
                 render (4, *proc);
                 recDir.deleteRecursively();
