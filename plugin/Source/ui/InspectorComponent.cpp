@@ -316,7 +316,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     recBtn.onClick = [this] { model.toggleRecorder(); };
     addAndMakeVisible (recBtn);
 
-    // Settings
+    // Settings & Sessions
 
     styleLabel (sessionLbl, 11, false, Pal::text2);
     sessionLbl.setTooltip ("Everything: global settings, every pad and the samples used (found by their path, or next to the .json file)");
@@ -679,7 +679,7 @@ void InspectorContent::paint (Graphics& g)
     {
         g.drawText ("PAD CONTROL", cards[1].getX() + 10, cards[1].getY() + 8, 200, 14, Justification::centredLeft);
         g.drawText ("SAMPLING", cards[2].getX() + 10, cards[2].getY() + 8, 200, 14, Justification::centredLeft);
-        g.drawText ("SETTINGS", cards[3].getX() + 10, cards[3].getY() + 8, 200, 14, Justification::centredLeft);
+        g.drawText ("SETTINGS & SESSIONS", cards[3].getX() + 10, cards[3].getY() + 8, 200, 14, Justification::centredLeft);
     }
 }
 
@@ -801,7 +801,7 @@ void InspectorContent::resized()
     cards.push_back ({ x0, top, cw, y - top });
     y += cardGap;
 
-    // ---- Settings
+    // ---- Settings & Sessions
     top = y;
     y += cardPad;
     y += 14 + 6;

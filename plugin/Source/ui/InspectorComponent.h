@@ -1,4 +1,4 @@
-// Lauki — right panel: Pad, Pad Control, Sampling, Settings
+// Lauki — right panel: Pad, Pad Control, Sampling, Settings & Sessions
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -119,7 +119,7 @@ private:
     double lastRecTick = 0;
     bool recBlink = false;
 
-    // Settings card
+    // Settings & Sessions card
     juce::TextButton saveSessBtn { "Save" }, loadSessBtn { "Import" };
     juce::Label sessionLbl { {}, "Session" }, pitchLbl { {}, "Vertical Pitch Range" }, pitchVal, pitchScale;
     ReselectComboBox sessionBox;
