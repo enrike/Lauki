@@ -535,6 +535,9 @@ struct Runner : private Timer
                 check (mx > 0.05f, "it has the loop's sound");
                 check (m.getPad (m.pads[20].id)->sampleId == it.id && m.getPad (m.pads[21].id)->sampleId == it.id
                        && m.getPad (m.pads[22].id)->sampleId == it.id, "Into selected pad on: every selected pad takes it");
+                bool allPlay = true;
+                for (int i : { 20, 21, 22 }) allPlay = allPlay && m.isPadSounding (m.pads[(size_t) i].id);
+                check (allPlay, "...and every selected pad starts playing it");
                 }
                 m.stopAll();
                 // the 1 minute limit: writing stops at 60 s and the model's timer stops and loads it

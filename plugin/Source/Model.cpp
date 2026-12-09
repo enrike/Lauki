@@ -752,6 +752,8 @@ void Model::onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, LoadK
         }
         padsChanged (all);
         if (targets.size() == 1) triggerPadAction (targets.front()->id);
+        else if (kind == LoadKind::RecordingIntoPad)
+            for (auto* p : targets) triggerPadAction (p->id, true);   // every selected pad plays it (forceStart keeps the arming)
         notifyToast (targets.size() > 1 ? "Loaded \"" + added.front()->name + "\" into " + String ((int) targets.size()) + " selected pads"
                                         : "Loaded \"" + added.front()->name + "\" (" + String (added.front()->duration, 2) + "s)");
     }

@@ -86,7 +86,7 @@ SAMPLING
 - The inputs are the ones chosen in Options > Audio/MIDI Settings. In a plugin, the host has to give Lauki an audio input (not every host does it for an instrument); Lauki output can always be recorded. The input is never heard through Lauki.
 - The meter next to the title shows the source's level. Start at (off when all the way left) makes Sample wait until the sound reaches that level (the amber mark on the meter), so the sample starts with the sound; a few milliseconds before it are kept.
 - Sample (or R) starts, and again stops. Each recording is saved at once as Music/Lauki/recordings/rec-001.wav, rec-002.wav... (32-bit float, so nothing clips) and added to the samples: sessions and the DAW find it like any other file. Recordings stop by themselves after 1 minute.
-- Into selected pad off: the recording goes to the next pad you click. On: it goes straight to the selected pad(s), and also to the next pad clicked.
+- Into selected pad off: the recording goes to the next pad you click. On: it goes straight to the selected pad(s), which start playing it, and also to the next pad clicked.
 
 SETTINGS & SESSIONS, TOP BAR
 - Session: Save writes everything to a .json file (named lauki-<sample>-<date>.json, compatible with the web version): settings, every pad and the list of samples in the library. The audio itself is not copied: when a session is loaded its samples are found by their file path or, if they moved, next to the .json file; missing ones are listed and link automatically once you import them. Samples already loaded are not loaded again, so switching sessions is instant.
