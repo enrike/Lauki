@@ -170,6 +170,8 @@ public:
     void setPadReverse (Pad& p, bool on);
     void setPadLoop (Pad& p, bool on);
     void assignSampleToTargets (int sampleId);
+    std::vector<int> soundingOf (const std::vector<Pad*>& targets) const;
+    void restartSounding (const std::vector<int>& ids);
     void populateInitialGrid();
     static std::vector<juce::Point<float>> initialGridSlots();   // initial layout, normalised
 

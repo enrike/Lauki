@@ -596,12 +596,31 @@ void Model::setPadLoop (Pad& p, bool on)
     padsChanged ({ p.id });
 }
 
+// Several pads selected and their sound changes: the ones that were sounding go on with the new sound,
+// the stopped ones stay stopped (owner decision). One selected pad always starts playing it.
+std::vector<int> Model::soundingOf (const std::vector<Pad*>& targets) const
+{
+    std::vector<int> ids;
+    for (auto* p : targets) if (isPadSounding (p->id)) ids.push_back (p->id);
+    return ids;
+}
+
+void Model::restartSounding (const std::vector<int>& ids)
+{
+    for (int id : ids)
+    {
+        stopVoice (id);                 // a one-shot of the old sound ends here
+        triggerPadAction (id, true);    // forceStart: starts it again and keeps an armed sound armed
+    }
+}
+
 void Model::assignSampleToTargets (int sampleId)
 {
     auto targets = targetPads();
     if (targets.empty()) return;
     SampleItem* item = getSample (sampleId);
     if (item != nullptr) lastSelectedSampleId = item->id;
+    const auto sounding = soundingOf (targets);
     std::vector<int> ids;
     for (auto* p : targets)
     {
@@ -616,7 +635,11 @@ void Model::assignSampleToTargets (int sampleId)
     if (item != nullptr)
     {
         if (targets.size() == 1) triggerPadAction (targets.front()->id);
-        else notifyToast ("Assigned \"" + item->name + "\" to " + String ((int) targets.size()) + " selected pads");
+        else
+        {
+            restartSounding (sounding);
+            notifyToast ("Assigned \"" + item->name + "\" to " + String ((int) targets.size()) + " selected pads");
+        }
     }
 }
 
@@ -743,6 +766,7 @@ void Model::onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, LoadK
         auto targets = targetPads();
         armedSampleId = added.front()->id;
         armedSkipPadId = targets.size() == 1 ? targets.front()->id : -1;   // its own auto-play doesn't count
+        const auto sounding = soundingOf (targets);
         for (auto* p : targets)
         {
             if (isPadLooping (p->id)) stopLoop (p->id);
@@ -752,8 +776,8 @@ void Model::onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, LoadK
         }
         padsChanged (all);
         if (targets.size() == 1) triggerPadAction (targets.front()->id);
-        else if (kind == LoadKind::RecordingIntoPad)
-            for (auto* p : targets) triggerPadAction (p->id, true);   // every selected pad plays it (forceStart keeps the arming)
+        else
+            restartSounding (sounding);
         notifyToast (targets.size() > 1 ? "Loaded \"" + added.front()->name + "\" into " + String ((int) targets.size()) + " selected pads"
                                         : "Loaded \"" + added.front()->name + "\" (" + String (added.front()->duration, 2) + "s)");
     }
