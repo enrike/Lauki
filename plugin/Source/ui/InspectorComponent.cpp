@@ -828,16 +828,20 @@ void InspectorContent::resized()
         y += 22;
     }
     sep();
-    bgLbl.setBounds (ix, y, 70, 20);
-    bgHex.setBounds (ix + iw - 54, y, 54, 20);
-    bgBtn.setBounds (ix + iw - 54 - 34, y, 28, 20);
-    y += 20;
+    {
+        // Background (left half) | Hide Guides (right half)
+        const int half = (iw - 6) / 2;
+        const int lw = GlyphArrangement::getStringWidthInt (bgLbl.getFont(), bgLbl.getText()) + 4;
+        bgLbl.setBounds (ix, y, lw, btnH);
+        bgBtn.setBounds (ix + lw + 2, y + 2, 26, btnH - 4);
+        bgHex.setBounds (ix + lw + 32, y, half - lw - 32, btnH);
+        guidesBtn.setBounds (ix + iw - half, y, half, btnH);
+        y += btnH;
+    }
     sep();
     y -= 2;
     row (xfadeRow, false); row (animRow, true);
-    sep();
-    guidesBtn.setBounds (ix, y, iw, btnH);
-    y += btnH + cardPad;
+    y += cardPad - 4;
     cards.push_back ({ x0, top, cw, y - top });
     y += cardGap;
     contentHeight = y;
