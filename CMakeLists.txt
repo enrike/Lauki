@@ -5,7 +5,7 @@ set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum macOS version")
 # Windows: static C++ runtime (no Visual C++ redistributable needed)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(Lauki VERSION 0.2.0 LANGUAGES C CXX)
+project(Lauki VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -47,6 +47,7 @@ juce_add_plugin(Lauki
 set(LAUKI_SOURCES
     plugin/Source/dsp/LaukiDSP.cpp
     plugin/Source/Model.cpp
+    plugin/Source/SampleRecorder.cpp
     plugin/Source/PluginProcessor.cpp
     plugin/Source/PluginEditor.cpp
     plugin/Source/ui/LaukiLookAndFeel.cpp
@@ -69,6 +70,11 @@ set(LAUKI_DEFINITIONS
     JUCE_STRICT_REFCOUNTEDPOINTER=1
     LAUKI_VERSION="${PROJECT_VERSION}")   # shown next to the title (same as the tag, see CLAUDE.md)
 target_compile_definitions(Lauki PUBLIC ${LAUKI_DEFINITIONS} JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
+# Linux Standalone: JACK as well as ALSA, so with PipeWire (pipewire-jack) or jackd Lauki is a client of its own
+# in qpwgraph / Helvum / Carla. JUCE loads libjack at run time (no new dependency); the headers come from libjack-dev.
+if(UNIX AND NOT APPLE)
+    target_compile_definitions(Lauki PUBLIC JUCE_JACK=1)
+endif()
 
 target_link_libraries(Lauki
     PRIVATE

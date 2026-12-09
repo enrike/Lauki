@@ -172,6 +172,32 @@ struct Runner : private Timer
             {
                 check (inst->acceptsMidi(), "accepts MIDI");
                 check (inst->getTotalNumOutputChannels() == 2, "stereo output");
+                {
+                    // SAMPLING card: an optional stereo input that the host can enable; it is never heard
+                    auto layout = inst->getBusesLayout();
+                    const bool hasIn = inst->getBusCount (true) == 1 && layout.getMainInputChannelSet().isDisabled();
+                    check (hasIn, "optional audio input, disabled by default");
+                    auto withIn = layout;
+                    if (hasIn) withIn.inputBuses.getReference (0) = AudioChannelSet::stereo();
+                    const bool enabled = hasIn && inst->setBusesLayout (withIn) && inst->getTotalNumInputChannels() == 2;
+                    check (enabled, "the host can enable the stereo input");
+                    if (enabled)
+                    {
+                        inst->prepareToPlay (48000, 256);
+                        AudioBuffer<float> b (2, 256);
+                        float leak = 0;
+                        for (int k = 0; k < 8; ++k)
+                        {
+                            for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < 256; ++i) b.setSample (ch, i, 0.5f);
+                            MidiBuffer mb;
+                            inst->processBlock (b, mb);
+                            leak = std::max (leak, b.getMagnitude (0, 256));
+                        }
+                        check (leak < 1.0e-6f, "the input does not reach the output");
+                        inst->releaseResources();
+                        inst->setBusesLayout (layout);
+                    }
+                }
                 check (inst->getParameters().size() >= 4, String (inst->getParameters().size()) + " parameters exposed");
                 bool finite = true;
                 for (double sr : { 44100.0, 96000.0, 48000.0 })

@@ -11,6 +11,7 @@
 #include <unordered_map>
 
 #include "dsp/LaukiDSP.h"
+#include "SampleRecorder.h"
 
 namespace lauki
 {
@@ -106,6 +107,7 @@ public:
         virtual void sessionsChanged() {}
         virtual void toast (const juce::String&) {}
         virtual void padFlash (int /*padId*/) {}
+        virtual void recorderChanged() {}                              // started, waiting, stopped, settings
     };
     void addListener (Listener* l) { listeners.add (l); }
     void removeListener (Listener* l) { listeners.remove (l); }
@@ -176,6 +178,23 @@ public:
     void deleteAllSamples();
     int relinkPendingPads();
 
+    // ---- SAMPLING card (see SampleRecorder.h) ----
+    // Every recording is written to recordingsFolder()/rec-NNN.wav while it records, then loaded into the
+    // library like an imported file (sessions and the plugin state find it by its path).
+    SampleRecorder recorder;               // its audio side runs in LaukiProcessor::processBlock
+    bool recIntoPad = false;               // on: the recording goes to the selected pad(s); off: to the next pad clicked
+    RecSource recSource() const { return (RecSource) recorder.source.load(); }
+    void setRecSource (RecSource s);
+    float recThresholdDb() const { return recorder.thresholdDb.load(); }
+    void setRecThresholdDb (float db);     // kRecThresholdOff = start at once
+    bool isRecorderActive() const { return recorder.getState() != SampleRecorder::State::Idle; }
+    void toggleRecorder();
+    void startRecorder();
+    void stopRecorder();
+    juce::File recordingsDir;              // empty = Music/Lauki/recordings (the tests use another folder)
+    juce::File recordingsFolder() const;
+    juce::File nextRecordingFile() const;
+
     // ---- sessions / state ----
     juce::ValueTree toValueTree() const;
     void fromValueTree (const juce::ValueTree& v);
@@ -196,6 +215,7 @@ public:
     void removeSession (int index);                        // from the menu only (the file stays)
 
     void notifySettings() { listeners.call ([] (Listener& l) { l.settingsChanged(); }); }
+    void notifyRecorder() { listeners.call ([] (Listener& l) { l.recorderChanged(); }); }
     void notifySelection() { listeners.call ([] (Listener& l) { l.selectionChanged(); }); }
     void notifyToast (const juce::String& s) { listeners.call ([&s] (Listener& l) { l.toast (s); }); }
 
@@ -207,8 +227,9 @@ private:
     int allocSlot();
     void freeSlot (int s);
     void sendCmd (Command::Type t, int slot, int arg);
-    void loadFilesAsync (juce::Array<juce::File> files, bool userImport);
-    void onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, bool userImport, int numFiles);
+    enum class LoadKind { Restore, User, Recording, RecordingIntoPad };
+    void loadFilesAsync (juce::Array<juce::File> files, LoadKind kind);
+    void onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles);
     SampleItem* findSampleForRef (const SampleRef& ref);
     void restorePads (const juce::var& padsVar, int selectedIndex, bool loadMissing = true,
                       const juce::File& sessionFile = {}, const juce::var& librarySamples = {});

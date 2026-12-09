@@ -1,4 +1,4 @@
-// Lauki — right panel: Pad, Pad Control, Settings & Samples
+// Lauki — right panel: Pad, Pad Control, Sampling, Settings & Samples
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -34,6 +34,22 @@ private:
     int sampleId = 0;
 };
 
+// SAMPLING card meter: the chosen source (one bar if mono), with the Start at level as a white mark
+class RecMeter : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    void update (float peakL, float peakR, bool stereo, float thresholdDb, double dtSec);
+    float heldDb() const { return std::max (chans[0].hold, chans[1].hold); }
+    void paint (juce::Graphics&) override;
+private:
+    struct Ch { float disp = -90, hold = -90; double holdUntil = 0; };
+    Ch chans[2];
+    bool stereo = true;
+    float threshold = -61;
+    juce::String lastKey;
+    float xOf (float db) const;
+};
+
 class InspectorContent : public juce::Component, private Model::Listener
 {
 public:
@@ -58,6 +74,8 @@ private:
     void selectionChanged() override { syncFromModel(); }
     void settingsChanged() override { syncFromModel(); }
     void sessionsChanged() override { rebuildSessions(); }
+    void recorderChanged() override { syncRecorder(); }
+    void syncRecorder();
 
     void rebuildSampleList();
     void rebuildSessions();
@@ -72,8 +90,6 @@ private:
     // Pad card
     juce::Label padTitle, multiLabel;
     Badge loopingTag, reverseTag, sourceBadge;
-    juce::TextEditor nameEdit;
-    juce::TextButton triggerBtn { "Trigger" };
     juce::Label sampleLbl { {}, "Sample" }, regionLbl { {}, "Region (Start / End)" };
     juce::ComboBox sampleBox;
     juce::TextButton fullBtn { "Full" };
@@ -88,6 +104,17 @@ private:
     // Pad Control card
     juce::TextButton newBtn { "+ New Pad" }, killBtn { "Kill Pad" }, moveBtn { "Move (M)" }, stopAllBtn { "Stop All (Esc)" },
                      randBtn { "Scramble" }, resetBtn { "Reset Positions" };
+
+    // Sampling card
+    Badge recBadge;
+    juce::Label recSourceLbl { {}, "Source" }, recStartLbl { {}, "Start at" }, recStartVal;
+    juce::ComboBox recSourceBox;
+    RecMeter recMeter;
+    juce::Slider recThreshold { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+    ToggleRow intoPadRow { juce::Colour (0xff2563eb) };
+    juce::TextButton recBtn;
+    double lastRecTick = 0;
+    bool recBlink = false;
 
     // Settings & Samples card
     juce::Label libCount;

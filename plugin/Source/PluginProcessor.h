@@ -55,6 +55,8 @@ public:
     lauki::Model model { dsp, apvts };
 
 private:
+    static BusesProperties makeBuses();   // stereo out + the SAMPLING card's input
+
     // ---- state from host threads (ixi-juce-guide templates/snippets/TimedMessageLock.h) ----
     void writeState (juce::MemoryBlock&);           // message thread, or with the message thread locked
     void readState (const void* data, int size);    // idem

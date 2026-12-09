@@ -3,8 +3,19 @@
 
 using namespace juce;
 
+// Audio input for the SAMPLING card. The Standalone opens the sound card's inputs; in a plugin the input bus
+// starts disabled and the host enables it when it can feed an instrument (otherwise only Lauki's own output
+// can be recorded). The AU (an instrument, aumu) gets no input: auval and most AU hosts expect none.
+AudioProcessor::BusesProperties LaukiProcessor::makeBuses()
+{
+    auto buses = BusesProperties().withOutput ("Output", AudioChannelSet::stereo(), true);
+    const auto wrapper = PluginHostType::getPluginLoadedAs();
+    if (wrapper == AudioProcessor::wrapperType_AudioUnit) return buses;
+    return buses.withInput ("Input", AudioChannelSet::stereo(), wrapper == AudioProcessor::wrapperType_Standalone);
+}
+
 LaukiProcessor::LaukiProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Output", AudioChannelSet::stereo(), true)),
+    : AudioProcessor (makeBuses()),
       apvts (*this, nullptr, "PARAMS", lauki::createParameterLayout())
 {
     pMaster   = apvts.getRawParameterValue ("masterVolume");
@@ -39,6 +50,7 @@ void LaukiProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     midiEvents.reserve ((size_t) std::max (4096, samplesPerBlock));
     monoScratch.setSize (2, std::max (1, samplesPerBlock) * 2, false, true, false);
     dsp.prepare (sampleRate);
+    model.recorder.prepare (sampleRate, samplesPerBlock);
 }
 
 void LaukiProcessor::releaseResources() {}
@@ -46,13 +58,16 @@ void LaukiProcessor::releaseResources() {}
 bool LaukiProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
-    return out == AudioChannelSet::stereo() || out == AudioChannelSet::mono();
+    const auto in = layouts.getMainInputChannelSet();
+    return (out == AudioChannelSet::stereo() || out == AudioChannelSet::mono())
+        && (in.isDisabled() || in == AudioChannelSet::stereo() || in == AudioChannelSet::mono());
 }
 
 void LaukiProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 {
     ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
+    model.recorder.captureInput (buffer, getTotalNumInputChannels(), n);   // the input is never sent to the output
     for (int ch = 0; ch < buffer.getNumChannels(); ++ch) buffer.clear (ch, 0, n);
 
     // MIDI → positioned events (sample-accurate); no memory allocation
@@ -88,6 +103,7 @@ void LaukiProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         dsp.process (sL, sR, n, p, midiEvents.data(), (int) midiEvents.size());
         for (int i = 0; i < n; ++i) L[i] = 0.5f * (sL[i] + sR[i]);
     }
+    model.recorder.process (L, R, n);
 
     if (recording.load (std::memory_order_relaxed))
     {
