@@ -501,7 +501,7 @@ struct Runner : private Timer
                 // Lauki output, into the selected pad, with the card on screen
                 m.selectPad (m.pads[10].id);
                 m.assignSampleToTargets (m.library.front()->id);   // starts looping
-                m.selectPad (m.pads[20].id);
+                m.setSelection ({ m.pads[20].id, m.pads[21].id, m.pads[22].id }, m.pads[20].id);
                 m.setRecSource (lauki::RecSource::Output);
                 m.setRecThresholdDb (-30.0f);
                 m.recIntoPad = true;
@@ -533,7 +533,8 @@ struct Runner : private Timer
                 check (it.data->stereo && it.duration > 0.6, "Lauki output recorded in stereo (" + String (it.duration, 2) + " s)");
                 float mx = 0; for (auto v : it.data->c0) mx = std::max (mx, std::abs (v));
                 check (mx > 0.05f, "it has the loop's sound");
-                check (m.getPad (m.pads[20].id)->sampleId == it.id, "Into selected pad on: the selected pad takes it");
+                check (m.getPad (m.pads[20].id)->sampleId == it.id && m.getPad (m.pads[21].id)->sampleId == it.id
+                       && m.getPad (m.pads[22].id)->sampleId == it.id, "Into selected pad on: every selected pad takes it");
                 }
                 m.stopAll();
                 // the 1 minute limit: writing stops at 60 s and the model's timer stops and loads it
