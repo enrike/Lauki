@@ -90,8 +90,6 @@ private:
     // Pad card
     juce::Label padTitle, multiLabel;
     Badge loopingTag, reverseTag, sourceBadge;
-    juce::TextEditor nameEdit;
-    juce::TextButton triggerBtn { "Trigger" };
     juce::Label sampleLbl { {}, "Sample" }, regionLbl { {}, "Region (Start / End)" };
     juce::ComboBox sampleBox;
     juce::TextButton fullBtn { "Full" };
@@ -109,7 +107,7 @@ private:
 
     // Sampling card
     Badge recBadge;
-    juce::Label recSourceLbl { {}, "Source" }, recStartLbl { {}, "Start at" }, recStartVal, recDbVal;
+    juce::Label recSourceLbl { {}, "Source" }, recStartLbl { {}, "Start at" }, recStartVal;
     juce::ComboBox recSourceBox;
     RecMeter recMeter;
     juce::Slider recThreshold { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };

@@ -70,6 +70,11 @@ set(LAUKI_DEFINITIONS
     JUCE_STRICT_REFCOUNTEDPOINTER=1
     LAUKI_VERSION="${PROJECT_VERSION}")   # shown next to the title (same as the tag, see CLAUDE.md)
 target_compile_definitions(Lauki PUBLIC ${LAUKI_DEFINITIONS} JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
+# Linux Standalone: JACK as well as ALSA, so with PipeWire (pipewire-jack) or jackd Lauki is a client of its own
+# in qpwgraph / Helvum / Carla. JUCE loads libjack at run time (no new dependency); the headers come from libjack-dev.
+if(UNIX AND NOT APPLE)
+    target_compile_definitions(Lauki PUBLIC JUCE_JACK=1)
+endif()
 
 target_link_libraries(Lauki
     PRIVATE

@@ -191,27 +191,6 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     loopingTag.set ("LOOPING", Badge::Green);
     reverseTag.set (String::fromUTF8 ("\xe2\x97\x80 REV"), Badge::Violet);
 
-    nameEdit.setFont (uiFont (12.0f, true));
-    nameEdit.setColour (TextEditor::textColourId, Pal::dark);
-    nameEdit.setColour (TextEditor::highlightColourId, Pal::blueLt.withAlpha (0.3f));
-    nameEdit.setColour (TextEditor::highlightedTextColourId, Pal::dark);
-    nameEdit.setColour (CaretComponent::caretColourId, Pal::dark);
-    nameEdit.setInputRestrictions (24);
-    nameEdit.setIndents (7, 5);
-    nameEdit.onTextChange = [this]
-    {
-        if (updating) return;
-        const String v = nameEdit.getText();
-        applyToTargets ([&v] (Pad& p) { p.name = v.isNotEmpty() ? v : "Pad " + String (p.id); });
-    };
-    nameEdit.onReturnKey = [this] { unfocusAllComponents(); };
-    nameEdit.onEscapeKey = [this] { unfocusAllComponents(); };
-    addAndMakeVisible (nameEdit);
-
-    setBtnStyle (triggerBtn, BtnStyle::Play);
-    triggerBtn.onClick = [this] { if (auto* p = model.selectedPad()) model.triggerPadAction (p->id); };
-    addAndMakeVisible (triggerBtn);
-
     styleLabel (sampleLbl, 11, false, Pal::text2);
     addAndMakeVisible (sampleLbl);
     sampleBox.setTextWhenNothingSelected (String::fromUTF8 ("\xe2\x80\x94 Choose or import audio \xe2\x80\x94"));
@@ -303,9 +282,6 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     addAndMakeVisible (recSourceBox);
     recMeter.setTooltip ("Level of the source (-60 to +6 dBFS). The amber mark is the Start at level");
     addAndMakeVisible (recMeter);
-    styleLabel (recDbVal, 9, true, Pal::text2, true);
-    recDbVal.setJustificationType (Justification::centredRight);
-    addAndMakeVisible (recDbVal);
     styleLabel (recStartLbl, 11, false, Pal::text2);
     recStartLbl.setTooltip ("Sample waits until the source reaches this level, so the sample starts with the sound. "
                             "All the way left: off, recording starts at once");
@@ -553,7 +529,6 @@ void InspectorContent::syncFromModel()
     {
         padTitle.setText ("PAD #-", dontSendNotification);
         multiLabel.setText ({}, dontSendNotification);
-        nameEdit.setText ({}, false);
         loopingTag.setVisible (false); reverseTag.setVisible (false);
         sourceBadge.set ("No pad", Badge::Grey);
         sampleBox.setSelectedId (1, dontSendNotification);
@@ -565,7 +540,6 @@ void InspectorContent::syncFromModel()
     {
         padTitle.setText ("PAD #" + String (model.padIndex (pad->id)), dontSendNotification);
         multiLabel.setText (targets.size() > 1 ? "(+" + String ((int) targets.size() - 1) + " sel.)" : String(), dontSendNotification);
-        if (! nameEdit.hasKeyboardFocus (true) && nameEdit.getText() != pad->name) nameEdit.setText (pad->name, false);
         const SampleItem* s = model.getSample (pad->sampleId);
         if (s != nullptr) sourceBadge.set (String (s->duration, 2) + "s", Badge::Blue);
         else sourceBadge.set (pad->pending ? "Missing: " + pad->pending->name.substring (0, 18) : "No sample", Badge::Amber);
@@ -629,9 +603,6 @@ void InspectorContent::tick()
         float l = 0, r = 0;
         model.recorder.takePeaks (l, r);
         recMeter.update (l, r, model.recorder.sourceIsStereo (model.recSource()), model.recThresholdDb(), 1.0 / 15.0);
-        const float held = recMeter.heldDb();
-        recDbVal.setText (held <= -60 ? String::fromUTF8 ("-\xe2\x88\x9e") : String (held, 1) + " dB", dontSendNotification);
-        recDbVal.setColour (Label::textColourId, held > 0 ? Pal::redDark : Pal::text2);
         if (now - lastRecTick >= 250)
         {
             lastRecTick = now;
@@ -647,7 +618,7 @@ void InspectorContent::tick()
             }
             else if (st == SampleRecorder::State::Waiting)
             {
-                recBadge.set ("WAITING FOR SIGNAL", Badge::Amber);
+                recBadge.set ("WAITING", Badge::Amber);
                 setBtnStyle (recBtn, BtnStyle::Active);
                 recBtn.setButtonText (String::fromUTF8 ("Waiting\xe2\x80\xa6 (R to cancel)"));
             }
@@ -672,9 +643,6 @@ void InspectorContent::tick()
         lastPadState = state;
         loopingTag.setVisible (looping);
         reverseTag.setVisible (pad != nullptr && pad->reverse);
-        setBtnStyle (triggerBtn, looping ? BtnStyle::Stop : BtnStyle::Play);
-        triggerBtn.setButtonText (looping ? String::fromUTF8 ("\xe2\x96\xa0 Stop")
-                                          : String::fromUTF8 ("\xe2\x96\xb6 ") + (pad != nullptr && pad->loop ? "Start Loop" : "Trigger"));
         resized();
     }
 }
@@ -728,9 +696,6 @@ void InspectorContent::resized()
     if (loopingTag.isVisible()) { loopingTag.setBounds (bx, y, loopingTag.idealWidth(), 15); bx += loopingTag.idealWidth() + 4; }
     if (reverseTag.isVisible()) reverseTag.setBounds (bx, y, reverseTag.idealWidth(), 15);
     y += 15 + 8;
-    triggerBtn.setBounds (ix + iw - 104, y, 104, 26);
-    nameEdit.setBounds (ix, y, iw - 112, 26);
-    y += 26 + 8;
     sampleLbl.setBounds (ix, y, 46, 24);
     sampleBox.setBounds (ix + 52, y, iw - 52, 24);
     y += 24;
@@ -782,12 +747,15 @@ void InspectorContent::resized()
     cards.push_back ({ x0, top, cw, y - top });
     y += 8;
 
-    // ---- Sampling
+    // ---- Sampling: title | meter | status badge (the meter takes the room the widest badge leaves)
     top = y;
     y += 10;
     {
         const int bw = recBadge.idealWidth();
         recBadge.setBounds (ix + iw - bw, y - 1, bw, 16);
+        const int titleW = GlyphArrangement::getStringWidthInt (uiFont (10.0f, true), "SAMPLING") + 10;
+        const int slotW = (int) std::ceil (GlyphArrangement::getStringWidth (monoFont (9.0f), String::fromUTF8 ("\xe2\x97\x8f REC 0:00.0"))) + 14;
+        recMeter.setBounds (ix + titleW, y + 2, iw - titleW - slotW - 8, 10);
     }
     y += 14 + 8;
     {
@@ -795,11 +763,6 @@ void InspectorContent::resized()
         recSourceLbl.setBounds (r.removeFromLeft (52));
         recSourceBox.setBounds (r);
         y += 22 + 8;
-        r = Rectangle<int> (ix, y, iw, 12);
-        recDbVal.setBounds (r.removeFromRight (56));
-        r.removeFromRight (8);
-        recMeter.setBounds (r);
-        y += 12 + 6;
         r = Rectangle<int> (ix, y, iw, 20);
         recStartLbl.setBounds (r.removeFromLeft (52));
         recStartVal.setBounds (r.removeFromRight (56));
