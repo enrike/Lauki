@@ -110,6 +110,7 @@ Model::Model (LaukiDSP& d, AudioProcessorValueTreeState& a) : dsp (d), apvts (a)
 Model::~Model()
 {
     stopTimer();
+    recorder.stop();   // the file stays on disk; it is not loaded any more
     loader.removeAllJobs (true, 5000);
 }
 
@@ -257,6 +258,11 @@ void Model::takePeaks (float& l, float& r)
 
 void Model::timerCallback()
 {
+    if (recorder.reachedLimit() && isRecorderActive())
+    {
+        stopRecorder();
+        notifyToast ("Recording stopped at the " + String ((int) (kRecMaxSeconds / 60)) + " minute limit.");
+    }
     auto& st = dsp.status;
     const auto serial = st.serial.load (std::memory_order_acquire);
     if (serial != lastSerial)
@@ -628,14 +634,14 @@ void Model::importAudioFiles (const Array<File>& filesIn)
     struct NaturalSort { static int compareElements (const File& a, const File& b) { return a.getFileName().compareNatural (b.getFileName()); } };
     NaturalSort sorter;
     files.sort (sorter);
-    loadFilesAsync (files, true);
+    loadFilesAsync (files, LoadKind::User);
 }
 
-void Model::loadFilesAsync (Array<File> files, bool userImport)
+void Model::loadFilesAsync (Array<File> files, LoadKind kind)
 {
     WeakReference<Model> weak (this);
     auto* fmt = &formats;
-    loader.addJob ([weak, files, userImport, fmt]
+    loader.addJob ([weak, files, kind, fmt]
     {
         auto items = std::make_shared<std::vector<std::unique_ptr<SampleItem>>>();
         for (auto& f : files)
@@ -665,15 +671,16 @@ void Model::loadFilesAsync (Array<File> files, bool userImport)
             items->push_back (std::move (item));
         }
         const int numFiles = files.size();
-        MessageManager::callAsync ([weak, items, userImport, numFiles]
+        MessageManager::callAsync ([weak, items, kind, numFiles]
         {
-            if (auto* m = weak.get()) m->onFilesLoaded (std::move (*items), userImport, numFiles);
+            if (auto* m = weak.get()) m->onFilesLoaded (std::move (*items), kind, numFiles);
         });
     });
 }
 
-void Model::onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, bool userImport, int numFiles)
+void Model::onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles)
 {
+    const bool userImport = kind != LoadKind::Restore;
     if (items.empty())
     {
         if (userImport) notifyToast ("Could not decode any audio file.");
@@ -699,7 +706,15 @@ void Model::onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, bool 
 
     lastSelectedSampleId = added.front()->id;
     const int n = (int) added.size();
-    if (numFiles > 1)
+    if (kind == LoadKind::Recording)
+    {
+        // not on any pad yet: the next pad clicked takes it
+        armedSampleId = added.front()->id;
+        armedSkipPadId = -1;
+        padsChanged (all);
+        notifyToast ("Recorded \"" + added.front()->name + "\" (" + String (added.front()->duration, 2) + "s): click a pad to put it there.");
+    }
+    else if (numFiles > 1)
     {
         if (relinked == 0)
         {
@@ -724,6 +739,7 @@ void Model::onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, bool 
     }
     else
     {
+        // one imported file, or a recording "into pad": the selected pad(s) take it, and the next pad clicked too
         auto targets = targetPads();
         armedSampleId = added.front()->id;
         armedSkipPadId = targets.size() == 1 ? targets.front()->id : -1;   // its own auto-play doesn't count
@@ -930,7 +946,7 @@ void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing
     syncPads();
     notifySelection();
     notifySettings();
-    if (! toLoad.isEmpty() && loadMissing) loadFilesAsync (toLoad, false);
+    if (! toLoad.isEmpty() && loadMissing) loadFilesAsync (toLoad, LoadKind::Restore);
     const int n = (int) pads.size();
     String msg = "Session loaded: " + String (n) + " pad" + (n == 1 ? "" : "s");
     if (loadMissing && ! toLoad.isEmpty()) msg << String::fromUTF8 (" \xc2\xb7 loading ") << toLoad.size() << " sample" << (toLoad.size() == 1 ? "" : "s");
@@ -1087,11 +1103,73 @@ void Model::loadSessionFiles (const Array<File>& files)
                      + (refused > 0 ? " (" + String (refused) + " file(s) are not Lauki sessions)" : String()) + ".");
 }
 
+// ---------------------------------------------------------------- RECORD card
+File Model::recordingsFolder() const
+{
+    if (recordingsDir != File()) return recordingsDir;
+    return File::getSpecialLocation (File::userMusicDirectory).getChildFile ("Lauki").getChildFile ("recordings");
+}
+
+File Model::nextRecordingFile() const
+{
+    // rec-001.wav, rec-002.wav...: one more than the highest number in the folder (short names for the pads)
+    int highest = 0;
+    for (const auto& f : recordingsFolder().findChildFiles (File::findFiles, false, "rec-*.wav"))
+        highest = std::max (highest, f.getFileNameWithoutExtension().fromFirstOccurrenceOf ("rec-", false, false).getIntValue());
+    return recordingsFolder().getChildFile ("rec-" + String (highest + 1).paddedLeft ('0', 3) + ".wav").getNonexistentSibling();
+}
+
+void Model::setRecSource (RecSource s)
+{
+    if (isRecorderActive()) return;   // fixed while recording (the file's channels depend on it)
+    recorder.source = jlimit (0, kNumRecSources - 1, (int) s);
+    notifyRecorder();
+}
+
+void Model::setRecThresholdDb (float db)
+{
+    recorder.thresholdDb = jlimit (kRecThresholdOff, 0.0f, db);
+    notifyRecorder();
+}
+
+void Model::toggleRecorder()
+{
+    if (isRecorderActive()) stopRecorder(); else startRecorder();
+}
+
+void Model::startRecorder()
+{
+    const auto src = recSource();
+    if (src != RecSource::Output && recorder.numInputs() == 0)
+    {
+        const String msg ("No audio input: enable one in Options > Audio/MIDI Settings (in a plugin, give Lauki an input in the host)");
+        if (src != RecSource::InputPlusOutput) { notifyToast (msg + ", or record the Lauki output."); return; }
+        notifyToast (msg + ": recording the Lauki output only.");
+    }
+    String error;
+    if (! recorder.start (nextRecordingFile(), error)) { notifyToast ("Cannot record: " + error); return; }
+    notifyRecorder();
+}
+
+void Model::stopRecorder()
+{
+    const bool wasWaiting = recorder.getState() == SampleRecorder::State::Waiting;
+    const File f = recorder.stop();
+    notifyRecorder();
+    if (f.existsAsFile())
+        loadFilesAsync ({ f }, recIntoPad ? LoadKind::RecordingIntoPad : LoadKind::Recording);
+    else if (wasWaiting)
+        notifyToast ("Nothing recorded: the signal never reached the Start at level.");
+}
+
 // ---------------------------------------------------------------- plugin state
 ValueTree Model::toValueTree() const
 {
     ValueTree v ("MODEL");
     v.setProperty ("guidesVisible", guidesVisible, nullptr);
+    v.setProperty ("recSource", kRecSourceIds[(int) recSource()], nullptr);
+    v.setProperty ("recThreshold", recThresholdDb(), nullptr);
+    v.setProperty ("recIntoPad", recIntoPad, nullptr);
     v.setProperty ("session", JSON::toString (toSessionJson(), true), nullptr);
     ValueTree lib ("LIBRARY");
     for (auto& s : library)
@@ -1122,6 +1200,14 @@ void Model::fromValueTree (const ValueTree& v)
 {
     if (! v.hasType ("MODEL")) return;
     guidesVisible = (bool) v.getProperty ("guidesVisible", true);
+    if (! isRecorderActive())
+    {
+        const String id = v.getProperty ("recSource", kRecSourceIds[(int) RecSource::Input12]).toString();
+        for (int i = 0; i < kNumRecSources; ++i) if (id == kRecSourceIds[i]) recorder.source = i;
+    }
+    recorder.thresholdDb = jlimit (kRecThresholdOff, 0.0f, (float) (double) v.getProperty ("recThreshold", kRecThresholdOff));
+    recIntoPad = (bool) v.getProperty ("recIntoPad", false);
+    notifyRecorder();
     if (auto ses = v.getChildWithName ("SESSIONS"); ses.isValid())
     {
         sessions.clear();
@@ -1158,7 +1244,7 @@ void Model::fromValueTree (const ValueTree& v)
         const File f (path);
         if (f.existsAsFile() && ! files.contains (f)) files.add (f);
     }
-    if (! files.isEmpty()) loadFilesAsync (files, false);
+    if (! files.isEmpty()) loadFilesAsync (files, LoadKind::Restore);
 }
 
 } // namespace lauki

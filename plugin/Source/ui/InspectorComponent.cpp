@@ -109,6 +109,69 @@ void RegionEditor::mouseDoubleClick (const MouseEvent&)
     if (onChange) onChange (0, 1);
 }
 
+// ---------------------------------------------------------------- RecMeter
+static constexpr float RM_MIN = -60, RM_MAX = 6, RM_FLOOR = -90, RM_FALL = 22;
+
+float RecMeter::xOf (float db) const
+{
+    return 1.0f + (jlimit (RM_MIN, RM_MAX, db) - RM_MIN) / (RM_MAX - RM_MIN) * ((float) getWidth() - 2.0f);
+}
+
+void RecMeter::update (float pl, float pr, bool st, float thr, double dt)
+{
+    const double now = Time::getMillisecondCounterHiRes();
+    const float lv[2] = { pl > 0 ? 20.0f * std::log10 (pl) : RM_FLOOR, pr > 0 ? 20.0f * std::log10 (pr) : RM_FLOOR };
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& c = chans[i];
+        const float v = std::max (RM_FLOOR, lv[i]);
+        c.disp = v > c.disp ? v : std::max (RM_FLOOR, c.disp - RM_FALL * (float) dt);
+        if (v >= c.hold) { c.hold = v; c.holdUntil = now + 1500; }
+        else if (now > c.holdUntil) c.hold = std::max (c.disp, c.hold - RM_FALL * (float) dt);
+    }
+    stereo = st; threshold = thr;
+    String key;
+    key << (int) st << roundToInt (xOf (thr)) << "|";
+    for (auto& c : chans) key << roundToInt (xOf (c.disp)) << ":" << roundToInt (xOf (c.hold)) << "|";
+    if (key != lastKey) { lastKey = key; repaint(); }
+}
+
+void RecMeter::paint (Graphics& g)
+{
+    const float w = (float) getWidth(), h = (float) getHeight();
+    g.setColour (Colour (0xff171b22));
+    g.fillRoundedRectangle (0, 0, w, h, 2.0f);
+    ColourGradient grad (Colour (0xff15803d), xOf (RM_MIN), 0, Colour (0xffb91c1c), xOf (RM_MAX), 0, false);
+    const std::pair<float, uint32> stops[] = { { -18.f, 0xff22c55e }, { -9.f, 0xffa3e635 }, { -6.f, 0xfffacc15 }, { -3.f, 0xfffb923c }, { 0.f, 0xffef4444 } };
+    for (auto& [db, col] : stops) grad.addColour ((xOf (db) - xOf (RM_MIN)) / (xOf (RM_MAX) - xOf (RM_MIN)), Colour (col));
+    const int rows = stereo ? 2 : 1;
+    const float gap = 2, bh = (h - 2 - gap * (float) (rows - 1)) / (float) rows;
+    for (int i = 0; i < rows; ++i)
+    {
+        const auto& c = chans[i];
+        const float y = 1 + (float) i * (bh + gap);
+        if (c.disp > RM_MIN)
+        {
+            g.setGradientFill (grad);
+            g.fillRect (1.0f, y, xOf (c.disp) - 1.0f, bh);
+        }
+        if (c.hold > RM_MIN)
+        {
+            g.setColour (c.hold > 0 ? Colour (0xffef4444) : Colours::white.withAlpha (0.8f));
+            g.fillRect (xOf (c.hold) - 1.0f, y, 2.0f, bh);
+        }
+    }
+    // 0 dBFS and the Start at level
+    g.setColour (Colours::white.withAlpha (0.25f));
+    g.fillRect (xOf (0) , 1.0f, 1.0f, h - 2);
+    if (threshold > kRecThresholdOff + 0.5f)
+    {
+        const float x = xOf (threshold);
+        g.setColour (Colour (0xfffbbf24));
+        g.fillRect (x - 1.0f, 0.0f, 2.0f, h);
+    }
+}
+
 // ---------------------------------------------------------------- InspectorContent
 static void styleLabel (Label& l, float size, bool bold, Colour c, bool mono = false)
 {
@@ -223,6 +286,48 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     randBtn.onClick = [this] { arena.randomise(); };
     resetBtn.onClick = [this] { model.resetPadPositions(); };
     for (auto* b : { &newBtn, &killBtn, &moveBtn, &stopAllBtn, &randBtn, &resetBtn }) addAndMakeVisible (b);
+
+    // Record
+    addAndMakeVisible (recBadge);
+    recBadge.setTooltip ("Recordings are saved in " + model.recordingsFolder().getFullPathName() + " and added to the samples");
+    styleLabel (recSourceLbl, 11, false, Pal::text2);
+    addAndMakeVisible (recSourceLbl);
+    for (int i = 0; i < kNumRecSources; ++i) recSourceBox.addItem (kRecSourceNames[i], i + 1);
+    recSourceBox.setTooltip ("What to record: an audio input (Options > Audio/MIDI Settings; in a plugin, the host's input), "
+                             "Lauki's own output, or both mixed");
+    recSourceBox.onChange = [this]
+    {
+        if (updating || recSourceBox.getSelectedId() < 1) return;
+        model.setRecSource ((RecSource) (recSourceBox.getSelectedId() - 1));
+    };
+    addAndMakeVisible (recSourceBox);
+    recMeter.setTooltip ("Level of the source (-60 to +6 dBFS). The amber mark is the Start at level");
+    addAndMakeVisible (recMeter);
+    styleLabel (recDbVal, 9, true, Pal::text2, true);
+    recDbVal.setJustificationType (Justification::centredRight);
+    addAndMakeVisible (recDbVal);
+    styleLabel (recStartLbl, 11, false, Pal::text2);
+    recStartLbl.setTooltip ("Rec waits until the source reaches this level, so the sample starts with the sound. "
+                            "All the way left: off, recording starts at once");
+    addAndMakeVisible (recStartLbl);
+    recThreshold.setRange (kRecThresholdOff, 0.0, 1.0);
+    recThreshold.setDoubleClickReturnValue (true, kRecThresholdOff);
+    recThreshold.setTooltip (recStartLbl.getTooltip());
+    recThreshold.onValueChange = [this]
+    {
+        if (updating) return;
+        model.setRecThresholdDb ((float) recThreshold.getValue());
+    };
+    addAndMakeVisible (recThreshold);
+    styleLabel (recStartVal, 10, true, Pal::text2, true);
+    recStartVal.setJustificationType (Justification::centredRight);
+    addAndMakeVisible (recStartVal);
+    initRow (intoPadRow, "Into selected pad", "On: the new recording goes to the selected pad(s) at once. "
+                                              "Off: it waits for the next pad you click");
+    intoPadRow.seg.onChange = [this] (bool on) { model.recIntoPad = on; syncRecorder(); };
+    recBtn.setTooltip ("Start / stop recording (R)");
+    recBtn.onClick = [this] { model.toggleRecorder(); };
+    addAndMakeVisible (recBtn);
 
     // Settings & Samples
     styleLabel (libCount, 9, false, Pal::faint, true);
@@ -354,6 +459,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     model.addListener (this);
     rebuildSampleList();
     rebuildSessions();
+    syncRecorder();
     setSize (300, 800);
     resized();
     syncFromModel();
@@ -499,8 +605,65 @@ void InspectorContent::setMoveMode (bool on)
     setBtnStyle (moveBtn, on ? BtnStyle::Active : BtnStyle::Normal);
 }
 
+void InspectorContent::syncRecorder()
+{
+    const ScopedValueSetter<bool> svs (updating, true);
+    const bool active = model.isRecorderActive();
+    recSourceBox.setSelectedId ((int) model.recSource() + 1, dontSendNotification);
+    recSourceBox.setEnabled (! active);
+    const float thr = model.recThresholdDb();
+    recThreshold.setValue (thr, dontSendNotification);
+    recStartVal.setText (thr <= kRecThresholdOff + 0.5f ? String ("off") : String (roundToInt (thr)) + " dB", dontSendNotification);
+    intoPadRow.seg.setOn (model.recIntoPad);
+    intoPadRow.pill.set (model.recIntoPad ? "SELECTED PAD" : "NEXT PAD CLICKED", model.recIntoPad ? Badge::Blue : Badge::Grey);
+    lastRecTick = 0;
+    tick();
+    resized();
+}
+
 void InspectorContent::tick()
 {
+    {
+        // RECORD card: meter, state, time (the button blinks twice a second while recording)
+        const double now = Time::getMillisecondCounterHiRes();
+        float l = 0, r = 0;
+        model.recorder.takePeaks (l, r);
+        recMeter.update (l, r, model.recorder.sourceIsStereo (model.recSource()), model.recThresholdDb(), 1.0 / 15.0);
+        const float held = recMeter.heldDb();
+        recDbVal.setText (held <= -60 ? String::fromUTF8 ("-\xe2\x88\x9e") : String (held, 1) + " dB", dontSendNotification);
+        recDbVal.setColour (Label::textColourId, held > 0 ? Pal::redDark : Pal::text2);
+        if (now - lastRecTick >= 250)
+        {
+            lastRecTick = now;
+            const auto st = model.recorder.getState();
+            const double secs = model.recorder.recordedSeconds();
+            const String t = String ((int) secs / 60) + ":" + String (std::fmod (secs, 60.0), 1).paddedLeft ('0', 4);
+            recBlink = ! recBlink;
+            if (st == SampleRecorder::State::Recording)
+            {
+                recBadge.set (String::fromUTF8 ("\xe2\x97\x8f REC ") + t, Badge::Red);
+                setBtnStyle (recBtn, BtnStyle::Rec);
+                recBtn.setButtonText (String::fromUTF8 (recBlink ? "\xe2\x96\xa0 " : "   ") + "Stop (R)");
+            }
+            else if (st == SampleRecorder::State::Waiting)
+            {
+                recBadge.set ("WAITING FOR SIGNAL", Badge::Amber);
+                setBtnStyle (recBtn, BtnStyle::Active);
+                recBtn.setButtonText (String::fromUTF8 ("Waiting\xe2\x80\xa6 (R to cancel)"));
+            }
+            else
+            {
+                recBadge.set ("READY", Badge::Grey);
+                setBtnStyle (recBtn, BtnStyle::Danger);
+                recBtn.setButtonText (String::fromUTF8 ("\xe2\x97\x8f Rec (R)"));
+            }
+            const int bw = recBadge.idealWidth();
+            if (recBadge.getWidth() != bw && ! cards.empty())
+                recBadge.setBounds (recBadge.getRight() - bw, recBadge.getY(), bw, recBadge.getHeight());
+            recBtn.repaint();
+        }
+    }
+
     Pad* pad = model.selectedPad();
     const bool looping = pad != nullptr && model.isPadLooping (pad->id);
     const int state = pad == nullptr ? 0 : (looping ? 1 : (pad->loop ? 2 : 3)) + (pad->reverse ? 10 : 0);
@@ -535,10 +698,11 @@ void InspectorContent::paint (Graphics& g)
     g.drawText ("+36", sr, Justification::centredRight);
     g.setColour (Pal::muted);
     g.setFont (uiFont (10.0f, true));
-    if (cards.size() >= 3)
+    if (cards.size() >= 4)
     {
         g.drawText ("PAD CONTROL", cards[1].getX() + 10, cards[1].getY() + 10, 200, 14, Justification::centredLeft);
-        g.drawText ("SETTINGS & SAMPLES", cards[2].getX() + 10, cards[2].getY() + 10, 200, 14, Justification::centredLeft);
+        g.drawText ("RECORD", cards[2].getX() + 10, cards[2].getY() + 10, 200, 14, Justification::centredLeft);
+        g.drawText ("SETTINGS & SAMPLES", cards[3].getX() + 10, cards[3].getY() + 10, 200, 14, Justification::centredLeft);
     }
 }
 
@@ -615,6 +779,40 @@ void InspectorContent::resized()
     grid2 (moveBtn, stopAllBtn);
     grid2 (randBtn, resetBtn);
     y += 2;
+    cards.push_back ({ x0, top, cw, y - top });
+    y += 8;
+
+    // ---- Record
+    top = y;
+    y += 10;
+    {
+        const int bw = recBadge.idealWidth();
+        recBadge.setBounds (ix + iw - bw, y - 1, bw, 16);
+    }
+    y += 14 + 8;
+    {
+        auto r = Rectangle<int> (ix, y, iw, 22);
+        recSourceLbl.setBounds (r.removeFromLeft (52));
+        recSourceBox.setBounds (r);
+        y += 22 + 8;
+        r = Rectangle<int> (ix, y, iw, 12);
+        recDbVal.setBounds (r.removeFromRight (56));
+        r.removeFromRight (8);
+        recMeter.setBounds (r);
+        y += 12 + 6;
+        r = Rectangle<int> (ix, y, iw, 20);
+        recStartLbl.setBounds (r.removeFromLeft (52));
+        recStartVal.setBounds (r.removeFromRight (56));
+        r.removeFromRight (8);
+        recThreshold.setBounds (r);
+        y += 20;
+    }
+    sep();
+    y -= 4;
+    row (intoPadRow, false);
+    y += 2;
+    recBtn.setBounds (ix, y, iw, 28);
+    y += 28 + 10;
     cards.push_back ({ x0, top, cw, y - top });
     y += 8;
 

@@ -43,7 +43,7 @@ struct Runner : private Timer
     AudioBuffer<float> buf { 2, 512 };
     MidiBuffer midi;
     int step = 0, waited = 0, gridTicks = 0;
-    File wavA, wavB, rec;
+    File wavA, wavB, rec, recDir;
     MemoryBlock state;
     std::function<void()> onDone;
     File sessDir, sessFile;
@@ -60,6 +60,22 @@ struct Runner : private Timer
         }
         return (float) std::sqrt (sum / std::max (1, n));
     }
+
+    // input in the buffer (a 220 Hz sine, both channels) then processBlock, as a host with an audio input does
+    void renderInput (int blocks, float amp)
+    {
+        for (int b = 0; b < blocks; ++b)
+        {
+            for (int i = 0; i < buf.getNumSamples(); ++i, ++inPhase)
+            {
+                const float v = amp * std::sin (2.0f * MathConstants<float>::pi * 220.0f * (float) inPhase / 48000.0f);
+                buf.setSample (0, i, v); buf.setSample (1, i, v);
+            }
+            proc->processBlock (buf, midi);
+            midi.clear();
+        }
+    }
+    int64 inPhase = 0;
 
     void start()
     {
@@ -407,6 +423,111 @@ struct Runner : private Timer
             case 12:
                 if (! waitFor (++gridTicks > 6, "harmonic grid on screen")) return;
                 snapshot ("editor_grid_harmonic.png");
+                m.setPitchGrid (lauki::PitchGrid::Off);
+                { auto* prm = proc->apvts.getParameter ("pitchMin"); prm->setValueNotifyingHost (prm->convertTo0to1 (-12.0f)); }
+                { auto* prm = proc->apvts.getParameter ("pitchMax"); prm->setValueNotifyingHost (prm->convertTo0to1 (12.0f)); }
+                // RECORD card: give the processor an input (the Standalone has one; plugins when the host enables it)
+                recDir = dir.getChildFile ("recordings");
+                recDir.deleteRecursively();
+                m.recordingsDir = recDir;
+                proc->releaseResources();
+                check (proc->getBus (true, 0) != nullptr && proc->getBus (true, 0)->enable (true), "input bus can be enabled");
+                check (proc->getTotalNumInputChannels() == 2, "stereo input");
+                proc->prepareToPlay (48000, 512);
+                renderInput (1, 0.0f);      // the recorder learns how many inputs there are
+                m.setRecSource (lauki::RecSource::Input12);
+                m.setRecThresholdDb (-30.0f);
+                m.startRecorder();
+                check (m.recorder.getState() == lauki::SampleRecorder::State::Waiting, "with Start at: Rec waits for the signal");
+                renderInput (10, 0.001f);   // -60 dB: below Start at
+                check (m.recorder.getState() == lauki::SampleRecorder::State::Waiting && m.recorder.recordedSeconds() == 0.0,
+                       "quiet input: still waiting, nothing written");
+                renderInput (47, 0.5f);     // ~0.5 s of sound
+                check (m.recorder.getState() == lauki::SampleRecorder::State::Recording, "the signal crosses Start at: recording");
+                {
+                    float l = 0, r = 0; m.recorder.takePeaks (l, r);
+                    check (l > 0.4f && l < 0.6f, "recorder meter reads the input (" + String (l, 2) + ")");
+                }
+                // the input is never heard
+                check (std::abs (buf.getSample (0, 100)) < 1.0e-6f, "the input does not reach the output");
+                m.stopRecorder();
+                check (! m.isRecorderActive(), "stopped");
+                ++step; return;
+            case 13:
+            {
+                if (! waitFor (m.library.size() == 1, "recording loaded")) return;
+                if (m.library.empty()) { step = 16; return; }
+                auto& it = *m.library.front();
+                check (it.name == "rec-001" && File (it.path).getParentDirectory() == recDir, "saved as recordings/rec-001.wav: " + it.path);
+                check (it.data->stereo && std::abs (it.duration - 47 * 512 / 48000.0) < 0.02, "stereo, starts at the crossing (+pre-roll): "
+                       + String (it.duration, 3) + " s");
+                check (it.data->c0[0] > 0.3f || std::abs (it.data->c0[(size_t) (0.01 * 48000) + 2]) > 0.0f, "begins with the sound (pre-roll kept)");
+                check (m.armedSampleId == it.id, "Into selected pad off: armed for the next pad clicked");
+                const int padId = m.pads[3].id;
+                m.triggerPadAction (padId);
+                check (m.getPad (padId)->sampleId == it.id, "the next pad clicked takes the recording");
+                m.stopAll();
+                // mono source
+                m.setRecThresholdDb (lauki::kRecThresholdOff);
+                m.setRecSource (lauki::RecSource::Input2);
+                m.startRecorder();
+                check (m.recorder.getState() == lauki::SampleRecorder::State::Recording, "Start at off: records at once");
+                renderInput (20, 0.25f);
+                m.stopRecorder();
+                ++step; return;
+            }
+            case 14:
+            {
+                if (! waitFor (m.library.size() == 2, "mono recording loaded")) return;
+                if (m.library.size() < 2) { step = 16; return; }
+                auto& it = *m.library.back();
+                check (it.name == "rec-002" && ! it.data->stereo, "Input 2 gives a mono rec-002");
+                // Lauki output, into the selected pad, with the card on screen
+                m.selectPad (m.pads[10].id);
+                m.assignSampleToTargets (m.library.front()->id);   // starts looping
+                m.selectPad (m.pads[20].id);
+                m.setRecSource (lauki::RecSource::Output);
+                m.setRecThresholdDb (-30.0f);
+                m.recIntoPad = true;
+                m.notifyRecorder();
+                m.startRecorder();
+                renderInput (60, 0.0f);
+                gridTicks = 0;
+                ++step; return;
+            }
+            case 15:
+                renderInput (2, 0.0f);
+                if (! waitFor (++gridTicks > 40, "record card on screen")) return;
+                snapshot ("editor_recording.png");
+                if (shots != File())
+                {
+                    auto img = editor->createComponentSnapshot (editor->getLocalBounds(), true, 2.0f);
+                    FileOutputStream os (shots.getChildFile ("editor_recording_2x.png"));
+                    os.setPosition (0); os.truncate();
+                    PNGImageFormat().writeImageToStream (img, os);
+                }
+                m.stopRecorder();
+                ++step; return;
+            case 16:
+            {
+                if (! waitFor (m.library.size() == 3, "output recording loaded")) return;
+                if (m.library.size() == 3)
+                {
+                auto& it = *m.library.back();
+                check (it.data->stereo && it.duration > 0.6, "Lauki output recorded in stereo (" + String (it.duration, 2) + " s)");
+                float mx = 0; for (auto v : it.data->c0) mx = std::max (mx, std::abs (v));
+                check (mx > 0.05f, "it has the loop's sound");
+                check (m.getPad (m.pads[20].id)->sampleId == it.id, "Into selected pad on: the selected pad takes it");
+                }
+                m.stopAll();
+                // state round trip of the card's settings
+                MemoryBlock mb; proc->getStateInformation (mb);
+                LaukiProcessor p3; p3.setStateInformation (mb.getData(), (int) mb.getSize());
+                check (p3.model.recSource() == lauki::RecSource::Output && p3.model.recIntoPad
+                       && std::abs (p3.model.recThresholdDb() + 30.0f) < 0.01f, "RECORD settings kept in the plugin state");
+                m.deleteAllSamples();
+                render (4, *proc);
+                recDir.deleteRecursively();
                 sessDir.deleteRecursively();
                 editor.reset();
                 proc2.reset();
@@ -414,6 +535,7 @@ struct Runner : private Timer
                 stopTimer();
                 if (onDone) onDone();
                 return;
+            }
             default: return;
         }
     }

@@ -47,6 +47,7 @@ juce_add_plugin(Lauki
 set(LAUKI_SOURCES
     plugin/Source/dsp/LaukiDSP.cpp
     plugin/Source/Model.cpp
+    plugin/Source/SampleRecorder.cpp
     plugin/Source/PluginProcessor.cpp
     plugin/Source/PluginEditor.cpp
     plugin/Source/ui/LaukiLookAndFeel.cpp

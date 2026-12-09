@@ -1,6 +1,7 @@
 // Lauki — Standalone application (JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP).
 // Same as JUCE's StandaloneFilterApp, but the window's "Options" menu only has "Audio/MIDI Settings...":
 // saving and loading the state is done with the Session section of the panel (which keeps everything).
+// The audio input is never muted (it only feeds the RECORD card, never the output).
 // The plugins (VST3, LV2) are not affected.
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -64,8 +65,12 @@ public:
        #else
         const juce::Array<juce::StandalonePluginHolder::PluginInOuts> channelConfig;
        #endif
-        return std::make_unique<juce::StandalonePluginHolder> (appProperties.getUserSettings(), false, juce::String{},
-                                                               nullptr, channelConfig, false);
+        auto holder = std::make_unique<juce::StandalonePluginHolder> (appProperties.getUserSettings(), false, juce::String{},
+                                                                      nullptr, channelConfig, false);
+        // JUCE mutes the input of a plugin with inputs and outputs "to avoid a feedback loop". Lauki never sends
+        // its input to the output (the input only feeds the RECORD card), so there is no loop: keep it open.
+        holder->getMuteInputValue().setValue (false);
+        return holder;
     }
 
     void initialise (const juce::String&) override
