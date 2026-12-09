@@ -316,10 +316,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     recBtn.onClick = [this] { model.toggleRecorder(); };
     addAndMakeVisible (recBtn);
 
-    // Settings & Samples
-    styleLabel (libCount, 9, false, Pal::faint, true);
-    libCount.setJustificationType (Justification::centredRight);
-    addAndMakeVisible (libCount);
+    // Settings
 
     styleLabel (sessionLbl, 11, false, Pal::text2);
     sessionLbl.setTooltip ("Everything: global settings, every pad and the samples used (found by their path, or next to the .json file)");
@@ -482,8 +479,6 @@ void InspectorContent::rebuildSampleList()
     sampleBox.addItem (String::fromUTF8 ("\xe2\x80\x94 Choose or import audio \xe2\x80\x94"), 1);
     for (auto& s : model.library)
         sampleBox.addItem (s->name + " (" + String (s->duration, 2) + "s)", s->id + 1);
-    const int n = (int) model.library.size();
-    libCount.setText (String (n) + " loaded", dontSendNotification);
     updateSampleButtons();
 }
 
@@ -684,7 +679,7 @@ void InspectorContent::paint (Graphics& g)
     {
         g.drawText ("PAD CONTROL", cards[1].getX() + 10, cards[1].getY() + 8, 200, 14, Justification::centredLeft);
         g.drawText ("SAMPLING", cards[2].getX() + 10, cards[2].getY() + 8, 200, 14, Justification::centredLeft);
-        g.drawText ("SETTINGS & SAMPLES", cards[3].getX() + 10, cards[3].getY() + 8, 200, 14, Justification::centredLeft);
+        g.drawText ("SETTINGS", cards[3].getX() + 10, cards[3].getY() + 8, 200, 14, Justification::centredLeft);
     }
 }
 
@@ -806,10 +801,9 @@ void InspectorContent::resized()
     cards.push_back ({ x0, top, cw, y - top });
     y += cardGap;
 
-    // ---- Settings & Samples
+    // ---- Settings
     top = y;
     y += cardPad;
-    libCount.setBounds (ix + iw - 116, y, 116, 14);    // library size, right of the card title
     y += 14 + 6;
     {
         // same layout as Slicer: Session | menu | x | Save | Import, then new session / reset to default
