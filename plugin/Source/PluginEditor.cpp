@@ -390,7 +390,8 @@ void LaukiEditor::openFiles (const Array<File>& files)
 void LaukiEditor::chooseSamples()
 {
     chooser = std::make_unique<FileChooser> ("Load Sample(s)", File::getSpecialLocation (File::userMusicDirectory),
-                                             "*.wav;*.mp3;*.ogg;*.flac;*.aiff;*.aif;*.m4a;*.aac");
+                                             "*.wav;*.mp3;*.ogg;*.flac;*.aiff;*.aif;*.m4a;*.aac;*.opus;*.webm;"
+                                             "*.WAV;*.MP3;*.OGG;*.FLAC;*.AIFF;*.AIF;*.M4A;*.AAC;*.OPUS;*.WEBM");
     SafePointer<LaukiEditor> safe (this);
     chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectMultipleItems,
                           [safe] (const FileChooser& fc)
@@ -425,7 +426,7 @@ void LaukiEditor::saveSession()
 
 void LaukiEditor::loadSession()
 {
-    chooser = std::make_unique<FileChooser> ("Load session(s)", File::getSpecialLocation (File::userDocumentsDirectory), "*.json");
+    chooser = std::make_unique<FileChooser> ("Load session(s)", File::getSpecialLocation (File::userDocumentsDirectory), "*.json;*.JSON");
     SafePointer<LaukiEditor> safe (this);
     chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectMultipleItems,
                           [safe] (const FileChooser& fc)
