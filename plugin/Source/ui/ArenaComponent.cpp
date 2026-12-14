@@ -396,7 +396,7 @@ void ArenaComponent::paintPad (Graphics& g, const Pad& p, double now)
 
     // the pad's own border shows its state only (green = looping); the selection is a separate frame
     const Colour line = looping ? Pal::green : Pal::dark;
-    const float lw = looping ? 2.0f : 1.5f;
+    const float lw = 1.0f;   // owner decision: 1 px, looping or not
     g.setColour (line);
     g.drawRect (body.reduced (lw * 0.5f - 0.0001f).expanded (lw * 0.5f), lw);
 
