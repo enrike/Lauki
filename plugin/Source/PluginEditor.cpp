@@ -74,7 +74,7 @@ MOVING PADS
 
 SELECTING
 - Click selects a pad. Shift / Ctrl / Cmd + click adds or removes pads; drag on empty space to box-select (with those keys it adds to the selection).
-- Changes in the right panel apply to every selected pad. In move mode, selected pads move together.
+- Selected pads have a blue frame around them. Changes in the right panel apply to every selected pad. In move mode, selected pads move together.
 - Del or Backspace removes the selected pads.
 
 PAD PANEL
