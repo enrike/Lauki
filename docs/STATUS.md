@@ -80,6 +80,7 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
 - v0.3.0: SAMPLING card (record input / Lauki output as a sample), optional input bus, compact right panel, JACK on Linux, sample buttons in the Pad card.
 - v0.3.1: help text for the sample buttons, several selected pads keep playing with a new sound, pad flash and ring on every start (loops too), upper-case extensions in the file dialogs.
 - CI: the Windows runner no longer has `unzip`, so the v0.3.1 tag build failed at pluginval (tests had passed). pluginval is now extracted with `7z` on Windows.
+- Selection mark shared by every ixi app (ixi-juce-guide §3, from the Circles session, owner decision): a selected pad gets a separate 1 px blue (#2563eb) frame 3 px outside it with a 1 px white line just inside; the pad border no longer turns red and only shows its state (green = looping, dark otherwise), 1 px in both cases (owner decision; it was 1.5 px, 2 px looping). Selected pads are drawn on top, as before.
 
 - AU on macOS (as in Slicer and the guide): `AU_MAIN_TYPE kAudioUnitType_MusicDevice` (instrument, `aumu Lauk Ixia`); signed/notarized with the rest (`packaging/macos-sign.sh`); CI checks it is universal (`lipo`) and runs `auval -strict` on it. LV2 stays on all three platforms (Lauki's choice; Slicer builds LV2 on Linux only). README: install path and the quarantine command include the AU.
 

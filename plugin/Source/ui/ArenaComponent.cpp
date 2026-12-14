@@ -289,8 +289,9 @@ void ArenaComponent::paint (Graphics& g)
     {
         // remember where every pad is on screen, so that moving it later also clears its old place
         lastRects[p.id] = padRect (p, 12.0f);
-        if (! clip.intersects (padRect (p, flashes.count (p.id) ? 12.0f : 0.0f))) continue;
-        if (model.selectedIds.count (p.id) || p.id == model.selectedPadId) { top.push_back (&p); continue; }
+        const bool selected = model.selectedIds.count (p.id) || p.id == model.selectedPadId;
+        if (! clip.intersects (padRect (p, flashes.count (p.id) ? 12.0f : (selected ? 4.0f : 0.0f)))) continue;
+        if (selected) { top.push_back (&p); continue; }
         paintPad (g, p, now);
     }
     for (auto* p : top) paintPad (g, *p, now);
@@ -393,10 +394,21 @@ void ArenaComponent::paintPad (Graphics& g, const Pad& p, double now)
         g.strokePath (shackle, PathStrokeType (1.1f));
     }
 
-    const Colour line = sel ? Pal::red : (looping ? Pal::green : Pal::dark);
-    const float lw = sel || looping ? 2.0f : 1.5f;
+    // the pad's own border shows its state only (green = looping); the selection is a separate frame
+    const Colour line = looping ? Pal::green : Pal::dark;
+    const float lw = 1.0f;   // owner decision: 1 px, looping or not
     g.setColour (line);
     g.drawRect (body.reduced (lw * 0.5f - 0.0001f).expanded (lw * 0.5f), lw);
+
+    if (sel)
+    {
+        // selection mark shared by every ixi app (ixi-juce-guide §3): 1 px blue frame 3 px outside the
+        // pad, with a 1 px white line just inside it so it reads on any background
+        g.setColour (Colour (0xff2563eb));
+        g.drawRect (r.expanded (3.0f), 1.0f);
+        g.setColour (Colours::white);
+        g.drawRect (r.expanded (2.0f), 1.0f);
+    }
 
     if (flashAge >= 0 && flashAge < RING_MS)
     {
