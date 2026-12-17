@@ -80,10 +80,8 @@ void VuMeter::paint (Graphics& g)
 // ---------------------------------------------------------------- TopBar
 TopBar::TopBar (LaukiProcessor& p) : proc (p)
 {
-    site.setFont (uiFont (11.0f), false);
-    site.setColour (HyperlinkButton::textColourId, Pal::muted);
-    addAndMakeVisible (site);
-    ixiLogo = ImageCache::getFromMemory (BinaryData::ixi_logo_png, BinaryData::ixi_logo_pngSize);
+    logo = std::make_unique<ixi::ui::LogoLink> (ImageCache::getFromMemory (BinaryData::ixi_logo_png, BinaryData::ixi_logo_pngSize));
+    addAndMakeVisible (*logo);
     moveBadge.set (String::fromUTF8 ("\xe2\x97\x8f MOVE MODE ON"), Badge::Amber);
     addChildComponent (moveBadge);
     stateBadge.set ("idle", Badge::Grey);
@@ -98,8 +96,8 @@ TopBar::TopBar (LaukiProcessor& p) : proc (p)
         b->onClick = [this] { vu.resetMax(); shownL = shownR = {}; updatePeakButtons(); };
         addAndMakeVisible (*b);
     }
-    volLabel.setFont (uiFont (10.0f, true));
-    volValue.setFont (monoFont (10.0f, true));
+    volLabel.setFont (uiFont (10.0f));
+    volValue.setFont (monoFont (10.0f));
     volValue.setJustificationType (Justification::centredRight);
     addAndMakeVisible (volLabel);
     addAndMakeVisible (volValue);
@@ -115,8 +113,9 @@ TopBar::TopBar (LaukiProcessor& p) : proc (p)
     helpBtn.setTooltip ("Quick help (H or ?)");
     helpBtn.onClick = [this] { if (onHelp) onHelp(); };
     panelBtn.setTooltip ("Show or hide the right inspector panel");
+    panelBtn.setIcon (ixi::ui::panelIcon);
     panelBtn.onClick = [this] { if (onToggleInspector) onToggleInspector(); };
-    for (auto* b : { &recBtn, &helpBtn, &panelBtn }) addAndMakeVisible (*b);
+    for (auto* b : { (Component*) &recBtn, (Component*) &helpBtn, (Component*) &panelBtn }) addAndMakeVisible (*b);
     updatePeakButtons();
 }
 
@@ -183,13 +182,10 @@ void TopBar::paint (Graphics& g)
     // title
     g.setColour (Pal::text);
     g.setFont (uiFont (14.0f, true));
-    g.drawText ("Lauki", 14, 0, 50, getHeight(), Justification::centredLeft);
+    g.drawText ("Lauki", 14, 0, titleW, getHeight(), Justification::centredLeft);
     g.setColour (Pal::muted);
     g.setFont (uiFont (11.0f));
-    g.drawText ("v" + String (LAUKI_VERSION), 58, 0, 50, getHeight(), Justification::centredLeft);   // from CMake, as in Slicer
-    // ixi logo (next to the site link, as in the web version)
-    if (ixiLogo.isValid() && ! logoArea.isEmpty())
-        g.drawImage (ixiLogo, logoArea.toFloat(), RectanglePlacement::centred);
+    g.drawText ("v" + String (LAUKI_VERSION), 14 + titleW, 0, versionW, getHeight(), Justification::centredLeft);   // from CMake, as in Slicer
     // master box
     g.setColour (Colours::white); g.fillRoundedRectangle (masterBox.toFloat(), 4.0f);
     g.setColour (Pal::border); g.drawRoundedRectangle (masterBox.toFloat().reduced (0.5f), 4.0f, 1.0f);
@@ -206,9 +202,8 @@ void TopBar::paint (Graphics& g)
 void TopBar::resized()
 {
     auto r = getLocalBounds().reduced (14, 0).withTrimmedBottom (1);
-    const int h = 26, y = (getHeight() - h) / 2;
     auto place = [&] (Component& c, int w, int ch = 26) { c.setBounds (r.removeFromRight (w).withSizeKeepingCentre (w, ch)); r.removeFromRight (8); };
-    place (panelBtn, 92);
+    place (panelBtn, 104);
     place (helpBtn, 52);
     place (recBtn, 128);
     // master box: [status][vu][L][R][Vol slider value]
@@ -225,11 +220,12 @@ void TopBar::resized()
     put (masterVol, 76, 20);
     put (volValue, 50, 20);
     if (moveOn || true) { const int bw = moveBadge.idealWidth() + 4; moveBadge.setBounds (r.removeFromRight (bw).withSizeKeepingCentre (bw, 18)); r.removeFromRight (8); }
-    // left: title + website + ixi logo
-    auto left = getLocalBounds().withTrimmedLeft (109);
-    site.setBounds (left.removeFromLeft (110).withSizeKeepingCentre (110, h).withY (y));
-    const int logoW = ixiLogo.isValid() ? roundToInt (20.0f * (float) ixiLogo.getWidth() / (float) ixiLogo.getHeight()) : 0;
-    logoArea = left.removeFromLeft (logoW).withSizeKeepingCentre (logoW, 20);
+    // left: title + version + the ixi logo (the link to the site)
+    titleW = (int) std::ceil (ixi::ui::textWidth (uiFont (14.0f, true), "Lauki")) + 6;
+    versionW = (int) std::ceil (ixi::ui::textWidth (uiFont (11.0f), "v" + String (LAUKI_VERSION))) + 10;
+    auto left = getLocalBounds().withTrimmedLeft (14 + titleW + versionW);
+    const int logoW = logo->idealWidth();
+    logo->setBounds (left.removeFromLeft (logoW).withSizeKeepingCentre (logoW, ixi::ui::LogoLink::kHeight));
     hintsArea = left.withRight (r.getRight()).withTrimmedLeft (10);
     if (hintsArea.getWidth() < 560) hintsArea = {};
 }

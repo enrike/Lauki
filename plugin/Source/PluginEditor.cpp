@@ -48,7 +48,7 @@ static bool isSpaceReallyDown()
 
 // ---------------------------------------------------------------- help
 static const char* HELP_TEXT = R"(THE IDEA
-Lauki is a sampler laid out on a 2D surface. Each square is a pad that plays a sample: its position sets how it sounds. Left <-> right = stereo pan (-1 to +1), bottom <-> top = pitch (from the minimum to the maximum of the Vertical Pitch Range, +/-12 semitones by default; the label in the centre shows the pitch there). The arena starts filled with empty pads.
+Lauki is a sampler laid out on a 2D surface. Each square is a pad that plays a sample: its position sets how it sounds. Left <-> right = stereo pan (-1 to +1), bottom <-> top = pitch (from the minimum to the maximum of the Pitch Range, +/-12 semitones by default; the label in the centre shows the pitch there). The arena starts filled with empty pads.
 
 GET STARTED
 - Click Load Sample(s) or drop audio files onto the window. One file is assigned to the selected pad(s) and plays at once, and the next pad you click takes it too; several files are assigned in order to the pads that have no sample yet.
@@ -96,9 +96,9 @@ SETTINGS & SESSIONS, TOP BAR
 - reset to default (click twice) puts the parameters, the settings and the pad layout back to default; samples, pad sounds and sessions are kept.
 - Standalone app: Options only has the audio and MIDI settings; use Session to save and load.
 - The plugin state saved by your DAW includes the pads and the paths of the samples, which are reloaded automatically.
-- Vertical Pitch Range sets the pitch at the bottom and top edges (-36 to +36 st; double-click to reset to +/-12). Grid sets what a dragged pad sticks to (pitch only, never pan): Off = free, Cents = the tick marks on the left, Scale = the notes of the chosen scale, Harmonic = the harmonic series (h1, h2, h3...) of the lowest pitch of the range. With Scale and Harmonic every pad also plays on the grid, wherever it is (the scale's root is each sample's own pitch, 0 st). Background changes the arena colour and Guides (G) shows or hides the grid, the ruler and the axis labels.
+- Pitch Range sets the pitch at the bottom and top edges (-36 to +36 st; double-click to reset to +/-12). Grid sets what a dragged pad sticks to (pitch only, never pan): Off = free, Cents = the tick marks on the left, Scale = the notes of the chosen scale, Harmonic = the harmonic series (h1, h2, h3...) of the lowest pitch of the range. With Scale and Harmonic every pad also plays on the grid, wherever it is (the scale's root is each sample's own pitch, 0 st). Background changes the arena colour and Guides (G) shows or hides the grid, the ruler and the axis labels.
 - Loop crossfade smooths the jump at the loop point (5 ms). Pad animation off saves CPU on slow computers (looping pads keep their green border).
-- Top bar: activity badge; L/R meters in dBFS with peak values (red above 0 dB, click to reset); master Vol; Rec WAV records the master output (24-bit stereo) to Music/Lauki until you press Stop Rec.
+- Top bar: the ixi logo opens www.ixi-audio.net; activity badge; L/R meters in dBFS with peak values (red above 0 dB, click to reset); master Vol; Rec WAV records the master output (24-bit stereo) to Music/Lauki until you press Stop Rec.
 
 SHORTCUTS
 M / tap Space ........ Move mode on / off

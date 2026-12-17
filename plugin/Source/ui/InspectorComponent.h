@@ -121,14 +121,14 @@ private:
 
     // Settings & Sessions card
     juce::TextButton saveSessBtn { "Save" }, loadSessBtn { "Import" };
-    juce::Label sessionLbl { {}, "Session" }, pitchLbl { {}, "Vertical Pitch Range" }, pitchVal, pitchScale;
+    juce::Label sessionLbl { {}, "Session" }, pitchLbl { {}, "Pitch Range" }, pitchVal, pitchScale;
     ReselectComboBox sessionBox;
     juce::TextButton removeSessBtn { juce::String::fromUTF8 ("\xc3\x97") };
     ConfirmButton newSessBtn { "new session", BtnStyle::Small }, resetDefaultBtn { "reset to default", BtnStyle::SmallDanger };
     juce::Slider pitchRange { juce::Slider::TwoValueHorizontal, juce::Slider::NoTextBox };
     juce::Label gridLbl { {}, "Grid" };
     juce::ComboBox gridBox, scaleBox;
-    juce::Label bgLbl { {}, "Background" }, bgHex;
+    juce::Label bgLbl { {}, "Background" };
     juce::TextButton bgBtn;
     ToggleRow xfadeRow { juce::Colour (0xff1e293b) }, animRow { juce::Colour (0xff1e293b) };
     juce::TextButton guidesBtn { "Hide Guides (G)" };
