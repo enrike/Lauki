@@ -6,7 +6,7 @@
 //  - Scale:    dragged pads stick to the scale's notes, and every pad's sounding pitch is quantised to
 //              the nearest scale note. Root = the sample's own pitch (0 st).
 //  - Harmonic: same with the harmonic series (h1, h2, h3...) of the lowest pitch of the range.
-// Quantised pitches always stay inside the Vertical Pitch Range.
+// Quantised pitches always stay inside the Pitch Range.
 #pragma once
 
 #include <algorithm>

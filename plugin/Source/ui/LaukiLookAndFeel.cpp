@@ -4,15 +4,8 @@ namespace lauki
 {
 using namespace juce;
 
-Font uiFont (float size, bool bold)
-{
-    return Font (FontOptions (size, bold ? Font::bold : Font::plain));
-}
-
-Font monoFont (float size, bool bold)
-{
-    return Font (FontOptions (Font::getDefaultMonospacedFontName(), size, bold ? Font::bold : Font::plain));
-}
+Font uiFont (float size, bool bold) { return ixi::ui::sans (size, bold); }
+Font monoFont (float size, bool bold) { return ixi::ui::mono (size, bold); }
 
 void setBtnStyle (Button& b, BtnStyle s)
 {
@@ -33,21 +26,9 @@ LaukiLookAndFeel::LaukiLookAndFeel()
     setColour (TextEditor::highlightColourId, Pal::blueLt.withAlpha (0.3f));
     setColour (TextEditor::highlightedTextColourId, Pal::dark);
     setColour (CaretComponent::caretColourId, Pal::dark);
-    setColour (ComboBox::textColourId, Pal::dark);
-    setColour (ComboBox::arrowColourId, Pal::muted);
-    setColour (PopupMenu::backgroundColourId, Colours::white);
-    setColour (PopupMenu::textColourId, Pal::dark);
     setColour (PopupMenu::headerTextColourId, Pal::muted);
-    setColour (PopupMenu::highlightedBackgroundColourId, Pal::slate100);
-    setColour (PopupMenu::highlightedTextColourId, Pal::dark);
-    setColour (TooltipWindow::backgroundColourId, Pal::darker);
-    setColour (TooltipWindow::textColourId, Colours::white);
-    setColour (TooltipWindow::outlineColourId, Pal::text2);
-    setColour (ToggleButton::textColourId, Pal::text2);
-    setColour (ScrollBar::thumbColourId, Pal::faint);
-    setColour (AlertWindow::backgroundColourId, Colours::white);
-    setColour (AlertWindow::textColourId, Pal::dark);
     setColour (ColourSelector::backgroundColourId, Colours::white);
+    // combo boxes, popup menus, tooltips, tick boxes and alert windows: IxiLookAndFeel
 }
 
 static void styleColours (BtnStyle s, bool over, Colour& fill, Colour& line, Colour& txt)
@@ -77,7 +58,7 @@ Font LaukiLookAndFeel::getTextButtonFont (TextButton& b, int h)
 {
     const auto s = getBtnStyle (b);
     const bool small = s == BtnStyle::Small || s == BtnStyle::SmallDark || s == BtnStyle::SmallDanger;
-    return uiFont (small ? 10.0f : std::min (12.0f, (float) h * 0.5f), true);
+    return uiFont (small || h < 22 ? 10.0f : 12.0f);   // as ixi::ui::StyledButton: no bold
 }
 
 void LaukiLookAndFeel::drawButtonBackground (Graphics& g, Button& b, const Colour&, bool over, bool down)
@@ -109,50 +90,6 @@ void LaukiLookAndFeel::drawButtonText (Graphics& g, TextButton& b, bool over, bo
     g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (4, 0), Justification::centred, 1);
 }
 
-void LaukiLookAndFeel::drawToggleButton (Graphics& g, ToggleButton& b, bool, bool)
-{
-    auto box = Rectangle<float> (1.0f, (b.getHeight() - 13) * 0.5f, 13.0f, 13.0f);
-    g.setColour (b.getToggleState() ? Pal::text : Colours::white);
-    g.fillRoundedRectangle (box, 2.5f);
-    g.setColour (b.getToggleState() ? Pal::text : Pal::faint);
-    g.drawRoundedRectangle (box, 2.5f, 1.0f);
-    if (b.getToggleState())
-    {
-        Path tick;
-        tick.startNewSubPath (box.getX() + 3, box.getCentreY());
-        tick.lineTo (box.getX() + 5.5f, box.getBottom() - 3.5f);
-        tick.lineTo (box.getRight() - 3, box.getY() + 3.5f);
-        g.setColour (Colours::white);
-        g.strokePath (tick, PathStrokeType (1.6f));
-    }
-    g.setColour (Pal::text2);
-    g.setFont (uiFont (11.0f, true));
-    g.drawText (b.getButtonText(), b.getLocalBounds().withTrimmedLeft (20), Justification::centredLeft);
-}
-
-void LaukiLookAndFeel::drawComboBox (Graphics& g, int w, int h, bool, int, int, int, int, ComboBox& box)
-{
-    auto r = Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
-    g.setColour (Pal::slate50);
-    g.fillRoundedRectangle (r, 3.0f);
-    g.setColour (box.hasKeyboardFocus (true) ? Pal::blueLt : Pal::border);
-    g.drawRoundedRectangle (r, 3.0f, 1.0f);
-    Path arrow;
-    const float ax = (float) w - 13, ay = h * 0.5f;
-    arrow.addTriangle (ax, ay - 2, ax + 7, ay - 2, ax + 3.5f, ay + 2.5f);
-    g.setColour (Pal::muted);
-    g.fillPath (arrow);
-}
-
-Font LaukiLookAndFeel::getComboBoxFont (ComboBox&) { return uiFont (12.0f); }
-Font LaukiLookAndFeel::getPopupMenuFont() { return uiFont (12.0f); }
-
-void LaukiLookAndFeel::positionComboBoxText (ComboBox& box, Label& label)
-{
-    label.setBounds (2, 1, box.getWidth() - 20, box.getHeight() - 2);
-    label.setFont (getComboBoxFont (box));
-}
-
 void LaukiLookAndFeel::drawLinearSlider (Graphics& g, int x, int y, int w, int h, float pos, float minPos, float maxPos,
                                          Slider::SliderStyle style, Slider& s)
 {
@@ -174,9 +111,7 @@ void LaukiLookAndFeel::drawLinearSlider (Graphics& g, int x, int y, int w, int h
         }
         return;
     }
-    g.setColour (Pal::text);
-    g.fillRoundedRectangle ((float) x, cy - 2, std::max (0.0f, pos - x), 4.0f, 2.0f);
-    g.fillEllipse (Rectangle<float> (12, 12).withCentre ({ pos, cy }));
+    IxiLookAndFeel::drawLinearSlider (g, x, y, w, h, pos, minPos, maxPos, style, s);
 }
 
 void LaukiLookAndFeel::fillTextEditorBackground (Graphics& g, int w, int h, TextEditor& te)
@@ -241,7 +176,7 @@ void SegToggle::paint (Graphics& g)
     g.setColour (Pal::borderLt); g.drawRoundedRectangle (r, 3.0f, 1.0f);
     auto inner = r.reduced (2.0f);
     auto offR = inner.removeFromLeft (inner.getWidth() * 0.5f), onR = inner;
-    g.setFont (monoFont (10.0f, true));
+    g.setFont (monoFont (10.0f));   // as ixi::ui::SegmentedToggle: no bold
     if (on) { g.setColour (onCol); g.fillRoundedRectangle (onR, 2.0f); }
     else
     {

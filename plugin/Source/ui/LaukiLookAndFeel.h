@@ -1,8 +1,9 @@
-// Lauki — look and feel (mimics the HTML's stylesheet) + small widgets
+// Lauki — look and feel: the shared ixi look (IxiUiKit.h) + Lauki's button styles and small widgets
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_gui_extra/juce_gui_extra.h>
+#include "IxiUiKit.h"   // the shared ixi look (ixi-juce-guide §3): fonts x1.18, palette, LookAndFeel
 
 namespace lauki
 {
@@ -31,6 +32,8 @@ namespace Pal
     const juce::Colour redDark   { 0xffdc2626 };
 }
 
+// Sizes are CSS px, as in the web version and the guide: the height is size x 1.18 (ixi::ui::sans / mono).
+// Bold only for the app name, the Help text and labels on the field; never in the side panel or top bar.
 juce::Font uiFont (float size, bool bold = false);
 juce::Font monoFont (float size, bool bold = false);
 
@@ -39,24 +42,19 @@ enum class BtnStyle { Normal, Dark, Danger, DangerArmed, Play, Stop, Rec, Active
 void setBtnStyle (juce::Button& b, BtnStyle s);
 BtnStyle getBtnStyle (const juce::Button& b);
 
-class LaukiLookAndFeel : public juce::LookAndFeel_V4
+class LaukiLookAndFeel : public ixi::ui::IxiLookAndFeel
 {
 public:
     LaukiLookAndFeel();
 
+    // TextButtons drawn like ixi::ui::StyledButton (style from setBtnStyle; sans 12, small 10; no bold)
     juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override;
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool over, bool down) override;
     void drawButtonText (juce::Graphics&, juce::TextButton&, bool over, bool down) override;
-    void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool over, bool down) override;
 
-    void drawComboBox (juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
-    juce::Font getComboBoxFont (juce::ComboBox&) override;
-    void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
-    juce::Font getPopupMenuFont() override;
-
+    // the shared slider, plus Lauki's two-thumb Pitch Range
     void drawLinearSlider (juce::Graphics&, int x, int y, int w, int h, float pos, float minPos, float maxPos,
                            juce::Slider::SliderStyle, juce::Slider&) override;
-    int getSliderThumbRadius (juce::Slider&) override { return 6; }
 
     void fillTextEditorBackground (juce::Graphics&, int w, int h, juce::TextEditor&) override;
     void drawTextEditorOutline (juce::Graphics&, int w, int h, juce::TextEditor&) override;

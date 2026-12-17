@@ -184,8 +184,9 @@ static void styleLabel (Label& l, float size, bool bold, Colour c, bool mono = f
 InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, ArenaComponent& ar)
     : model (m), apvts (a), arena (ar)
 {
-    styleLabel (padTitle, 10, true, Pal::muted);
-    styleLabel (multiLabel, 10, true, Pal::blue);
+    styleLabel (padTitle, 10, false, Pal::muted);
+    padTitle.setFont (uiFont (10.0f).withExtraKerningFactor (0.06f));   // a card title, as the others
+    styleLabel (multiLabel, 10, false, Pal::blue);
     for (auto* c : std::initializer_list<Component*> { &padTitle, &multiLabel, &loopingTag, &reverseTag, &sourceBadge })
         addAndMakeVisible (c);
     loopingTag.set ("LOOPING", Badge::Green);
@@ -222,13 +223,13 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     region.setTooltip ("Drag the handles to set Start/End, drag the band to move the region. Double-click: reset 0-100%");
     region.onChange = [this] (float s, float e) { applyToTargets ([s, e] (Pad& p) { p.trimStart = s; p.trimEnd = e; }); };
     addAndMakeVisible (region);
-    for (auto* l : { &inLbl, &durLbl, &outLbl }) { styleLabel (*l, 9, true, Pal::text2, true); addAndMakeVisible (*l); }
+    for (auto* l : { &inLbl, &durLbl, &outLbl }) { styleLabel (*l, 9, false, Pal::text2, true); addAndMakeVisible (*l); }
     durLbl.setColour (Label::textColourId, Colour (0xff1d4ed8));
     durLbl.setJustificationType (Justification::centred);
     outLbl.setJustificationType (Justification::centredRight);
 
     styleLabel (volLbl, 11, false, Pal::text2);
-    styleLabel (volValue, 10, true, Pal::text2, true);
+    styleLabel (volValue, 10, false, Pal::text2, true);
     volValue.setJustificationType (Justification::centredRight);
     volSlider.setRange (-60.0, 6.0, 0.1);
     volSlider.setDoubleClickReturnValue (true, -1.4);
@@ -306,7 +307,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
         model.setRecThresholdDb ((float) recThreshold.getValue());
     };
     addAndMakeVisible (recThreshold);
-    styleLabel (recStartVal, 10, true, Pal::text2, true);
+    styleLabel (recStartVal, 10, false, Pal::text2, true);
     recStartVal.setJustificationType (Justification::centredRight);
     addAndMakeVisible (recStartVal);
     initRow (intoPadRow, "Into selected pad", "On: the new recording goes to the selected pad(s) at once. "
@@ -351,7 +352,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     addAndMakeVisible (resetDefaultBtn);
 
     styleLabel (pitchLbl, 11, false, Pal::text2);
-    styleLabel (pitchVal, 10, true, Pal::text2, true);
+    styleLabel (pitchVal, 10, false, Pal::text2, true);
     pitchVal.setJustificationType (Justification::centredRight);
     styleLabel (pitchScale, 9, false, Pal::muted, true);
     pitchRange.setRange (-36, 36, 1);
@@ -397,10 +398,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     };
     for (auto* c : std::initializer_list<Component*> { &gridLbl, &gridBox, &scaleBox }) addAndMakeVisible (c);
     styleLabel (bgLbl, 11, false, Pal::text2);
-    styleLabel (bgHex, 9, false, Pal::faint, true);
     addAndMakeVisible (bgLbl);
-    addAndMakeVisible (bgHex);
-    bgBtn.setTooltip ("Spatial arena background colour");
     bgBtn.onClick = [this]
     {
         auto cs = std::make_unique<ColourSelector> (ColourSelector::showColourspace | ColourSelector::showSliders);
@@ -518,7 +516,7 @@ void InspectorContent::syncParams()
     const int hi = (int) model.pitchMax();
     pitchRange.setMinAndMaxValues (lo, hi, dontSendNotification);
     auto f = [] (int v) { return (v > 0 ? "+" : "") + String (v); };
-    pitchVal.setText (f (lo) + String::fromUTF8 (" \xe2\x86\x92 ") + f (hi) + " st", dontSendNotification);
+    pitchVal.setText (f (lo) + " to " + f (hi) + " st", dontSendNotification);
     const bool xf = apvts.getRawParameterValue ("loopXfade")->load() >= 0.5f;
     xfadeRow.seg.setOn (xf);
     xfadeRow.pill.set (xf ? "5 ms ON" : "5 ms OFF", xf ? Badge::Green : Badge::Grey);
@@ -567,7 +565,7 @@ void InspectorContent::syncFromModel()
         lastPadState = -1;
     }
     animRow.seg.setOn (model.padAnimation);
-    bgHex.setText ("#" + model.background.toDisplayString (false).toLowerCase(), dontSendNotification);
+    bgBtn.setTooltip ("Field colour #" + model.background.toDisplayString (false).toLowerCase() + ". Click to change it");
     bgBtn.setColour (TextButton::buttonColourId, model.background);
     setGuidesText (model.guidesVisible);
     updateSampleButtons();
@@ -674,7 +672,7 @@ void InspectorContent::paint (Graphics& g)
     g.drawText ("0 st", sr, Justification::centred);
     g.drawText ("+36", sr, Justification::centredRight);
     g.setColour (Pal::muted);
-    g.setFont (uiFont (10.0f, true));
+    g.setFont (uiFont (10.0f).withExtraKerningFactor (0.06f));   // card titles as ixi::ui::Heading: not bold
     if (cards.size() >= 4)
     {
         g.drawText ("PAD CONTROL", cards[1].getX() + 10, cards[1].getY() + 8, 200, 14, Justification::centredLeft);
@@ -775,7 +773,7 @@ void InspectorContent::resized()
     {
         const int bw = recBadge.idealWidth();
         recBadge.setBounds (ix + iw - bw, y - 1, bw, 16);
-        const int titleW = GlyphArrangement::getStringWidthInt (uiFont (10.0f, true), "SAMPLING") + 10;
+        const int titleW = GlyphArrangement::getStringWidthInt (uiFont (10.0f).withExtraKerningFactor (0.06f), "SAMPLING") + 10;
         const int slotW = (int) std::ceil (GlyphArrangement::getStringWidth (monoFont (9.0f), String::fromUTF8 ("\xe2\x97\x8f REC 0:00.0"))) + 14;
         recMeter.setBounds (ix + titleW, y + 2, iw - titleW - slotW - 8, 10);
     }
@@ -848,7 +846,6 @@ void InspectorContent::resized()
         const int lw = GlyphArrangement::getStringWidthInt (bgLbl.getFont(), bgLbl.getText()) + 4;
         bgLbl.setBounds (ix, y, lw, btnH);
         bgBtn.setBounds (ix + lw + 2, y + 2, 26, btnH - 4);
-        bgHex.setBounds (ix + lw + 32, y, half - lw - 32, btnH);
         guidesBtn.setBounds (ix + iw - half, y, half, btnH);
         y += btnH;
     }

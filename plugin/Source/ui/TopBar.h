@@ -40,18 +40,19 @@ private:
     void updatePeakButtons();
 
     LaukiProcessor& proc;
-    juce::HyperlinkButton site { "www.ixi-audio.net", juce::URL ("https://www.ixi-audio.net") };
+    std::unique_ptr<ixi::ui::LogoLink> logo;   // the ixi logo is the link to the site (no text link)
     Badge moveBadge, stateBadge;
     VuMeter vu;
-    juce::TextButton peakL, peakR, recBtn { "Rec WAV" }, helpBtn { "Help" }, panelBtn { "Hide Panel" };
+    juce::TextButton peakL, peakR, recBtn { "Rec WAV" }, helpBtn { "Help" };
+    ixi::ui::StyledButton panelBtn { "Hide Panel" };   // panel icon + text, 104 px, as in every ixi app
     juce::Label volLabel { {}, "Vol" }, volValue;
     juce::Slider masterVol { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> volAttach;
     juce::File lastRecFile;
     double lastTick = 0;
     bool moveOn = false, recBlink = false;
-    juce::Rectangle<int> masterBox, hintsArea, logoArea;
-    juce::Image ixiLogo;
+    int titleW = 50, versionW = 50;
+    juce::Rectangle<int> masterBox, hintsArea;
     juce::String shownL, shownR;
 };
 
