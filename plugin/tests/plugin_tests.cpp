@@ -46,7 +46,8 @@ struct Runner : private Timer
     File wavA, wavB, rec, recDir;
     MemoryBlock state;
     std::function<void()> onDone;
-    File sessDir, sessFile;
+    File sessDir, sessFile, longWav;
+    int libBefore = 0;
     struct ToastCatcher : lauki::Model::Listener { String last; void toast (const String& t) override { last = t; } } toasts;
 
     float render (int blocks, LaukiProcessor& p)
@@ -586,6 +587,71 @@ struct Runner : private Timer
                 LaukiProcessor p3; p3.setStateInformation (mb.getData(), (int) mb.getSize());
                 check (p3.model.recSource() == lauki::RecSource::Output && p3.model.recIntoPad
                        && std::abs (p3.model.recThresholdDb() + 30.0f) < 0.01f, "SAMPLING settings kept in the plugin state");
+
+                // Host bypass: silence, the input is not passed through
+                for (int ch = 0; ch < buf.getNumChannels(); ++ch) buf.clear (ch, 0, buf.getNumSamples());
+                for (int ch = 0; ch < buf.getNumChannels(); ++ch) for (int i = 0; i < buf.getNumSamples(); ++i) buf.setSample (ch, i, 0.5f);
+                proc->processBlockBypassed (buf, midi);
+                check (buf.getMagnitude (0, buf.getNumSamples()) == 0.0f, "host bypass outputs silence (input not passed through)");
+
+                // Mono output with a stereo input: the buffer has 2 channels, the output must still be the mono mix
+                {
+                    m.stopAll();
+                    render (4, *proc);
+                    auto& pad = m.pads[0];
+                    pad.sampleId = m.library.front()->id; pad.trimStart = 0; pad.trimEnd = 1;
+                    pad.x = 1.0f; pad.y = 0.0f; pad.loop = true;   // fully right
+                    m.padsChanged ({ pad.id });
+                    proc->releaseResources();
+                    AudioProcessor::BusesLayout lay;
+                    lay.inputBuses.add (AudioChannelSet::stereo());
+                    lay.outputBuses.add (AudioChannelSet::mono());
+                    check (proc->setBusesLayout (lay), "stereo in / mono out layout accepted");
+                    proc->prepareToPlay (48000, 512);
+                    if (! m.isPadLooping (pad.id)) m.triggerPadAction (pad.id);
+                    const float rms = render (10, *proc);
+                    check (rms > 0.01f, "mono output with a stereo input carries a pad panned fully right (rms " + String (rms, 4) + ")");
+                    m.stopAll();
+                    render (4, *proc);
+                    proc->releaseResources();
+                    lay.outputBuses.set (0, AudioChannelSet::stereo());
+                    proc->setBusesLayout (lay);
+                    proc->prepareToPlay (48000, 512);
+                }
+
+                // A recorder that was never prepared returns at once (its block loop would never end)
+                {
+                    lauki::SampleRecorder r;
+                    float l[64] = {}, rr[64] = {};
+                    r.process (l, rr, 64);
+                    check (true, "unprepared SampleRecorder::process returns");
+                }
+
+                // A file longer than 30 minutes is refused with a message
+                {
+                    longWav = dir.getChildFile ("long.wav");
+                    longWav.deleteFile();
+                    std::unique_ptr<OutputStream> os = std::make_unique<FileOutputStream> (longWav);
+                    WavAudioFormat wav;
+                    auto w = wav.createWriterFor (os, AudioFormatWriterOptions{}.withSampleRate (1000).withNumChannels (1).withBitsPerSample (8));
+                    AudioBuffer<float> z (1, 60000);
+                    z.clear();
+                    for (int k = 0; k < 31; ++k) w->writeFromAudioSampleBuffer (z, 0, z.getNumSamples());   // 31 min at 1 kHz
+                    w.reset();
+                    libBefore = (int) m.library.size();
+                    toasts.last.clear();
+                    m.addListener (&toasts);
+                    m.importAudioFiles ({ longWav });
+                }
+                ++step; return;
+            }
+            case 19:
+            {
+                if (! waitFor (toasts.last.isNotEmpty(), "long file refused")) return;
+                m.removeListener (&toasts);
+                check ((int) m.library.size() == libBefore && toasts.last.contains ("longer than 30 min") && toasts.last.contains ("long.wav"),
+                       "a file longer than 30 min is not loaded and the toast says so: " + toasts.last);
+                longWav.deleteFile();
                 m.deleteAllSamples();
                 render (4, *proc);
                 recDir.deleteRecursively();
