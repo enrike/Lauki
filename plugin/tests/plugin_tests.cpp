@@ -190,7 +190,13 @@ struct Runner : private Timer
                 String err;
                 check (proc->startRecording (rec, err), "Rec WAV starts " + err);
                 for (int b = 0; b < 94; ++b) { render (1, *proc); Thread::sleep (2); }  // ~1 s, without overflowing the FIFO
-                proc->stopRecording();
+                check (proc->stopRecording() == 94 * 512, "Rec WAV counts the frames written");
+                {
+                    File empty; String e2;
+                    proc->startRecording (empty, e2);
+                    check (proc->stopRecording() == 0, "Rec WAV with no audio block reports nothing recorded");
+                    empty.deleteFile();
+                }
                 AudioFormatManager fm; fm.registerBasicFormats();
                 std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (rec));
                 check (rd != nullptr && rd->numChannels == 2 && rd->bitsPerSample == 24

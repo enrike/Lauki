@@ -45,7 +45,7 @@ public:
 
     // ---- WAV recording (Rec button) ----
     bool startRecording (juce::File& fileOut, juce::String& error);
-    void stopRecording();
+    juce::int64 stopRecording();   // returns the frames written (0: nothing reached the file)
     bool isRecording() const { return recording.load(); }
     double recordingSeconds() const;
 

@@ -144,7 +144,7 @@ bool LaukiProcessor::startRecording (File& fileOut, String& error)
     return true;
 }
 
-void LaukiProcessor::stopRecording()
+int64 LaukiProcessor::stopRecording()
 {
     recording = false;
     std::unique_ptr<AudioFormatWriter::ThreadedWriter> old;
@@ -153,6 +153,7 @@ void LaukiProcessor::stopRecording()
         old = std::move (threadedWriter);
     }
     old.reset(); // flushes the buffer and closes the file
+    return recordedSamples.load();
 }
 
 double LaukiProcessor::recordingSeconds() const

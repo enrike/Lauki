@@ -126,8 +126,14 @@ void TopBar::toggleRecording()
 {
     if (proc.isRecording())
     {
-        proc.stopRecording();
-        proc.model.notifyToast ("Recording saved to " + lastRecFile.getFullPathName());
+        if (proc.stopRecording() > 0)
+            proc.model.notifyToast ("Recording saved to " + lastRecFile.getFullPathName());
+        else
+        {
+            // no audio block arrived while recording (audio device stopped, host not playing...): no empty WAV left behind
+            lastRecFile.deleteFile();
+            proc.model.notifyToast ("Nothing was recorded.");
+        }
     }
     else
     {
