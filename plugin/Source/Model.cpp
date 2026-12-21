@@ -663,23 +663,45 @@ void Model::loadFilesAsync (Array<File> files, LoadKind kind)
     auto* fmt = &formats;
     loader.addJob ([weak, files, kind, fmt]
     {
+        // Samples longer than this are refused: everything is decoded to float in memory, and a damaged
+        // FLAC / Ogg header can claim hours. A failed allocation is caught instead of ending the app (or the host).
+        constexpr double maxSeconds = 30.0 * 60.0;
+        constexpr int readBlock = 1 << 20;
+        auto* job = ThreadPoolJob::getCurrentThreadPoolJob();
         auto items = std::make_shared<std::vector<std::unique_ptr<SampleItem>>>();
+        StringArray refused;
         for (auto& f : files)
         {
+            if (job != nullptr && job->shouldExit()) return;
             std::unique_ptr<AudioFormatReader> reader (fmt->createReaderFor (f));
             if (reader == nullptr || reader->lengthInSamples < 2 || reader->sampleRate <= 0) continue;
-            const int len = (int) std::min<int64> (reader->lengthInSamples, (int64) std::numeric_limits<int>::max() / 2);
+            if ((double) reader->lengthInSamples / reader->sampleRate > maxSeconds) { refused.add (f.getFileName()); continue; }
+            const int len = (int) reader->lengthInSamples;
             const int nch = std::min (2, (int) reader->numChannels);
-            AudioBuffer<float> buf (nch, len);
-            if (! reader->read (&buf, 0, len, 0, true, nch > 1)) continue;
+            auto d = std::make_unique<SampleData>();
+            try
+            {
+                d->c0.resize ((size_t) len);
+                if (nch > 1) d->c1.resize ((size_t) len);
+            }
+            catch (const std::bad_alloc&) { refused.add (f.getFileName()); continue; }
+
+            // read straight into the sample, in blocks, so a long file can be cancelled
+            bool ok = true;
+            for (int off = 0; off < len && ok; off += readBlock)
+            {
+                if (job != nullptr && job->shouldExit()) return;
+                const int m = std::min (readBlock, len - off);
+                float* dest[2] = { d->c0.data() + off, nch > 1 ? d->c1.data() + off : nullptr };
+                ok = reader->read (dest, nch, off, m);
+            }
+            if (! ok) continue;
+
             auto item = std::make_unique<SampleItem>();
             item->name = f.getFileNameWithoutExtension();
             item->path = f.getFullPathName();
             item->duration = len / reader->sampleRate;
-            auto d = std::make_unique<SampleData>();
             d->len = len; d->sr = reader->sampleRate; d->stereo = nch > 1;
-            d->c0.assign (buf.getReadPointer (0), buf.getReadPointer (0) + len);
-            if (nch > 1) d->c1.assign (buf.getReadPointer (1), buf.getReadPointer (1) + len);
             const int block = std::max (1, len / NUM_PEAKS);
             for (int i = 0; i < NUM_PEAKS; ++i)
             {
@@ -691,19 +713,32 @@ void Model::loadFilesAsync (Array<File> files, LoadKind kind)
             items->push_back (std::move (item));
         }
         const int numFiles = files.size();
-        MessageManager::callAsync ([weak, items, kind, numFiles]
+        MessageManager::callAsync ([weak, items, kind, numFiles, refused]
         {
-            if (auto* m = weak.get()) m->onFilesLoaded (std::move (*items), kind, numFiles);
+            if (auto* m = weak.get()) m->onFilesLoaded (std::move (*items), kind, numFiles, refused);
         });
     });
 }
 
-void Model::onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles)
+void Model::onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles, StringArray refused)
+{
+    loadNote = refused.isEmpty() ? String()
+             : "Not loaded (longer than 30 min or out of memory): " + refused.joinIntoString (", ");
+    addLoadedFiles (std::move (items), kind, numFiles);
+    if (loadNote.isNotEmpty())   // no toast of this load took the note: show it alone
+    {
+        const auto note = loadNote;
+        loadNote.clear();
+        notifyToast (note);
+    }
+}
+
+void Model::addLoadedFiles (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles)
 {
     const bool userImport = kind != LoadKind::Restore;
     if (items.empty())
     {
-        if (userImport) notifyToast ("Could not decode any audio file.");
+        if (userImport && loadNote.isEmpty()) notifyToast ("Could not decode any audio file.");   // else the note says why
         return;
     }
     std::vector<SampleItem*> added;

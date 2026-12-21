@@ -220,7 +220,14 @@ public:
     void notifySettings() { listeners.call ([] (Listener& l) { l.settingsChanged(); }); }
     void notifyRecorder() { listeners.call ([] (Listener& l) { l.recorderChanged(); }); }
     void notifySelection() { listeners.call ([] (Listener& l) { l.selectionChanged(); }); }
-    void notifyToast (const juce::String& s) { listeners.call ([&s] (Listener& l) { l.toast (s); }); }
+    void notifyToast (const juce::String& s)
+    {
+        // a load note (files refused as too long) rides on the next toast of that load
+        const auto text = loadNote.isEmpty() ? s : s + juce::String::fromUTF8 (" \xc2\xb7 ") + loadNote;
+        loadNote.clear();
+        listeners.call ([&text] (Listener& l) { l.toast (text); });
+    }
+    juce::String loadNote;
 
     juce::AudioFormatManager formats;
 
@@ -232,7 +239,8 @@ private:
     void sendCmd (Command::Type t, int slot, int arg);
     enum class LoadKind { Restore, User, Recording, RecordingIntoPad };
     void loadFilesAsync (juce::Array<juce::File> files, LoadKind kind);
-    void onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles);
+    void onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles, juce::StringArray refused);
+    void addLoadedFiles (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles);
     SampleItem* findSampleForRef (const SampleRef& ref);
     void restorePads (const juce::var& padsVar, int selectedIndex, bool loadMissing = true,
                       const juce::File& sessionFile = {}, const juce::var& librarySamples = {});

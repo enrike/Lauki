@@ -51,7 +51,7 @@ static const char* HELP_TEXT = R"(THE IDEA
 Lauki is a sampler laid out on a 2D surface. Each square is a pad that plays a sample: its position sets how it sounds. Left <-> right = stereo pan (-1 to +1), bottom <-> top = pitch (from the minimum to the maximum of the Pitch Range, +/-12 semitones by default; the label in the centre shows the pitch there). The arena starts filled with empty pads.
 
 GET STARTED
-- Click Load Sample(s) or drop audio files onto the window. One file is assigned to the selected pad(s) and plays at once, and the next pad you click takes it too; several files are assigned in order to the pads that have no sample yet.
+- Click Load Sample(s) or drop audio files onto the window. One file is assigned to the selected pad(s) and plays at once, and the next pad you click takes it too; several files are assigned in order to the pads that have no sample yet. Files longer than 30 minutes are not loaded.
 - Click a pad to play it. A pad without a sample takes the last sample you chose or loaded.
 - To give a pad another sample, select it and choose one in the Sample menu of the right panel (with several pads selected, all of them take it: the ones playing go on with the new sound, the stopped ones stay stopped).
 - Under the Sample menu: Load Sample(s); delete (click twice) removes the sample shown in the menu from the library, and the pads that use it stop and become empty; delete all (click twice) empties the library.

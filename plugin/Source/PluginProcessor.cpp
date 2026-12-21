@@ -90,7 +90,8 @@ void LaukiProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     p.scale = lauki::clampScale ((int) std::lround (pScale->load (std::memory_order_relaxed)));
 
     float* L = buffer.getWritePointer (0);
-    float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
+    // getNumChannels() is max(inputs, outputs): with a stereo input and a mono output it is 2, so count the outputs
+    float* R = getTotalNumOutputChannels() > 1 ? buffer.getWritePointer (1) : nullptr;
     if (R != nullptr)
         dsp.process (L, R, n, p, midiEvents.data(), (int) midiEvents.size());
     else
