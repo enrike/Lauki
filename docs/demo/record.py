@@ -29,7 +29,7 @@ def wait_for(fn, label, timeout=15):
         try:
             value=fn()
             if value: return value
-        except (sp.CalledProcessError, ValueError, OSError): pass
+        except (sp.CalledProcessError, ValueError, OSError, IndexError, sp.TimeoutExpired): pass
         sleep(.2)
     raise RuntimeError('Timed out: '+label)
 
@@ -116,10 +116,10 @@ class Demo:
         os.environ.update(self.env)
     def proc(self, name, *cmd):
         f=open(self.diagnostic/(name+'.log'),'wb');p=sp.Popen([str(x) for x in cmd],stdout=f,stderr=sp.STDOUT,env=self.env,start_new_session=True);f.close();self.procs.append(p);return p
-    def x(self,*cmd):run('xdotool',*cmd,stdout=sp.DEVNULL)
-    def click(self,p,button=1):self.x('mousemove','--sync',*p,'click',button);sleep(.18)
+    def x(self,*cmd):run('xdotool',*cmd,stdout=sp.DEVNULL,timeout=10)
+    def click(self,p,button=1):self.x('mousemove',*p,'click',button);sleep(.18)
     def key(self,k):self.x('key','--clearmodifiers',k);sleep(.22)
-    def move(self,p):self.x('mousemove','--sync',*p)
+    def move(self,p):self.x('mousemove',*p)
     def drag(self,a,b,dur=2.2):
         self.move(a);self.x('mousedown',1)
         for i in range(1,33):
@@ -165,9 +165,43 @@ class Demo:
         self.proc('jack','jackd','-n',self.env['JACK_DEFAULT_SERVER'],'-r','-d','dummy','-r','48000','-p','512')
         wait_for(lambda:output('jack_lsp').strip(),'JACK dummy audio device',20)
         self.layout,self.wood=setup_samples(self.work/'samples')
-        self.proc('lauki',self.binary)
-        self.win=wait_for(lambda:output('xdotool','search','--onlyvisible','--name','^Lauki$').strip().splitlines()[-1],'Lauki window',25)
-        self.x('windowactivate','--sync',self.win);self.x('windowsize','--sync',self.win,1760,1000);self.x('windowmove','--sync',self.win,20,10);sleep(.8)
+        self.app=self.proc('lauki',self.binary)
+        # JUCE may recreate its X window when it adds the standalone title-bar buttons.
+        # Wait until a full-sized client window has held the same XID.
+        previous=[None,0.0]
+        def stable_window():
+            rc=self.app.poll()
+            if rc is not None:
+                raise RuntimeError(f'Lauki exited during startup (return code {rc}).')
+            candidates=output('xdotool','search','--onlyvisible','--name','^Lauki$').strip().splitlines()
+            for win in reversed(candidates):
+                self.win=win
+                try:g=self.geometry()
+                except (sp.CalledProcessError,TypeError,ValueError):continue
+                if g.w<1200 or g.h<850:continue
+                if previous[0]!=win:
+                    previous[:]=[win,time.monotonic()]
+                    return None
+                if time.monotonic()-previous[1]>2.5:return win
+            return None
+        # A first launch can fail while initializing the new JACK settings on a headless runner;
+        # retry once using the settings written on the first attempt, preserving the startup log.
+        try:
+            self.win=wait_for(stable_window,'stable Lauki client window',35)
+        except RuntimeError as err:
+            if self.app.poll() is None:raise
+            print(f'First startup failed: {err}; attempting a second launch.',flush=True)
+            print((self.diagnostic/'lauki.log').read_text(errors='replace'),flush=True)
+            sleep(1.0);previous[:]=[None,0.0]
+            cmd=[str(self.binary)]
+            if shutil.which('gdb'):
+                cmd=['gdb','--batch','-ex','set pagination off','-ex','run','-ex','thread apply all bt','--args',str(self.binary)]
+            self.app=self.proc('lauki-retry',*cmd)
+            self.win=wait_for(stable_window,'stable Lauki client window on retry',40)
+        self.x('windowactivate',self.win);sleep(.5)
+        # Keep the release's default geometry; resizing as JUCE creates its native peer
+        # can invalidate the client XID. Capture the precise actual window bounds.
+        self.win=wait_for(stable_window,'stable Lauki window after activation',12)
         self.geo=self.geometry();self.controls=self.geo.controls()
         if self.geo.h<925 or self.geo.w<1260 or self.geo.x<0 or self.geo.y<0:raise RuntimeError(f'Window unexpectedly small: {self.geo.w}x{self.geo.h}')
         self.snapshot('00-window');print('Geometry',vars(self.geo),'Controls',self.controls,flush=True)
@@ -244,6 +278,10 @@ class Demo:
         except BaseException:
             try:self.snapshot('99-failure')
             except Exception:pass
+            for name in ('lauki','lauki-retry','jack','openbox','ffmpeg-capture'):
+                path=self.diagnostic/(name+'.log')
+                if path.exists():print(f'--- {name}.log ---\n{path.read_text(errors="replace")[-4000:]}',flush=True)
+            if hasattr(self,'app'):print('Lauki process return code:',self.app.poll(),flush=True)
             raise
         finally:self.cleanup()
 
@@ -263,3 +301,4 @@ def main():
     Demo(a.app,Path(a.output)).run()
 
 if __name__=='__main__':main()
+
