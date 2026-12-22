@@ -1,0 +1,57 @@
+name: Lauki demo video (pilot)
+on:
+  push:
+    branches: [demo-video]
+    paths:
+      - '.github/workflows/demo-video.yml'
+      - 'docs/demo/**'
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up a virtual desktop and audio device
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            xvfb xauth xdotool x11-utils x11-xserver-utils openbox zenity dbus-x11 \
+            libjack-jackd2-0 jackd2 libasound2 ffmpeg imagemagick fonts-dejavu-core \
+            libx11-6 libxrandr2 libxinerama1 libxcursor1 libxext6 libxi6 libfreetype6 libfontconfig1 libgl1
+          ffmpeg -hide_banner -devices 2>&1 | grep jack
+          python3 docs/demo/record.py --self-test
+      - name: Download the official native release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/lauki-release"
+          gh release download v0.3.2 --repo enrike/Lauki --pattern 'Lauki-v0.3.2-Linux.zip' --dir "$RUNNER_TEMP/lauki-release"
+          unzip -q "$RUNNER_TEMP/lauki-release/Lauki-v0.3.2-Linux.zip" -d "$RUNNER_TEMP/lauki-release"
+          bin=$(find "$RUNNER_TEMP/lauki-release" -type f -path '*/Standalone/Lauki' -print -quit)
+          test -n "$bin"
+          chmod +x "$bin"
+          echo "LAUKI_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Record actual program output, then encode and subtitle
+        run: |
+          mkdir -p demo-output
+          xvfb-run -a -s '-screen 0 1800x1040x24 -nolisten tcp' \
+            python3 docs/demo/record.py --app "$LAUKI_BIN" --output demo-output
+      - name: Upload video and metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lauki-demo-video
+          path: |
+            demo-output/Lauki-demo.mp4
+            demo-output/Lauki-demo-en.srt
+            demo-output/YouTube.txt
+            demo-output/thumbnail-preview.jpg
+          if-no-files-found: error
+      - name: Upload diagnostic files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lauki-demo-diagnostics
+          path: demo-output/diagnostics/
+          if-no-files-found: warn
