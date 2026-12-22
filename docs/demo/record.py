@@ -5,8 +5,84 @@ import argparse, json, math, os, re, shutil, signal, struct, subprocess as sp, t
 from pathlib import Path
 
 TITLE = 'Lauki — Spatial Sampler | ixi audio demo'
-DESCRIPTION = ('Lauki is a spatial sampler by ixi audio. Explore sound, pitch and stereo space through a field of playable pads, with live looping, sample editing and resampling. Available as a standalone instrument and as plug-ins (formats vary by platform).\n\nDownload: https://github.com/enrike/Lauki/releases\nMore about ixi audio: https://www.ixi-audio.net/\n')
+DESCRIPTION = ('Lauki is a spatial sampler by ixi audio. Explore sound, pitch and stereo space through a field of playable pads, with live looping, sample editing and resampling. Available as a standalone instrument and as VST3, LV2 and AU plug-ins (formats vary by platform).\n\nDownload: https://github.com/enrike/Lauki/releases\nMore about ixi audio: https://www.ixi-audio.net/\n')
 INTRO = 'ixi audio is an experimental music software and artistic research project.'
+FORMATS = 'Available as standalone, VST3, LV2 and AU (macOS).'
+DOWNLOAD = 'Download at www.ixi-audio.net.'
+LANGUAGES = ('en', 'es', 'is', 'eu')
+# Spanish, Icelandic and Basque translations, in that order. Timing is shared.
+TRANSLATIONS = {
+    "ixi audio is an experimental music software and artistic research project.": [
+        "ixi audio es un proyecto de software musical\nexperimental e investigación artística.",
+        "ixi audio er verkefni á sviði tilraunakennds\ntónlistarhugbúnaðar og listrænna rannsókna.",
+        "ixi audio musika-software esperimentala eta\nikerketa artistikoa uztartzen dituen proiektua da."
+    ],
+    "Lauki — a spatial sampler by ixi audio.": [
+        "Lauki — un sampler espacial de ixi audio.",
+        "Lauki — hljóðsamplari með rýmisstýringu frá ixi audio.",
+        "Lauki — ixi audioren sampler espaziala."
+    ],
+    "Load your own sounds and assign them to pads.": [
+        "Carga tus propios sonidos y asígnalos a los pads.",
+        "Hladdu inn eigin hljóðum og úthlutaðu þeim á hljóðreiti.",
+        "Kargatu zure soinuak eta esleitu pad-ei."
+    ],
+    "Click a pad to start or stop its loop.": [
+        "Haz clic en un pad para iniciar o detener su bucle.",
+        "Smelltu á hljóðreit til að hefja eða stöðva lykkju.",
+        "Egin klik pad batean haren begizta abiarazteko edo gelditzeko."
+    ],
+    "Horizontal position controls stereo pan.\nVertical position controls pitch.": [
+        "La posición horizontal controla el panorama estéreo.\nLa vertical controla la altura tonal.",
+        "Lárétt staða stýrir staðsetningu í steríói.\nLóðrétt staða stýrir tónhæð.",
+        "Posizio horizontalak estereo-panorama kontrolatzen du.\nPosizio bertikalak tonu-altuera kontrolatzen du."
+    ],
+    "Play several pads together to build layered patterns.": [
+        "Toca varios pads a la vez para crear\npatrones de sonido superpuestos.",
+        "Spilaðu á nokkra hljóðreiti í einu\ntil að byggja upp marglaga hljóðmynstur.",
+        "Jo hainbat pad aldi berean\nsoinu-patroi gainjarriak sortzeko."
+    ],
+    "Change the sample region and reverse playback in real time.": [
+        "Cambia la región de la muestra e invierte\nsu reproducción en tiempo real.",
+        "Breyttu spilunarsvæði hljóðsýnisins og spilaðu það\naftur á bak í rauntíma.",
+        "Aldatu laginaren erreprodukzio-eremua eta\nalderantzikatu erreprodukzioa denbora errealean."
+    ],
+    "Switch from looping to one-shot playback.": [
+        "Pasa de reproducir en bucle a una sola reproducción.",
+        "Skiptu úr lykkjuspilun yfir í staka spilun.",
+        "Aldatu begiztako erreprodukziotik erreprodukzio bakarrera."
+    ],
+    "Use the pitch grid to play within a musical scale.": [
+        "Usa la cuadrícula de afinación para tocar\ndentro de una escala musical.",
+        "Notaðu tónhæðarnetið til að spila innan tónstiga.",
+        "Erabili tonu-sareta musika-eskala baten barruan jotzeko."
+    ],
+    "Resample Lauki’s own output to create a new sound.": [
+        "Remuestrea la salida de Lauki para crear un nuevo sonido.",
+        "Endursamplaðu úttak Lauki til að búa til nýtt hljóð.",
+        "Berriz lagindu Laukiren irteerako soinua soinu berri bat sortzeko."
+    ],
+    "Save your layout and sample settings as a session.": [
+        "Guarda tu disposición y los ajustes de las muestras\ncomo una sesión.",
+        "Vistaðu uppsetningu þína og stillingar hljóðsýna\nsem vinnulotu.",
+        "Gorde zure antolaketa eta laginen ezarpenak saio gisa."
+    ],
+    "Record your performance directly to a stereo WAV file.": [
+        "Graba tu interpretación directamente en un archivo WAV estéreo.",
+        "Taktu flutninginn upp beint í steríó WAV-skrá.",
+        "Grabatu zure emanaldia zuzenean WAV estereo fitxategi batean."
+    ],
+    "Available as standalone, VST3, LV2 and AU (macOS).": [
+        "Disponible en versión autónoma (standalone),\nVST3, LV2 y AU (macOS).",
+        "Fæst sem sjálfstætt forrit og sem\nVST3-, LV2- og AU-viðbætur (AU á macOS).",
+        "Aplikazio autonomo (standalone) gisa eta\nVST3, LV2 eta AU (macOS) plugin gisa eskuragarri."
+    ],
+    "Download at www.ixi-audio.net.": [
+        "Descárgalo en www.ixi-audio.net.",
+        "Sæktu Lauki á www.ixi-audio.net.",
+        "Deskargatu Lauki www.ixi-audio.net webgunean."
+    ]
+}
 PTS = {'A': (-.65, 0), 'B': (-.28, .25), 'C': (.24, -.10), 'D': (.65, .42), 'E': (-.5, -.43), 'F': (.60, -.54), 'G': (-.06, -.66), 'H': (.08, .68), 'I': (-.67,.65), 'J': (.82,.05), 'K': (-.13,-.25), 'L': (.34,-.67)}
 SAMPLE_RATE = 48000
 
@@ -72,21 +148,22 @@ def setup_samples(folder):
     return p,Path(wood['path'])
 
 
-def stamp(sec, srt=True):
-    if srt:
-        ms=int(round(max(0,sec)*1000)); h,ms=divmod(ms,3600000);m,ms=divmod(ms,60000);s,ms=divmod(ms,1000)
-        return f'{h:02}:{m:02}:{s:02},{ms:03}'
-    cs=int(round(max(0,sec)*100));h,cs=divmod(cs,360000);m,cs=divmod(cs,6000);s,cs=divmod(cs,100)
-    return f'{h}:{m:02}:{s:02}.{cs:02}'
+def stamp(sec):
+    ms=int(round(max(0,sec)*1000))
+    h,ms=divmod(ms,3600000);m,ms=divmod(ms,60000);s,ms=divmod(ms,1000)
+    return f'{h:02}:{m:02}:{s:02},{ms:03}'
 
 
 def write_captions(cues, folder):
-    srt=[];ass=[]
-    for i,(a,b,txt) in enumerate(cues,1):
-        srt.append(f'{i}\n{stamp(a)} --> {stamp(b)}\n{txt}\n')
-        ass.append(f'Dialogue: 0,{stamp(a,False)},{stamp(b,False)},Default,,0,0,0,,{txt.replace(chr(10),chr(92)+"N")}')
-    (folder/'Lauki-demo-en.srt').write_text('\n'.join(srt),encoding='utf-8')
-    (folder/'captions.ass').write_text('''[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\nScaledBorderAndShadow: yes\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,DejaVu Sans,34,&H00FFFFFF,&H00FFFFFF,&H001B2026,&H001B2026,0,0,0,0,100,100,0,0,1,1,0,2,68,68,22,1\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n'''+ '\n'.join(ass)+'\n',encoding='utf-8')
+    """Write UTF-8 SRT files with identical recorded-action timestamps."""
+    tracks={lang:[] for lang in LANGUAGES}
+    for i,(a,b,english) in enumerate(cues,1):
+        translations=TRANSLATIONS[english]
+        if b<=a:raise ValueError(f'Caption {i} has invalid timing: {a}..{b}')
+        for lang,txt in zip(LANGUAGES,(english,*translations)):
+            tracks[lang].append(f'{i}\n{stamp(a)} --> {stamp(b)}\n{txt}\n')
+    for lang,lines in tracks.items():
+        (folder/f'Lauki-demo-{lang}.srt').write_text('\n'.join(lines),encoding='utf-8')
 
 
 class Geometry:
@@ -256,7 +333,8 @@ class Demo:
         if saved.get('global',{}).get('pitchGrid')!='scale':raise RuntimeError('Scale grid was not applied.')
         self.begin('12-wav','Record your performance directly to a stereo WAV file.');self.ctrl('rec_wav');self.hold(5);self.ctrl('rec_wav');self.hold(1.5);self.end_scene()
         if not list(self.home.rglob('lauki_*.wav')):raise RuntimeError('No performance WAV found: check Rec WAV screenshot.')
-        self.begin('13-end','Standalone and instrument plug-ins.\nDownload at www.ixi-audio.net.');self.key('Escape');self.hold(6);self.end_scene();self.cues[-1][1]=self.elapsed()
+        self.begin('13-formats',FORMATS);self.key('Escape');self.hold(5);self.end_scene()
+        self.begin('14-download',DOWNLOAD);self.hold(4);self.end_scene();self.cues[-1][1]=self.elapsed()
     def right(self):return self.geo.right
     def close_capture(self):
         if self.cap and self.cap.poll() is None:
@@ -267,7 +345,8 @@ class Demo:
     def finish(self):
         self.close_capture();write_captions(self.cues,self.folder)
         final=self.folder/'Lauki-demo.mp4'
-        filt='scale=1920:970:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080:(ow-iw)/2:0:color=0x1b2026,subtitles=captions.ass'
+        # Keep the lower margin for selectable player captions; do not burn text into the MP4.
+        filt='scale=1920:970:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080:(ow-iw)/2:0:color=0x1b2026'
         run('ffmpeg','-hide_banner','-y','-loglevel','warning','-i',self.raw,'-vf',filt,'-c:v','libx264','-preset','medium','-crf','19','-pix_fmt','yuv420p','-c:a','aac','-b:a','256k','-movflags','+faststart',final,cwd=self.folder)
         meta=json.loads(output('ffprobe','-v','error','-show_streams','-show_format','-of','json',final));(self.diagnostic/'ffprobe.json').write_text(json.dumps(meta,indent=2))
         vid=next(s for s in meta['streams'] if s['codec_type']=='video');audio=next(s for s in meta['streams'] if s['codec_type']=='audio');assert (vid['width'],vid['height'])==(1920,1080) and audio['channels']==2
@@ -277,7 +356,7 @@ class Demo:
         if float(meta['format']['duration'])<60:raise RuntimeError('Capture too short.')
         (self.folder/'YouTube.txt').write_text(TITLE+'\n\n'+DESCRIPTION+'\nSuggested visibility: Unlisted\n')
         run('ffmpeg','-hide_banner','-loglevel','error','-y','-ss','00:00:35','-i',final,'-frames:v','1',self.folder/'thumbnail-preview.jpg')
-        self.raw.unlink(missing_ok=True);print('Recording generated; visually review it before publishing.',flush=True)
+        self.raw.unlink(missing_ok=True);print('Clean recording and four selectable SRTs generated; visually review before publishing.',flush=True)
     def cleanup(self):
         self.close_capture()
         for p in reversed(self.procs):
@@ -316,7 +395,16 @@ def main():
                 with wave.open(str(wav)) as w:assert w.getnchannels()==1 and w.getframerate()==SAMPLE_RATE and w.getnframes()>0
             g=Geometry(20,10,1760,1000);assert all(g.x<=x<g.x+g.w and g.y<=y<g.y+g.h for x,y in g.controls().values())
             assert all(g.ax<=x<g.ax+g.aw and g.ay<=y<g.ay+g.ah for x,y in map(g.pad,PTS.values()))
-            write_captions([[0,6,INTRO],[6,10,'Lauki\nby ixi audio']],f);assert '00:00:06,000' in (f/'Lauki-demo-en.srt').read_text();assert 'Lauki\\Nby ixi audio' in (f/'captions.ass').read_text()
+            # Every translated cue is exercised, and all four SRTs share exact timing.
+            cues=[[i*6,(i+1)*6,txt] for i,txt in enumerate(TRANSLATIONS)]
+            write_captions(cues,f)
+            timestamps=[]
+            for lang in LANGUAGES:
+                track=(f/f'Lauki-demo-{lang}.srt').read_text(encoding='utf-8')
+                assert '00:00:06,000' in track and 'VST3' in track and 'www.ixi-audio.net' in track
+                timestamps.append([line for line in track.splitlines() if ' --> ' in line])
+            assert len(timestamps[0])==len(TRANSLATIONS)
+            assert all(t==timestamps[0] for t in timestamps)
         print('Offline tests passed (samples, layout, captions, coordinates). No GUI/audio capture was tested.');return
     if not a.app:p.error('--app path/to/Standalone/Lauki is required')
     Demo(a.app,Path(a.output)).run()
