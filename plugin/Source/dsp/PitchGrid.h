@@ -40,6 +40,19 @@ constexpr int kMaxHarmonic  = 64;   // 6 octaves above the lowest pitch: the wid
 inline PitchGrid pitchGridFromIndex (int g) { return (PitchGrid) std::clamp (g, 0, kNumPitchGrids - 1); }
 inline int clampScale (int s) { return std::clamp (s, 0, kNumScales - 1); }
 
+// Numbered pitch references always in view (rule shared by the ixi apps, from SpinDrum): the widest step of
+// 12, 6, 3, 1, 0.5 or 0.1 semitones that leaves at least minLabels numbers inside [lo + margin, hi - margin]
+// (margin: where a label does not fit, in semitones). Returns the step in cents.
+inline int pitchLabelStepCents (double lo, double hi, double margin, int minLabels = 3)
+{
+    for (int step : { 1200, 600, 300, 100, 50 })
+    {
+        const double first = std::ceil ((lo + margin) * 100.0 / step), last = std::floor ((hi - margin) * 100.0 / step);
+        if (last - first + 1 >= minLabels) return step;
+    }
+    return 10;
+}
+
 inline bool inScale (int st, int scale)
 {
     const auto& sc = kScales[clampScale (scale)];

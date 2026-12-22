@@ -164,8 +164,9 @@ void ArenaComponent::buildGrid()
     auto yOfCents = [&] (float cents) { return b.cy - (((cents / 100.0f - gridPitchMin) / span) * 2 - 1) * b.halfH; };
     const int minC = roundToInt (gridPitchMin * 100), maxC = roundToInt (gridPitchMax * 100);
     const int tick = pitchStepCents();
-    int labelSemi = 24;
-    for (int s : { 1, 2, 3, 6, 12, 24 }) if (pxPerSt * s >= 14) { labelSemi = s; break; }
+    const float labelMarginPx = 22.0f;   // top and bottom bands where a number does not fit
+    const int labelStep = pitchLabelStepCents (gridPitchMin, gridPitchMax, labelMarginPx / pxPerSt);
+    const bool gridOwnLines = gridMode == PitchGrid::Scale || gridMode == PitchGrid::Harmonic;
 
     // dashed line on every semitone
     const float dashes[] = { 3.0f, 3.0f };
@@ -214,15 +215,21 @@ void ArenaComponent::buildGrid()
         }
     }
 
-    g.setColour (Pal::muted);
+    // numbered references: at least 3 in any range. Off / Cents: on a full line (the semitone lines are already
+    // there; a half / tenth of a semitone gets its own). Scale / Harmonic: a short tick, their lines are their notes.
     g.setFont (monoFont (10.0f, true));
-    const int labelStep = labelSemi * 100;
     for (int k = (int) std::ceil ((double) minC / labelStep) * labelStep; k <= maxC; k += labelStep)
     {
         const float y = std::round (yOfCents ((float) k));
-        if (y < 22 || y > h - 22) continue;
-        const int st = k / 100;
-        g.drawText (st > 0 ? "+" + String (st) : String (st), Rectangle<float> (16, y - 7, 40, 14), Justification::centredLeft);
+        if (y < labelMarginPx || y > h - labelMarginPx) continue;
+        if (k % 100 != 0)
+        {
+            if (gridOwnLines) { g.setColour (Pal::faint); g.fillRect (0.0f, y - 0.75f, 11.0f, 1.5f); }
+            else { g.setColour (Colour (0xff94a3b8).withAlpha (0.30f)); g.drawDashedLine (Line<float> (0, y + 0.5f, (float) w, y + 0.5f), dashes, 2, 1.0f); }
+        }
+        g.setColour (Pal::muted);
+        const String num = k % 100 == 0 ? String (k / 100) : String (k / 100.0, 1);
+        g.drawText ((k > 0 ? "+" : "") + num, Rectangle<float> (16, y - 7, 48, 14), Justification::centredLeft);
     }
     if (gridPitchMin < 0 && gridPitchMax > 0)
     {
