@@ -64,8 +64,10 @@ PLAYING
 - Stop All (Esc) silences everything.
 - MIDI: note 36 plays pad 1, 37 pad 2... (like a click); CC 120/123 stops everything.
 
-PAD MENU (RIGHT-CLICK)
-Shows the pad's pitch and pan, and lets you switch Loop, Reverse and Lock position, Clone the pad (the copy appears next to it), Kill it, or start / stop it.
+PAD MENU (RIGHT-CLICK) AND COPYING SOUNDS
+- Right-click a pad (Ctrl + click on a Mac) for its menu; it acts on all the selected pads when the pad is one of them. The sound: mute / unmute, reverse sound, import sound... (a file for these pads), sound (pick one from the library), loop. Then start / stop the pad, lock position, clone (the copies appear next to the originals) and delete. Last, stop all sounds.
+- Copy a pad's sound to another: drag from it with the right button (Ctrl + drag on a Mac) and let go over the other pad. The sample, its region and reverse are copied, not the place or volume. Let go over a selected pad and every selected pad gets it; let go anywhere else (or press Esc) and nothing happens.
+- Drop audio files from the file manager on a pad: that pad gets the first file (or all the selected pads, when it is one of them); every file goes to the library.
 
 MOVING PADS
 - Turn move mode on with M, the Move button or a short tap on Space, then drag. You can also hold Space while dragging, or drag with the middle mouse button.
@@ -79,7 +81,7 @@ SELECTING
 
 PAD PANEL
 - Region: the part of the sample the pad plays. Drag the dark handles to set Start and End, drag the blue band to move it, and press Full or double-click to reset.
-- Vol. (-60 to +6 dB), Retrigger, Reverse, Loop and Lock.
+- Vol. (-60 to +6 dB), Mute (silent, the volume is kept; a muted pad has a grey border), Retrigger, Reverse, Loop and Lock.
 
 SAMPLING
 - Records a sound into the library, ready to put on pads. Source: Input 1, Input 2, Input 1+2 (stereo), Lauki output (what Lauki is playing, after the master Vol) or Input + Lauki output. Inputs 1 and 2 make mono samples, the rest stereo.
@@ -166,6 +168,7 @@ LaukiEditor::LaukiEditor (LaukiProcessor& p)
 
     topBar.onHelp = [this] { help.setVisible (! help.isVisible()); if (help.isVisible()) help.toFront (false); };
     topBar.onToggleInspector = [this] { toggleInspector(); };
+    arena.onImportSound = [this] (std::vector<int> ids) { importSoundFor (std::move (ids)); };
     arena.onMoveModeChanged = [this] (bool on) { topBar.setMoveMode (on); inspector.content.setMoveMode (on); topBar.resized(); };
     auto& c = inspector.content;
     c.onToggleGuides = [this] { toggleGuides(); };
@@ -233,7 +236,7 @@ void LaukiEditor::paint (Graphics& g) { g.fillAll (Pal::panel); }
 
 void LaukiEditor::paintOverChildren (Graphics& g)
 {
-    if (! dragging) return;
+    if (! dragging || ! dropTargets.empty()) return;   // over a pad, the arena shows the targets and a label
     g.fillAll (Colour (0xe6e5e7eb));
     g.setColour (Colour (0xff1b1d26));
     g.setFont (uiFont (18.0f));
@@ -306,6 +309,7 @@ bool LaukiEditor::keyPressed (const KeyPress& k)
     if (k == KeyPress::escapeKey)
     {
         if (help.isVisible()) { help.setVisible (false); return true; }
+        if (arena.cancelSoundDrag()) return true;   // a right-button drag: cancelled, nothing else
         unfocusAllComponents();
         model.stopAll();
         return true;
@@ -365,9 +369,43 @@ bool LaukiEditor::isInterestedInFileDrag (const StringArray& files)
     return false;
 }
 
-void LaukiEditor::filesDropped (const StringArray& paths, int, int)
+void LaukiEditor::updateFileDropTargets (const StringArray& files, int x, int y)
 {
+    // audio files over a pad: that pad gets the first one, or the whole selection when the pad is selected
+    std::vector<int> ids;
+    bool hasAudio = false;
+    for (auto& f : files) hasAudio |= File (f).hasFileExtension ("wav;mp3;ogg;flac;aiff;aif;m4a;aac;opus;webm");
+    const int id = hasAudio ? arena.padIdAt (arena.getLocalPoint (this, Point<int> (x, y)).toFloat()) : -1;
+    if (id >= 0) ids = proc.model.soundTargets (id);
+    if (ids == dropTargets) return;
+    dropTargets = ids;
+    String label;
+    if (ids.size() == 1) { if (auto* p = proc.model.getPad (ids.front())) label = "Drop here: " + proc.model.padLabel (*p) + " gets this sound"; }
+    else if (ids.size() > 1) label = "Drop here: the " + String ((int) ids.size()) + " selected pads get this sound";
+    arena.setDropTargets (ids, label);
+    repaint();
+}
+
+void LaukiEditor::importSoundFor (std::vector<int> ids)
+{
+    chooser = std::make_unique<FileChooser> ("Import sound", File::getSpecialLocation (File::userMusicDirectory),
+                                             "*.wav;*.mp3;*.ogg;*.flac;*.aiff;*.aif;*.m4a;*.aac;*.opus;*.webm;"
+                                             "*.WAV;*.MP3;*.OGG;*.FLAC;*.AIFF;*.AIF;*.M4A;*.AAC;*.OPUS;*.WEBM");
+    SafePointer<LaukiEditor> safe (this);
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+                          [safe, ids] (const FileChooser& fc)
+                          {
+                              if (safe != nullptr && fc.getResult() != File()) safe->proc.model.importAudioFiles ({ fc.getResult() }, ids);
+                          });
+}
+
+void LaukiEditor::filesDropped (const StringArray& paths, int x, int y)
+{
+    updateFileDropTargets (paths, x, y);
+    auto toPads = dropTargets;
     dragging = false;
+    dropTargets.clear();
+    arena.setDropTargets ({}, {});
     repaint();
     Array<File> files;
     for (auto& p : paths)
@@ -376,15 +414,15 @@ void LaukiEditor::filesDropped (const StringArray& paths, int, int)
         if (f.isDirectory()) files.addArray (f.findChildFiles (File::findFiles, false));
         else files.add (f);
     }
-    openFiles (files);
+    openFiles (files, toPads);
 }
 
-void LaukiEditor::openFiles (const Array<File>& files)
+void LaukiEditor::openFiles (const Array<File>& files, std::vector<int> toPads)
 {
     Array<File> audio, sessions;
     for (auto& f : files) (f.hasFileExtension ("json") ? sessions : audio).add (f);
     if (! sessions.isEmpty()) proc.model.loadSessionFiles (sessions);
-    if (! audio.isEmpty()) proc.model.importAudioFiles (audio);
+    if (! audio.isEmpty()) proc.model.importAudioFiles (audio, std::move (toPads));
 }
 
 void LaukiEditor::chooseSamples()

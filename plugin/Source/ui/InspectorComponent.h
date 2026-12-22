@@ -101,7 +101,7 @@ private:
     juce::Label volLbl { {}, "Vol." }, volValue;
     juce::Slider volSlider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     struct ToggleRow { juce::Label name; Badge pill; SegToggle seg; ToggleRow (juce::Colour c) : seg (c) {} };
-    ToggleRow retrigRow { juce::Colour (0xff2563eb) }, revRow { juce::Colour (0xff7c3aed) }, loopRow { juce::Colour (0xff059669) },
+    ToggleRow muteRow { juce::Colour (0xff475569) }, retrigRow { juce::Colour (0xff2563eb) }, revRow { juce::Colour (0xff7c3aed) }, loopRow { juce::Colour (0xff059669) },
               lockRow { juce::Colour (0xffbe123c) };
 
     // Pad Control card

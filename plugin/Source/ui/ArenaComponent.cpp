@@ -323,6 +323,33 @@ void ArenaComponent::paint (Graphics& g)
             }
         }
 
+    // right-button drag: dotted blue line from the pad to the pointer, the pads that will get the sound ringed
+    if (soundDragging)
+        if (auto* src = model.getPad (soundSrc))
+        {
+            paintTargetRings (g, soundDropTargets);
+            const auto c = normToPixel (src->x, src->y);
+            const auto d = mousePos - c;
+            const float m = std::max (std::abs (d.x), std::abs (d.y));
+            if (m > FIXED_PAD_SIZE * 0.5f)
+            {
+                const auto start = c + d * (FIXED_PAD_SIZE * 0.5f / m);
+                const float dashes[] = { 2.0f, 3.0f };
+                g.setColour (Colour (0xff2563eb));
+                g.drawDashedLine ({ start, mousePos }, dashes, 2, 1.5f);
+            }
+        }
+    // audio files dragged over a pad: the pads that will get the first file, and a label instead of the overlay
+    if (! fileDropTargets.empty())
+    {
+        paintTargetRings (g, fileDropTargets);
+        g.setFont (uiFont (12.0f));
+        const float tw = GlyphArrangement::getStringWidth (g.getCurrentFont(), fileDropLabel) + 24;
+        const Rectangle<float> lr ((getWidth() - tw) / 2, 10, tw, 26);
+        g.setColour (Pal::darker.withAlpha (0.92f)); g.fillRoundedRectangle (lr, 6.0f);
+        g.setColour (Colours::white); g.drawText (fileDropLabel, lr, Justification::centred, false);
+    }
+
     if (marquee)
     {
         const auto r = Rectangle<float> (marqueeStart, marqueeEnd);
@@ -395,7 +422,7 @@ void ArenaComponent::paintPad (Graphics& g, const Pad& p, double now)
     }
 
     // the pad's own border shows its state only (green = looping); the selection is a separate frame
-    const Colour line = looping ? Pal::green : Pal::dark;
+    const Colour line = looping ? Pal::green : (p.muted ? Colour (0xff94a3b8) : Pal::dark);   // grey = muted
     const float lw = 1.0f;   // owner decision: 1 px, looping or not
     g.setColour (line);
     g.drawRect (body.reduced (lw * 0.5f - 0.0001f).expanded (lw * 0.5f), lw);
@@ -443,6 +470,12 @@ void ArenaComponent::padFlash (int id)
 void ArenaComponent::tick()
 {
     const double now = Time::getMillisecondCounterHiRes();
+    // a right-button press whose release never arrived (no button down for a few ticks): nothing happens
+    if (soundSrc >= 0)
+    {
+        if (ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown()) lostUpTicks = 0;
+        else if (++lostUpTicks >= 3) cancelSoundDrag();
+    }
     // flashes / rings
     for (auto it = flashes.begin(); it != flashes.end();)
     {
@@ -505,12 +538,22 @@ void ArenaComponent::mouseDown (const MouseEvent& e)
 {
     // A new click always starts from scratch: if the previous button release never arrived (it can get
     // lost with touchpads on Linux), a stale drag must not carry on as if move mode were on.
+    cancelSoundDrag();
     if (draggingId >= 0 || sweeping || marquee) mouseUp (e);
     mousePos = e.position;
     Pad* pad = padAt (e.position);
     if (pad != nullptr)
     {
-        if (e.mods.isPopupMenu()) { openContextMenu (*pad, e.getScreenPosition()); return; }
+        if (e.mods.isPopupMenu())
+        {
+            // right button (Ctrl + click on a Mac): the menu opens at mouse up, a drag copies the sound.
+            // The press selects nothing: the selection may be the target.
+            soundSrc = pad->id;
+            soundPressPos = e.position;
+            soundDragging = false;
+            lostUpTicks = 0;
+            return;
+        }
         const bool multi = e.mods.isShiftDown() || e.mods.isCtrlDown() || e.mods.isCommandDown();
         // Middle-button drag also moves pads. JUCE keeps the button state from window events, and a
         // missed release (seen with touchpads on Linux) would leave "middle down" stuck = move mode for
@@ -551,6 +594,16 @@ void ArenaComponent::mouseDown (const MouseEvent& e)
 void ArenaComponent::mouseDrag (const MouseEvent& e)
 {
     // Ask the system whether a button is really down: if the release was lost, end the drag here
+    if (soundSrc >= 0)
+    {
+        if (! ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown()) { cancelSoundDrag(); return; }
+        mousePos = e.position;
+        if (! soundDragging && e.position.getDistanceFrom (soundPressPos) < 4.0f) return;   // still a click
+        if (! soundDragging) { soundDragging = true; setMouseCursor (MouseCursor::CopyingCursor); }
+        updateSoundTargets (e.position);
+        repaint();
+        return;
+    }
     if (! ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown()) { mouseUp (e); return; }
     mousePos = e.position;
     if (sweeping && draggingId < 0)
@@ -593,8 +646,18 @@ void ArenaComponent::mouseDrag (const MouseEvent& e)
     repaint(); // guides and tooltip
 }
 
-void ArenaComponent::mouseUp (const MouseEvent&)
+void ArenaComponent::mouseUp (const MouseEvent& e)
 {
+    if (soundSrc >= 0)
+    {
+        const int src = soundSrc;
+        const bool dragged = soundDragging;
+        const auto targets = soundDropTargets;
+        cancelSoundDrag();
+        if (! dragged) { if (auto* p = model.getPad (src)) openContextMenu (*p, e.getScreenPosition()); }
+        else if (! targets.empty()) model.copySound (src, targets);
+        return;
+    }
     if (sweeping) { sweeping = false; sweepTrail.clear(); }
     if (marquee)
     {
@@ -645,53 +708,132 @@ void ArenaComponent::activateInSweep (Pad& pad, bool forceStart)
     model.triggerPadAction (id, forceStart);
 }
 
-// ---------------------------------------------------------------- context menu
+// ---------------------------------------------------------------- right button: menu and sound copy (guide §3)
+bool ArenaComponent::cancelSoundDrag()
+{
+    if (soundSrc < 0) return false;
+    soundSrc = -1;
+    soundDragging = false;
+    soundDropTargets.clear();
+    lostUpTicks = 0;
+    setMouseCursor (isMoveMode() ? MouseCursor::DraggingHandCursor : MouseCursor::NormalCursor);
+    repaint();
+    return true;
+}
+
+void ArenaComponent::updateSoundTargets (Point<float> pt)
+{
+    soundDropTargets.clear();
+    if (auto* p = padAt (pt))
+        if (p->id != soundSrc)
+            for (int id : model.soundTargets (p->id))
+                if (id != soundSrc) soundDropTargets.push_back (id);
+}
+
+void ArenaComponent::setDropTargets (std::vector<int> ids, String label)
+{
+    if (ids == fileDropTargets && label == fileDropLabel) return;
+    fileDropTargets = std::move (ids);
+    fileDropLabel = std::move (label);
+    repaint();
+}
+
+void ArenaComponent::paintTargetRings (Graphics& g, const std::vector<int>& ids)
+{
+    for (int id : ids)
+        if (auto* p = model.getPad (id))
+        {
+            const auto r = Rectangle<float> ((float) FIXED_PAD_SIZE, (float) FIXED_PAD_SIZE).withCentre (normToPixel (p->x, p->y)).expanded (4.0f);
+            g.setColour (Colour (0xff93c5fd).withAlpha (0.35f));
+            g.fillRect (r);
+            g.setColour (Colour (0xff2563eb));
+            g.drawRect (r, 2.0f);
+        }
+}
+
 void ArenaComponent::openContextMenu (Pad& pad, Point<int> screenPos)
 {
-    model.selectPad (pad.id);
+    // acts on the selection when the pad is part of it; otherwise it selects that pad alone first
+    if (! model.selectedIds.count (pad.id)) model.selectPad (pad.id);
+    const auto ids = model.soundTargets (pad.id);
+    const bool multi = ids.size() > 1;
     const int id = pad.id;
-    const bool looping = model.isPadLooping (id);
+    bool allMuted = true, allRev = true, allLoop = true, allLocked = true;
+    int commonSample = -1;
+    for (int pid : ids)
+        if (auto* p = model.getPad (pid))
+        {
+            allMuted &= p->muted; allRev &= p->reverse; allLoop &= p->loop; allLocked &= p->locked;
+            commonSample = commonSample == -1 ? p->sampleId : (commonSample == p->sampleId ? commonSample : -2);
+        }
+    const String what = multi ? String ((int) ids.size()) + " pads" : String ("pad");
+
     PopupMenu m;
-    m.addSectionHeader ("#" + String (model.padIndex (id)) + " " + pad.name);
-    m.addItem (PopupMenu::Item ("P: " + formatPitch (std::round (model.soundingSemitonesOf (pad) * 100) / 100) + "  |  Pan: " + formatPan (std::round (pad.x * 100) / 100))
-                   .setEnabled (false));
+    const String header = multi ? what : model.padLabel (pad);
+    m.addSectionHeader (header.substring (0, 1).toUpperCase() + header.substring (1));
+    // the sound (the same words in every ixi app)
+    m.addItem (1, allMuted ? "unmute" : "mute");
+    m.addItem (2, "reverse sound", true, allRev);
+    m.addItem (3, String::fromUTF8 ("import sound\xe2\x80\xa6"));
+    PopupMenu sounds;
+    for (size_t i = 0; i < model.library.size(); ++i)
+        sounds.addItem (1000 + (int) i, model.library[i]->name, true, model.library[i]->id == commonSample);
+    m.addSubMenu ("sound", sounds, ! model.library.empty());
+    m.addItem (4, "loop", true, allLoop);
     m.addSeparator();
-    m.addItem (1, String::fromUTF8 ("\xe2\x86\xbb Loop"), true, pad.loop);
-    m.addItem (2, String::fromUTF8 ("\xe2\x97\x80 Reverse"), true, pad.reverse);
-    m.addItem (3, "Lock position", true, pad.locked);
-    m.addItem (4, String::fromUTF8 ("\xe2\xa7\x89 Clone pad"));
-    m.addItem (PopupMenu::Item (String::fromUTF8 ("\xe2\x9c\x95 Kill pad")).setID (5).setColour (Pal::rose));
+    // Lauki's own items for the pad, then clone and delete
+    if (! multi)
+    {
+        const bool looping = model.isPadLooping (id);
+        m.addItem (5, looping ? "stop loop" : (pad.loop ? "start loop" : "trigger"));
+    }
+    m.addItem (6, "lock position", true, allLocked);
+    m.addItem (7, "clone " + what);
+    m.addItem (PopupMenu::Item ("delete " + what).setID (8).setColour (Pal::rose));
     m.addSeparator();
-    m.addItem (PopupMenu::Item (looping ? String::fromUTF8 ("\xe2\x96\xa0 Stop loop")
-                                        : (pad.loop ? String::fromUTF8 ("\xe2\x96\xb6 Start loop now") : String::fromUTF8 ("\xe2\x96\xb6 Trigger now")))
-                   .setID (6).setColour (Colour (0xff1d4ed8)));
+    // the whole field
+    m.addItem (9, "stop all sounds");
+
     SafePointer<ArenaComponent> safe (this);
     m.showMenuAsync (PopupMenu::Options().withTargetScreenArea ({ screenPos.x, screenPos.y, 1, 1 }).withMinimumWidth (190),
-                     [safe, id] (int r)
+                     [safe, id, ids, allMuted, allRev, allLoop, allLocked, multi] (int r)
                      {
                          if (safe == nullptr || r == 0) return;
                          auto& md = safe->model;
-                         auto* p = md.getPad (id);
-                         if (p == nullptr) return;
+                         std::vector<int> alive;
+                         for (int pid : ids) if (md.getPad (pid) != nullptr) alive.push_back (pid);
+                         if (alive.empty()) return;
+                         if (r >= 1000)
+                         {
+                             const size_t i = (size_t) (r - 1000);
+                             if (i < md.library.size()) md.assignSampleToTargets (md.library[i]->id);
+                             return;
+                         }
                          switch (r)
                          {
-                             case 1: md.setPadLoop (*p, ! p->loop); break;
-                             case 2: md.setPadReverse (*p, ! p->reverse); break;
-                             case 3:
-                                 p->locked = ! p->locked;
-                                 md.padsChanged ({ id });
+                             case 1: md.setPadsMuted (alive, ! allMuted); break;
+                             case 2: md.setPadsReverse (alive, ! allRev); break;
+                             case 3: if (safe->onImportSound) safe->onImportSound (alive); break;
+                             case 4:
+                                 for (int pid : alive) if (auto* p = md.getPad (pid)) md.setPadLoop (*p, ! allLoop);
                                  md.notifySelection();
-                                 safe->showToast ("\"" + p->name + (p->locked ? "\" locked" : "\" unlocked"));
                                  break;
-                             case 4: safe->cloneSelected (id); break;
-                             case 5:
+                             case 5: if (md.getPad (id) != nullptr) md.triggerPadAction (id); break;
+                             case 6:
+                                 for (int pid : alive) if (auto* p = md.getPad (pid)) p->locked = ! allLocked;
+                                 md.padsChanged (alive);
+                                 md.notifySelection();
+                                 safe->showToast ((multi ? String ((int) alive.size()) + " pads" : String ("Pad")) + (allLocked ? " unlocked" : " locked"));
+                                 break;
+                             case 7: md.clonePads (alive, (FIXED_PAD_SIZE + 8) / safe->bounds().halfW); break;
+                             case 8:
                              {
-                                 const String name = p->name;
-                                 md.removePads ({ id });
-                                 safe->showToast ("Killed \"" + name + "\"");
+                                 const String label = alive.size() == 1 ? md.padLabel (*md.getPad (alive.front())) : String ((int) alive.size()) + " pads";
+                                 md.removePads (alive);
+                                 safe->showToast ("Deleted " + label);
                                  break;
                              }
-                             case 6: md.triggerPadAction (id); break;
+                             case 9: md.stopAll(); break;
                              default: break;
                          }
                      });

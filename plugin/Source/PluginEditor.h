@@ -36,15 +36,19 @@ public:
     bool keyStateChanged (bool isKeyDown) override;
 
     bool isInterestedInFileDrag (const juce::StringArray&) override;
-    void fileDragEnter (const juce::StringArray&, int, int) override { dragging = true; repaint(); }
-    void fileDragExit (const juce::StringArray&) override { dragging = false; repaint(); }
+    void fileDragEnter (const juce::StringArray& f, int x, int y) override { dragging = true; updateFileDropTargets (f, x, y); repaint(); }
+    void fileDragMove (const juce::StringArray& f, int x, int y) override { updateFileDropTargets (f, x, y); }
+    void fileDragExit (const juce::StringArray&) override { dragging = false; dropTargets.clear(); arena.setDropTargets ({}, {}); repaint(); }
     void filesDropped (const juce::StringArray&, int, int) override;
 
 private:
     void timerCallback() override;
     void toggleInspector();
     void toggleGuides();
-    void openFiles (const juce::Array<juce::File>& files);
+    void openFiles (const juce::Array<juce::File>& files, std::vector<int> toPads = {});
+    void updateFileDropTargets (const juce::StringArray& files, int x, int y);
+    void importSoundFor (std::vector<int> ids);
+    std::vector<int> dropTargets;   // pads that get the first audio file dropped (files dragged over a pad)
     void chooseSamples();
     void saveSession();
     void loadSession();

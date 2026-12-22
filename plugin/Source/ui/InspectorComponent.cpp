@@ -252,10 +252,18 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
         addAndMakeVisible (r.pill);
         addAndMakeVisible (r.seg);
     };
+    initRow (muteRow, "Mute", "Silence the pad without changing its volume. Also in the right-click menu");
     initRow (retrigRow, "Retrigger", "Cut the previous voice when triggered again");
-    initRow (revRow, "Reverse", "Reverse playback");
-    initRow (loopRow, "Loop", "Continuous loop");
-    initRow (lockRow, "Lock", "Lock the pad's position: it cannot be moved until unlocked");
+    initRow (revRow, "Reverse", "Reverse playback. Also in the right-click menu");
+    initRow (loopRow, "Loop", "Continuous loop. Also in the right-click menu");
+    initRow (lockRow, "Lock", "Lock the pad's position: it cannot be moved until unlocked. Also in the right-click menu");
+    muteRow.seg.onChange = [this] (bool on)
+    {
+        std::vector<int> ids;
+        for (auto* p : model.targetPads()) ids.push_back (p->id);
+        model.setPadsMuted (ids, on);
+        syncFromModel();
+    };
     retrigRow.seg.onChange = [this] (bool on) { applyToTargets ([on] (Pad& p) { p.retrigger = on; }); };
     revRow.seg.onChange = [this] (bool on) { for (auto* p : model.targetPads()) model.setPadReverse (*p, on); syncFromModel(); };
     loopRow.seg.onChange = [this] (bool on) { for (auto* p : model.targetPads()) model.setPadLoop (*p, on); syncFromModel(); };
@@ -265,9 +273,9 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     setBtnStyle (newBtn, BtnStyle::Dark);
     setBtnStyle (killBtn, BtnStyle::Danger);
     setBtnStyle (stopAllBtn, BtnStyle::Danger);
-    killBtn.setTooltip ("Kill selected pad(s) (Del)");
+    killBtn.setTooltip ("Kill selected pad(s) (Del). Also in the right-click menu");
     moveBtn.setTooltip ("Toggle move mode (M or tap Space), then drag pads. Holding Space or middle-click also works");
-    stopAllBtn.setTooltip ("Stop all active loops and sounds (Esc)");
+    stopAllBtn.setTooltip ("Stop all active loops and sounds (Esc). Also in the right-click menu");
     randBtn.setTooltip ("Scramble the locations inside the selected pads' region, or across the whole arena if none are selected (locked pads stay in place)");
     resetBtn.setTooltip ("Put the selected pads (or all of them if none are selected) back on the initial grid (locked pads stay in place)");
     newBtn.onClick = [this] { model.addNewPad(); };
@@ -554,6 +562,8 @@ void InspectorContent::syncFromModel()
         updateTrimLabels (pad);
         volSlider.setValue (pad->volumeDb, dontSendNotification);
         volValue.setText (formatDb (pad->volumeDb), dontSendNotification);
+        muteRow.seg.setOn (pad->muted);
+        muteRow.pill.set (pad->muted ? "MUTED" : "AUDIBLE", pad->muted ? Badge::Grey : Badge::Green);
         retrigRow.seg.setOn (pad->retrigger);
         retrigRow.pill.set (pad->retrigger ? "RETRIGGER ON" : "RETRIGGER OFF", pad->retrigger ? Badge::Blue : Badge::Grey);
         revRow.seg.setOn (pad->reverse);
@@ -745,7 +755,7 @@ void InspectorContent::resized()
         y += rowH;
     };
     y -= 2;
-    row (retrigRow, false); row (revRow, true); row (loopRow, true); row (lockRow, true);
+    row (muteRow, false); row (retrigRow, true); row (revRow, true); row (loopRow, true); row (lockRow, true);
     y += 4;
     cards.push_back ({ x0, top, cw, y - top });
     y += cardGap;
