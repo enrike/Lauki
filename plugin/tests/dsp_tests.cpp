@@ -86,6 +86,13 @@ int main (int argc, char** argv)
     const int iSR = (int) SR;
     std::vector<float> L, R;
 
+    // numbered pitch references: at least 3 in view in any range (shared rule)
+    ok (lauki::pitchLabelStepCents (-12, 12, 0.5) == 600, "pitch labels: +/-12 every 6 st (-6, 0, +6)");
+    ok (lauki::pitchLabelStepCents (-36, 36, 1.5) == 1200, "pitch labels: +/-36 every octave");
+    ok (lauki::pitchLabelStepCents (1, 8, 0.2) == 100, "pitch labels: +1 to +8 every semitone");
+    ok (lauki::pitchLabelStepCents (0, 2, 0.1) == 50, "pitch labels: 0 to +2 every half semitone");
+    ok (lauki::pitchLabelStepCents (4, 5, 0.03) == 10, "pitch labels: +4 to +5 every 10 cents");
+
     { Rig r; r.sample (1, dc (1, iSR), {}, SR); r.pad (0, {}); r.trig (0); r.render (L, R, 4096);
       ok (approx (L[4000], kSqrtHalf, 1e-4) && approx (R[4000], kSqrtHalf, 1e-4), "mono pan centre = -3 dB"); }
     { Rig r; r.sample (1, dc (0.5f, iSR), dc (0.25f, iSR), SR); r.pad (0, {}); r.trig (0); r.render (L, R, 4096);

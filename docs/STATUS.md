@@ -104,6 +104,8 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
 
 - v0.3.2: fixes from Slicer's code review (bypass silence, mono output, files over 30 min refused, unprepared recorder), Rec WAV "Nothing was recorded.", shared item gestures (pad menu, Mute, right-button sound copy, files dropped on a pad). Version 0.3.2 in CMakeLists.
 
+- Numbered pitch references always in view (shared rule from SpinDrum; owner: "as alike as possible"): the step of the numbers on the left is the widest of 12, 6, 3, 1, 0.5 or 0.1 semitones that leaves 3 inside the field (`pitchLabelStepCents` in PitchGrid.h; 22 px margin). +/-12 now shows -6, 0, +6 (before, every semitone); +4 to +5 every 10 cents. Off / Cents: a half or tenth of a semitone gets its own dashed line; Scale / Harmonic: a short tick at the left. Tests in dsp_tests.
+
 ## Pending
 - v0.3.2 released (2026-12-22, https://github.com/enrike/Lauki/releases/tag/v0.3.2). The first tag was again created before the version bump was merged (deleted and recreated on main; CLAUDE.md now has the release rule). The macOS job of the tag build was cancelled once for lack of a GitHub macOS runner; re-running the failed jobs worked.
 - v0.3.1 released (2026-12-17, https://github.com/enrike/Lauki/releases/tag/v0.3.1): multi-pad sound changes, pad flash on every start, upper-case file patterns, Windows pluginval unzip fix, blue selection frame, shared ixi look. macOS unsigned. Other sessions told about the shared look.
