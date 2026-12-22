@@ -19,6 +19,12 @@
 ## Releases
 
 - A release is made only when the owner asks. It is cut from `main` (after the merge), never from a branch.
+- "Prepara la vX.Y.Z" (owner rule, after two tags made too early): do everything before asking for the tag. Bump the
+  version on a `release-X.Y.Z` branch, build and test, merge it into `main` (the request counts as the go-ahead for
+  that merge), and check that `origin/main` has `project(Lauki VERSION X.Y.Z)`. Only then, in ONE message, say
+  clearly that everything is ready and give the tag command / web steps together with the complete release notes
+  (including the unsigned-macOS paragraph). If something still has to be pushed or merged first, say so at the very
+  top, in plain words: "do not create the tag yet".
 - Pushing a `v*` tag on `main` runs the CI, which builds the three platforms and creates the GitHub Release with
   the packages and generated notes (`.github/workflows/build.yml`, job `release`). This tag build is the release
   check: the Release is created only if every build passes (merging no longer builds `main`).
