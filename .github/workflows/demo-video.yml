@@ -34,10 +34,11 @@ jobs:
           test -n "$bin"
           chmod +x "$bin"
           echo "LAUKI_BIN=$bin" >> "$GITHUB_ENV"
-      - name: Record actual program output, then encode and subtitle
+      - name: Record actual program output, encode and write subtitle tracks
         run: |
           mkdir -p demo-output
           xvfb-run -a -s '-screen 0 1800x1040x24 -nolisten tcp' \
+            dbus-run-session -- env -u WAYLAND_DISPLAY GDK_BACKEND=x11 GTK_USE_PORTAL=0 \
             python3 docs/demo/record.py --app "$LAUKI_BIN" --output demo-output
       - name: Upload video and metadata
         uses: actions/upload-artifact@v4
@@ -45,7 +46,7 @@ jobs:
           name: Lauki-demo-video
           path: |
             demo-output/Lauki-demo.mp4
-            demo-output/Lauki-demo-en.srt
+            demo-output/Lauki-demo-*.srt
             demo-output/YouTube.txt
             demo-output/thumbnail-preview.jpg
           if-no-files-found: error
