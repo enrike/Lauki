@@ -115,3 +115,7 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
 - The owner has to try Phase 3/4 builds on their machines (Standalone and plugins in their DAW).
 - Optional: Windows code signing; a macOS `.pkg` installer.
 - Repo: `github.com/enrike/Lauki` (branch `main`).
+
+## Demo-video pilot (branch `demo-video` only, 2026-12-22)
+- The standalone demo is recorded from the released v0.3.2 Linux binary under Xvfb and JACK, with English captions and real stereo audio. No application source changes or YouTube publishing are included. The owner will review and upload the finished video.
+- First capture attempt: the window ID became invalid during startup. The recorder now waits for a stable native window and preserves startup diagnostics; second attempt in progress. Do not merge this pilot until the recording has been reviewed.
