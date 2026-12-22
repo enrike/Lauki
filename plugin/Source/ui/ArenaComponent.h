@@ -38,6 +38,12 @@ public:
     void setSpaceHeld (bool held);
     std::function<void (bool)> onMoveModeChanged;
 
+    // item gestures shared by the ixi apps (guide §3)
+    bool cancelSoundDrag();                                       // Esc: true when a right-button drag was cancelled
+    void setDropTargets (std::vector<int> ids, juce::String label);   // audio files dragged over a pad
+    std::function<void (std::vector<int>)> onImportSound;         // "import sound..." in the pad menu
+    int padIdAt (juce::Point<float> pt) { auto* p = padAt (pt); return p != nullptr ? p->id : -1; }
+
     void randomise();                   // Scramble button
     void cloneSelected (int id);
     void invalidateGrid() { gridImage = {}; repaint(); }
@@ -75,6 +81,8 @@ private:
     void startDrag (const juce::MouseEvent&, Pad& p);
     void activateInSweep (Pad& p, bool forceStart);
     void openContextMenu (Pad& p, juce::Point<int> screenPos);
+    void paintTargetRings (juce::Graphics&, const std::vector<int>& ids);
+    void updateSoundTargets (juce::Point<float> pt);
 
     Model& model;
     juce::Image gridImage;
@@ -92,6 +100,14 @@ private:
     std::set<int> marqueeBase;
     std::unordered_map<int, juce::Point<float>> groupStart;
     std::vector<int> sweepTrail;
+    // right button on a pad: a click opens its menu at mouse up, a drag copies its sound
+    int soundSrc = -1, lostUpTicks = 0;
+    bool soundDragging = false;
+    juce::Point<float> soundPressPos;
+    std::vector<int> soundDropTargets;
+    // audio files dragged from the file manager over a pad
+    std::vector<int> fileDropTargets;
+    juce::String fileDropLabel;
 
     // animation
     struct Anim { int q = -1, ph = -1; };

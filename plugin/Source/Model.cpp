@@ -193,7 +193,7 @@ void Model::padChanged (Pad& p)
     const auto* item = getSample (p.sampleId);
     t.x[s].store (p.x, relaxed);
     t.y[s].store (p.y, relaxed);
-    t.gain[s].store (dbToGain (p.volumeDb), relaxed);
+    t.gain[s].store (p.muted ? 0.0f : dbToGain (p.volumeDb), relaxed);
     t.loop[s].store (p.loop ? 1 : 0, relaxed);
     t.rev[s].store (p.reverse ? 1 : 0, relaxed);
     t.retrig[s].store (p.retrigger ? 1 : 0, relaxed);
@@ -640,13 +640,97 @@ void Model::assignSampleToTargets (int sampleId)
     }
 }
 
+// ---------------------------------------------------------------- item gestures (guide §3)
+std::vector<int> Model::soundTargets (int id) const
+{
+    if (selectedIds.count (id) && selectedIds.size() > 1) return { selectedIds.begin(), selectedIds.end() };
+    return { id };
+}
+
+String Model::padLabel (const Pad& p) const
+{
+    String s = "pad " + String (padIndex (p.id));
+    if (auto* item = const_cast<Model*> (this)->getSample (p.sampleId)) return s + " (" + item->name + ")";
+    if (p.pending) return s + " (missing: " + p.pending->name + ")";
+    return s + " (no sample)";
+}
+
+void Model::setPadsMuted (const std::vector<int>& ids, bool muted)
+{
+    for (int id : ids) if (auto* p = getPad (id)) p->muted = muted;
+    padsChanged (ids);
+    notifySelection();
+}
+
+void Model::setPadsReverse (const std::vector<int>& ids, bool on)
+{
+    for (int id : ids) if (auto* p = getPad (id)) p->reverse = on;
+    padsChanged (ids);
+    notifySelection();
+}
+
+void Model::copySound (int srcId, const std::vector<int>& targetIds)
+{
+    const Pad* src = getPad (srcId);
+    if (src == nullptr) return;
+    std::vector<Pad*> targets;
+    for (int id : targetIds) if (id != srcId) if (auto* p = getPad (id)) targets.push_back (p);
+    if (targets.empty()) return;
+    const auto sounding = soundingOf (targets);
+    std::vector<int> ids;
+    for (auto* p : targets)
+    {
+        if (isPadLooping (p->id)) stopLoop (p->id);
+        stopVoice (p->id);
+        p->sampleId = src->sampleId;
+        p->pending = src->pending;
+        p->trimStart = src->trimStart; p->trimEnd = src->trimEnd;
+        p->reverse = src->reverse;
+        p->name = src->name;
+        ids.push_back (p->id);
+    }
+    padsChanged (ids);
+    restartSounding (sounding);   // the ones that were sounding go on with the new sound
+    notifySelection();
+    String srcName = "pad " + String (padIndex (srcId));
+    if (auto* item = getSample (src->sampleId)) srcName << " (" << item->name << ")";
+    notifyToast ("Sound of " + srcName + " copied to "
+                 + (targets.size() == 1 ? "pad " + String (padIndex (targets.front()->id)) : String ((int) targets.size()) + " pads") + ".");
+}
+
+void Model::clonePads (const std::vector<int>& ids, float dxNorm)
+{
+    if (ids.size() == 1) { clonePad (ids.front(), dxNorm); return; }
+    std::set<int> copies;
+    for (int id : ids)
+    {
+        if ((int) pads.size() >= MAX_PADS) { notifyToast ("Maximum of " + String (MAX_PADS) + " pads reached."); break; }
+        Pad* src = getPad (id);
+        if (src == nullptr) continue;
+        Pad copy = *src;
+        float nx = src->x + dxNorm;
+        if (nx > 1) nx = src->x - dxNorm;
+        copy.id = nextPadId++;
+        copy.x = copy.homeX = jlimit (-1.0f, 1.0f, nx);
+        copy.homeY = copy.y;
+        copy.locked = false;
+        copy.slot = -1;
+        pads.push_back (copy);
+        copies.insert (copy.id);
+    }
+    if (copies.empty()) return;
+    syncPads();
+    setSelection (copies, *copies.begin());
+    notifyToast ("Cloned " + String ((int) copies.size()) + " pads");
+}
+
 // ---------------------------------------------------------------- library
 static bool isAudioFile (const File& f)
 {
     return f.hasFileExtension ("wav;mp3;ogg;flac;aiff;aif;m4a;aac;opus;webm");
 }
 
-void Model::importAudioFiles (const Array<File>& filesIn)
+void Model::importAudioFiles (const Array<File>& filesIn, std::vector<int> toPads)
 {
     Array<File> files;
     for (auto& f : filesIn) if (f.existsAsFile() && isAudioFile (f)) files.add (f);
@@ -654,14 +738,14 @@ void Model::importAudioFiles (const Array<File>& filesIn)
     struct NaturalSort { static int compareElements (const File& a, const File& b) { return a.getFileName().compareNatural (b.getFileName()); } };
     NaturalSort sorter;
     files.sort (sorter);
-    loadFilesAsync (files, LoadKind::User);
+    loadFilesAsync (files, LoadKind::User, std::move (toPads));
 }
 
-void Model::loadFilesAsync (Array<File> files, LoadKind kind)
+void Model::loadFilesAsync (Array<File> files, LoadKind kind, std::vector<int> toPads)
 {
     WeakReference<Model> weak (this);
     auto* fmt = &formats;
-    loader.addJob ([weak, files, kind, fmt]
+    loader.addJob ([weak, files, kind, fmt, toPads]
     {
         // Samples longer than this are refused: everything is decoded to float in memory, and a damaged
         // FLAC / Ogg header can claim hours. A failed allocation is caught instead of ending the app (or the host).
@@ -713,18 +797,18 @@ void Model::loadFilesAsync (Array<File> files, LoadKind kind)
             items->push_back (std::move (item));
         }
         const int numFiles = files.size();
-        MessageManager::callAsync ([weak, items, kind, numFiles, refused]
+        MessageManager::callAsync ([weak, items, kind, numFiles, refused, toPads]
         {
-            if (auto* m = weak.get()) m->onFilesLoaded (std::move (*items), kind, numFiles, refused);
+            if (auto* m = weak.get()) m->onFilesLoaded (std::move (*items), kind, numFiles, refused, toPads);
         });
     });
 }
 
-void Model::onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles, StringArray refused)
+void Model::onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles, StringArray refused, std::vector<int> toPads)
 {
     loadNote = refused.isEmpty() ? String()
              : "Not loaded (longer than 30 min or out of memory): " + refused.joinIntoString (", ");
-    addLoadedFiles (std::move (items), kind, numFiles);
+    addLoadedFiles (std::move (items), kind, numFiles, toPads);
     if (loadNote.isNotEmpty())   // no toast of this load took the note: show it alone
     {
         const auto note = loadNote;
@@ -733,7 +817,7 @@ void Model::onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, LoadK
     }
 }
 
-void Model::addLoadedFiles (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles)
+void Model::addLoadedFiles (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles, const std::vector<int>& toPads)
 {
     const bool userImport = kind != LoadKind::Restore;
     if (items.empty())
@@ -768,6 +852,32 @@ void Model::addLoadedFiles (std::vector<std::unique_ptr<SampleItem>> items, Load
         armedSkipPadId = -1;
         padsChanged (all);
         notifyToast ("Recorded \"" + added.front()->name + "\" (" + String (added.front()->duration, 2) + "s): click a pad to put it there.");
+    }
+    else if (kind == LoadKind::User && ! toPads.empty())
+    {
+        // files dropped on a pad (or "import sound..." in its menu): those pads get the first file, the
+        // others only go to the library. The selection does not change.
+        std::vector<Pad*> targets;
+        for (int id : toPads) if (auto* p = getPad (id)) targets.push_back (p);
+        auto* item = added.front();
+        const auto sounding = soundingOf (targets);
+        std::vector<int> ids;
+        for (auto* p : targets)
+        {
+            if (isPadLooping (p->id)) stopLoop (p->id);
+            p->sampleId = item->id; p->pending.reset();
+            p->name = item->name.substring (0, 20);
+            p->trimStart = 0; p->trimEnd = 1;
+            ids.push_back (p->id);
+        }
+        padsChanged (all);
+        if (targets.size() == 1) triggerPadAction (targets.front()->id);
+        else restartSounding (sounding);
+        const String where = targets.empty() ? String (" (the pad is gone)")
+                           : targets.size() == 1 ? String::fromUTF8 (" \xc2\xb7 on pad ") + String (padIndex (targets.front()->id)) + "."
+                                                 : String::fromUTF8 (" \xc2\xb7 on ") + String ((int) targets.size()) + " pads.";
+        notifyToast ("Loaded \"" + item->name + "\" (" + String (item->duration, 2) + " s)" + where
+                     + (n > 1 ? String::fromUTF8 (" \xc2\xb7 ") + String (n - 1) + " more in the library." : String()));
     }
     else if (numFiles > 1)
     {
@@ -936,6 +1046,7 @@ var Model::toSessionJson() const
         o->setProperty ("loop", p.loop);
         o->setProperty ("reverse", p.reverse);
         o->setProperty ("locked", p.locked);
+        if (p.muted) o->setProperty ("muted", true);   // native extra (the web version ignores it)
         o->setProperty ("trimStart", r4 (p.trimStart));
         o->setProperty ("trimEnd", r4 (p.trimEnd));
         padArr.add (var (o.release()));
@@ -1002,6 +1113,7 @@ void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing
         p.loop = v["loop"].isVoid() ? true : (bool) v["loop"];
         p.reverse = (bool) v["reverse"];
         p.locked = (bool) v["locked"];
+        p.muted = (bool) v["muted"];
         p.trimStart = ts; p.trimEnd = te;
         const var& s = v["sample"];
         if (s.isObject() && s["name"].toString().isNotEmpty())

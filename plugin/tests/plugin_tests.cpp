@@ -47,7 +47,7 @@ struct Runner : private Timer
     MemoryBlock state;
     std::function<void()> onDone;
     File sessDir, sessFile, longWav;
-    int libBefore = 0;
+    int libBefore = 0, dropPad = -1;
     struct ToastCatcher : lauki::Model::Listener { String last; void toast (const String& t) override { last = t; } } toasts;
 
     float render (int blocks, LaukiProcessor& p)
@@ -658,6 +658,63 @@ struct Runner : private Timer
                 check ((int) m.library.size() == libBefore && toasts.last.contains ("longer than 30 min") && toasts.last.contains ("long.wav"),
                        "a file longer than 30 min is not loaded and the toast says so: " + toasts.last);
                 longWav.deleteFile();
+
+                // Item gestures (guide §3): mute, sound targets, copy a sound, files dropped on a pad
+                {
+                    m.stopAll(); render (4, *proc);
+                    auto& a = m.pads[0];
+                    a.sampleId = m.library.front()->id; a.trimStart = 0; a.trimEnd = 1; a.loop = true; a.muted = false;
+                    a.x = 0; a.volumeDb = 0;
+                    m.padsChanged ({ a.id });
+                    m.triggerPadAction (a.id, true);
+                    const float on = render (10, *proc);
+                    m.setPadsMuted ({ a.id }, true);
+                    render (20, *proc);   // the pad gain glides (as for a volume change)
+                    const float muted = render (10, *proc);
+                    check (on > 0.01f && muted < 1.0e-4f && m.isPadLooping (a.id), "mute silences the pad and it keeps looping ("
+                           + String (on, 3) + " -> " + String (muted, 5) + ")");
+                    m.setPadsMuted ({ a.id }, false);
+                    check (render (10, *proc) > 0.01f, "unmute brings it back");
+                    { MemoryBlock mb; m.setPadsMuted ({ a.id }, true); proc->getStateInformation (mb);
+                      LaukiProcessor p4; p4.setStateInformation (mb.getData(), (int) mb.getSize());
+                      check (! p4.model.pads.empty() && p4.model.pads[0].muted, "mute kept in the plugin state"); m.setPadsMuted ({ a.id }, false); }
+                    m.stopAll(); render (4, *proc);
+
+                    const int i1 = m.pads[1].id, i2 = m.pads[2].id, i3 = m.pads[3].id, i5 = m.pads[5].id;
+                    m.setSelection ({ i1, i2, i3 }, i2);
+                    const auto t = m.soundTargets (i2);
+                    check (t.size() == 3 && m.soundTargets (i5) == std::vector<int> { i5 }, "sound targets: the selection when the pad is in it, else the pad alone");
+
+                    auto& src = m.pads[0];
+                    src.sampleId = m.library[1]->id; src.trimStart = 0.2f; src.trimEnd = 0.6f; src.reverse = true;
+                    m.padsChanged ({ src.id });
+                    const float x2 = m.pads[2].x, v2 = m.pads[2].volumeDb;
+                    toasts.last.clear(); m.addListener (&toasts);
+                    m.copySound (src.id, t);
+                    bool same = true;
+                    for (int id : t) if (auto* p = m.getPad (id)) same &= p->sampleId == src.sampleId && p->reverse && std::abs (p->trimStart - 0.2f) < 1e-6f && std::abs (p->trimEnd - 0.6f) < 1e-6f;
+                    check (same && m.pads[2].x == x2 && m.pads[2].volumeDb == v2 && toasts.last.contains ("copied to 3 pads"),
+                           "copy sound: sample, region and reverse go to the selection, not place or volume: " + toasts.last);
+                    m.copySound (src.id, { src.id });
+                    check (m.pads[0].sampleId == m.library[1]->id, "copy onto the source itself does nothing");
+
+                    // files dropped on a pad that is not selected: that pad alone gets the first file, the selection stays
+                    dropPad = m.pads[7].id;
+                    libBefore = (int) m.library.size();
+                    toasts.last.clear();
+                    m.importAudioFiles ({ wavB }, { dropPad });
+                }
+                ++step; return;
+            }
+            case 20:
+            {
+                if (! waitFor ((int) m.library.size() == libBefore + 1 && toasts.last.isNotEmpty(), "file dropped on a pad")) return;
+                m.removeListener (&toasts);
+                auto* p = m.getPad (dropPad);
+                check (p != nullptr && p->sampleId == m.library.back()->id && m.selectedIds.size() == 3 && ! m.selectedIds.count (dropPad)
+                           && toasts.last.contains ("on pad"),
+                       "a file dropped on a pad goes to that pad, the selection does not change: " + toasts.last);
+                m.stopAll();
                 m.deleteAllSamples();
                 render (4, *proc);
                 recDir.deleteRecursively();

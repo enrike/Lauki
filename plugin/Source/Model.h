@@ -72,7 +72,7 @@ struct Pad
     float x = 0, y = 0;             // −1..1  (x = pan, y → pitch)
     float homeX = 0, homeY = 0;
     float volumeDb = -1.4f;
-    bool retrigger = false, loop = true, reverse = false, locked = false;
+    bool retrigger = false, loop = true, reverse = false, locked = false, muted = false;
     float trimStart = 0, trimEnd = 1;
     std::optional<SampleRef> pending;
     int slot = -1;                  // DSP slot
@@ -170,13 +170,20 @@ public:
     void setPadReverse (Pad& p, bool on);
     void setPadLoop (Pad& p, bool on);
     void assignSampleToTargets (int sampleId);
+    // ---- item gestures shared by the ixi apps (guide §3: context menu, right-button drag, files dropped on an item) ----
+    std::vector<int> soundTargets (int id) const;     // the selection when the pad is part of it, else that pad alone
+    juce::String padLabel (const Pad& p) const;       // "pad 4 (kick)"
+    void setPadsMuted (const std::vector<int>& ids, bool muted);
+    void setPadsReverse (const std::vector<int>& ids, bool on);
+    void copySound (int srcId, const std::vector<int>& targets);   // sample, region, reverse; not place, volume or pitch
+    void clonePads (const std::vector<int>& ids, float dxNorm);
     std::vector<int> soundingOf (const std::vector<Pad*>& targets) const;
     void restartSounding (const std::vector<int>& ids);
     void populateInitialGrid();
     static std::vector<juce::Point<float>> initialGridSlots();   // initial layout, normalised
 
     // ---- library ----
-    void importAudioFiles (const juce::Array<juce::File>& files);
+    void importAudioFiles (const juce::Array<juce::File>& files, std::vector<int> toPads = {});   // toPads: those pads get the first file
     void deleteSample (int sampleId);    // pads that use it become empty
     void deleteAllSamples();
     int relinkPendingPads();
@@ -238,9 +245,9 @@ private:
     void freeSlot (int s);
     void sendCmd (Command::Type t, int slot, int arg);
     enum class LoadKind { Restore, User, Recording, RecordingIntoPad };
-    void loadFilesAsync (juce::Array<juce::File> files, LoadKind kind);
-    void onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles, juce::StringArray refused);
-    void addLoadedFiles (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles);
+    void loadFilesAsync (juce::Array<juce::File> files, LoadKind kind, std::vector<int> toPads = {});
+    void onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles, juce::StringArray refused, std::vector<int> toPads);
+    void addLoadedFiles (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles, const std::vector<int>& toPads);
     SampleItem* findSampleForRef (const SampleRef& ref);
     void restorePads (const juce::var& padsVar, int selectedIndex, bool loadMissing = true,
                       const juce::File& sessionFile = {}, const juce::var& librarySamples = {});
