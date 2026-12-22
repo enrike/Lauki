@@ -233,9 +233,22 @@ class Demo:
         self.begin('09-scale','Use the pitch grid to play within a musical scale.');self.menu('grid',2);self.ctrl('move');self.move_pad('C',(.1,.45));self.hold(2);self.move_pad('C',(.1,-.28));self.hold(2);self.ctrl('move');self.end_scene()
         self.begin('10-resample','Resample Lauki’s own output to create a new sound.');self.menu('source',3);self.ctrl('threshold_off');self.ctrl('into_off');self.ctrl('record');self.hold(5.5);self.ctrl('record');self.hold(1.8);self.key('Escape');self.click_pad('F');self.hold(5);self.end_scene()
         if not list(self.home.rglob('rec-*.wav')):raise RuntimeError('No new resampled WAV found: check sampling screenshots.')
-        self.begin('11-session','Save your layout and sample settings as a session.');self.ctrl('save');self.choose(self.work/'Demo performance.json');self.hold(3);self.end_scene()
-        if not (self.work/'Demo performance.json').is_file():raise RuntimeError('Session was not saved to the expected path.')
-        saved=json.loads((self.work/'Demo performance.json').read_text());shutil.copy2(self.work/'Demo performance.json',self.diagnostic/'saved-session.json')
+        self.begin('11-session','Save your layout and sample settings as a session.');self.ctrl('save');self.choose(self.home/'Documents'/'Demo-performance.json');self.hold(3);self.end_scene()
+        # GTK save dialogs may resolve an absolute name relative to the selected
+        # directory instead. Find the actual new native save, not the input layout.
+        def native_session():
+            for candidate in sorted(self.work.rglob('*.json'),key=lambda p:p.stat().st_mtime,reverse=True):
+                try:data=json.loads(candidate.read_text())
+                except (OSError,ValueError):continue
+                if isinstance(data,dict) and data.get('app')=='Lauki' and data.get('savedAt') and isinstance(data.get('pads'),list):
+                    return candidate
+            return None
+        try:session_file=wait_for(native_session,'native saved session file',10)
+        except RuntimeError:
+            print('JSON files in disposable workspace:',[str(p.relative_to(self.work)) for p in self.work.rglob('*.json')],flush=True)
+            raise
+        print('Validated native save:',session_file.relative_to(self.work),flush=True)
+        saved=json.loads(session_file.read_text());shutil.copy2(session_file,self.diagnostic/'saved-session.json')
         if len(saved.get('pads',[]))!=len(PTS):raise RuntimeError('The demo layout did not load correctly.')
         if not any((p.get('sample') or {}).get('name','').startswith('rec-') for p in saved['pads']):raise RuntimeError('The recorded sample was not assigned to a pad.')
         if not any(p.get('reverse') for p in saved['pads']):raise RuntimeError('Reverse control did not take effect.')
@@ -282,6 +295,14 @@ class Demo:
                 path=self.diagnostic/(name+'.log')
                 if path.exists():print(f'--- {name}.log ---\n{path.read_text(errors="replace")[-4000:]}',flush=True)
             if hasattr(self,'app'):print('Lauki process return code:',self.app.poll(),flush=True)
+            # Retain the real recording even if a late scene assertion fails.
+            # It is a diagnostic only, never the approved final video.
+            self.close_capture()
+            if hasattr(self,'raw') and self.raw.is_file():
+                shutil.move(self.raw,self.diagnostic/'partial-capture.mkv')
+                if self.cues:
+                    self.cues[-1][1]=self.elapsed()
+                    write_captions(self.cues,self.diagnostic)
             raise
         finally:self.cleanup()
 
