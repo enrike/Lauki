@@ -45,7 +45,7 @@ jobs:
         with:
           name: Lauki-demo-video
           path: |
-            demo-output/Lauki-demo.mp4
+            demo-output/Lauki-demo-hybrid.mp4
             demo-output/Lauki-demo-*.srt
             demo-output/YouTube.txt
             demo-output/thumbnail-preview.jpg
