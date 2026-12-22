@@ -105,6 +105,7 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
 - v0.3.2: fixes from Slicer's code review (bypass silence, mono output, files over 30 min refused, unprepared recorder), Rec WAV "Nothing was recorded.", shared item gestures (pad menu, Mute, right-button sound copy, files dropped on a pad). Version 0.3.2 in CMakeLists.
 
 ## Pending
+- v0.3.2 released (2026-12-22, https://github.com/enrike/Lauki/releases/tag/v0.3.2). The first tag was again created before the version bump was merged (deleted and recreated on main; CLAUDE.md now has the release rule). The macOS job of the tag build was cancelled once for lack of a GitHub macOS runner; re-running the failed jobs worked.
 - v0.3.1 released (2026-12-17, https://github.com/enrike/Lauki/releases/tag/v0.3.1): multi-pad sound changes, pad flash on every start, upper-case file patterns, Windows pluginval unzip fix, blue selection frame, shared ixi look. macOS unsigned. Other sessions told about the shared look.
 - v0.3.0 released (2026-12-09, https://github.com/enrike/Lauki/releases/tag/v0.3.0): SAMPLING card, input bus, compact panel, Background | Hide Guides row, Pad name/Trigger removed, JACK on Linux, Load Sample(s) | delete | delete all in the Pad card, SETTINGS & SESSIONS card. macOS unsigned. The help text in v0.3.0 still described delete all samples in Settings: fixed on branch `help-update`.
 - Slicer session told (owner request) how to build a SAMPLING card like Lauki's (code, STATUS entries, help text); the guide has no sampling section.
