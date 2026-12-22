@@ -10,13 +10,14 @@ permissions:
 jobs:
   capture:
     runs-on: ubuntu-22.04
-    timeout-minutes: 18
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - name: Set up a virtual desktop and audio device
         run: |
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+          # The hosted Ubuntu mirror may take more than 18 minutes on a cold runner.
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=60 update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=60 install -y --no-install-recommends \
             xvfb xauth xdotool x11-utils x11-xserver-utils openbox zenity dbus-x11 \
             libjack-jackd2-0 jackd2 libasound2 ffmpeg imagemagick fonts-dejavu-core \
             libx11-6 libxrandr2 libxinerama1 libxcursor1 libxext6 libxi6 libfreetype6 libfontconfig1 libgl1
