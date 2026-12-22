@@ -166,6 +166,82 @@ def write_captions(cues, folder):
         (folder/f'Lauki-demo-{lang}.srt').write_text('\n'.join(lines),encoding='utf-8')
 
 
+def read_srt(path):
+    """Read the UTF-8 SRT emitted by this recorder, preserving exact timing."""
+    def seconds(stamp_text):
+        h,m,s=stamp_text.split(':')
+        return int(h)*3600+int(m)*60+float(s.replace(',','.'))
+    cues=[]
+    for block in re.split(r'\n\s*\n',path.read_text(encoding='utf-8-sig').strip()):
+        lines=block.splitlines()
+        if len(lines)<3 or not lines[0].isdigit():
+            raise ValueError(f'Invalid SRT cue in {path}: {block[:80]}')
+        a,b=lines[1].split(' --> ')
+        start,end=seconds(a),seconds(b)
+        if end<=start:raise ValueError(f'Invalid SRT timing in {path}')
+        cues.append([start,end,'\n'.join(lines[2:])])
+    if not cues:raise ValueError(f'No caption cues in {path}')
+    return cues
+
+
+def ass_stamp(sec):
+    cs=int(round(max(0,sec)*100));h,cs=divmod(cs,360000);m,cs=divmod(cs,6000);s,cs=divmod(cs,100)
+    return f'{h}:{m:02}:{s:02}.{cs:02}'
+
+
+def write_fixed_english(cues, folder):
+    """Keep the English line(s) below the app, above the player caption area."""
+    header='''[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+ScaledBorderAndShadow: yes
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,DejaVu Sans,34,&H00FFFFFF,&H00FFFFFF,&H001B2026,&H001B2026,0,0,0,0,100,100,0,0,1,1,0,2,70,70,146,1
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+'''
+    events=[]
+    for a,b,txt in cues:
+        text=txt.replace('\n',r'\N')
+        events.append(f'Dialogue: 0,{ass_stamp(a)},{ass_stamp(b)},Default,,0,0,0,,{text}')
+    (folder/'fixed-en.ass').write_text(header+'\n'.join(events)+'\n',encoding='utf-8')
+
+
+def encode_hybrid(src, final, cues, from_clean=False):
+    """Render fixed English, leaving a separate lower area for optional captions.
+
+    The previous clean version had its 970-pixel content at the top; crop that
+    known padding when converting it. Retain the original AAC audio unchanged
+    on a conversion. A fresh capture uses actual JACK PCM audio.
+    """
+    src=Path(src).resolve();final=Path(final).resolve()
+    if src==final:raise ValueError('Refusing to overwrite source footage.')
+    with tempfile.TemporaryDirectory(prefix='lauki-caption-') as tmp:
+        folder=Path(tmp);write_fixed_english(cues,folder)
+        filt=('crop=1920:970:0:0,' if from_clean else '')+'scale=1920:854:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080:(ow-iw)/2:0:color=0x1b2026,ass=fixed-en.ass'
+        audio=['-c:a','copy'] if from_clean else ['-c:a','aac','-b:a','256k']
+        run('ffmpeg','-hide_banner','-y','-loglevel','warning','-i',src,'-vf',filt,'-c:v','libx264','-preset','medium','-crf','19','-pix_fmt','yuv420p',*audio,'-movflags','+faststart',final,cwd=folder)
+
+
+def hybrid_from_clean(source):
+    source=Path(source).resolve()
+    if not source.is_file():raise RuntimeError('Clean MP4 not found: '+str(source))
+    if source.stem.endswith('-hybrid'):raise RuntimeError('Select the original clean MP4, not the hybrid output.')
+    meta=json.loads(output('ffprobe','-v','error','-show_streams','-of','json',source))
+    video=next(s for s in meta['streams'] if s['codec_type']=='video')
+    audio=next(s for s in meta['streams'] if s['codec_type']=='audio')
+    if (video['width'],video['height'])!=(1920,1080) or audio['channels']!=2:
+        raise RuntimeError('Expected the previous clean 1920x1080 stereo MP4 from this recorder.')
+    captions=source.parent/'Lauki-demo-en.srt'
+    cues=read_srt(captions)
+    final=source.with_name(source.stem+'-hybrid.mp4')
+    encode_hybrid(source,final,cues,from_clean=True)
+    print('Hybrid video:',final,flush=True)
+    print('Original video and four SRT files retained.',flush=True)
+
+
 class Geometry:
     def __init__(self,x,y,w,h):
         # Standalone JUCE DocumentWindow has a 4px border, a 30px title bar;
@@ -344,10 +420,8 @@ class Demo:
         self.cap=None
     def finish(self):
         self.close_capture();write_captions(self.cues,self.folder)
-        final=self.folder/'Lauki-demo.mp4'
-        # Keep the lower margin for selectable player captions; do not burn text into the MP4.
-        filt='scale=1920:970:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080:(ow-iw)/2:0:color=0x1b2026'
-        run('ffmpeg','-hide_banner','-y','-loglevel','warning','-i',self.raw,'-vf',filt,'-c:v','libx264','-preset','medium','-crf','19','-pix_fmt','yuv420p','-c:a','aac','-b:a','256k','-movflags','+faststart',final,cwd=self.folder)
+        final=self.folder/'Lauki-demo-hybrid.mp4'
+        encode_hybrid(self.raw,final,self.cues)
         meta=json.loads(output('ffprobe','-v','error','-show_streams','-show_format','-of','json',final));(self.diagnostic/'ffprobe.json').write_text(json.dumps(meta,indent=2))
         vid=next(s for s in meta['streams'] if s['codec_type']=='video');audio=next(s for s in meta['streams'] if s['codec_type']=='audio');assert (vid['width'],vid['height'])==(1920,1080) and audio['channels']==2
         loud=sp.run(['ffmpeg','-hide_banner','-i',str(final),'-vn','-af','volumedetect','-f','null','-'],capture_output=True,text=True,check=True).stderr
@@ -356,7 +430,7 @@ class Demo:
         if float(meta['format']['duration'])<60:raise RuntimeError('Capture too short.')
         (self.folder/'YouTube.txt').write_text(TITLE+'\n\n'+DESCRIPTION+'\nSuggested visibility: Unlisted\n')
         run('ffmpeg','-hide_banner','-loglevel','error','-y','-ss','00:00:35','-i',final,'-frames:v','1',self.folder/'thumbnail-preview.jpg')
-        self.raw.unlink(missing_ok=True);print('Clean recording and four selectable SRTs generated; visually review before publishing.',flush=True)
+        self.raw.unlink(missing_ok=True);print('Hybrid recording and four selectable SRTs generated; visually review before publishing.',flush=True)
     def cleanup(self):
         self.close_capture()
         for p in reversed(self.procs):
@@ -387,7 +461,7 @@ class Demo:
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--app');p.add_argument('--output',default='demo-output');p.add_argument('--self-test',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--app');p.add_argument('--hybrid-from',type=Path,help='Convert an existing clean MP4 without recording again');p.add_argument('--output',default='demo-output');p.add_argument('--self-test',action='store_true');a=p.parse_args()
     if a.self_test:
         with tempfile.TemporaryDirectory() as d:
             f=Path(d);layout,wood=setup_samples(f);data=json.loads(layout.read_text());assert len(data['pads'])==len(PTS)
@@ -405,7 +479,14 @@ def main():
                 timestamps.append([line for line in track.splitlines() if ' --> ' in line])
             assert len(timestamps[0])==len(TRANSLATIONS)
             assert all(t==timestamps[0] for t in timestamps)
+            parsed=read_srt(f/'Lauki-demo-en.srt')
+            assert parsed==cues
+            write_fixed_english(parsed,f)
+            fixed=(f/'fixed-en.ass').read_text(encoding='utf-8')
+            assert 'PlayResY: 1080' in fixed and 'VST3' in fixed and '146,1' in fixed
         print('Offline tests passed (samples, layout, captions, coordinates). No GUI/audio capture was tested.');return
+    if a.hybrid_from:
+        hybrid_from_clean(a.hybrid_from);return
     if not a.app:p.error('--app path/to/Standalone/Lauki is required')
     Demo(a.app,Path(a.output)).run()
 
