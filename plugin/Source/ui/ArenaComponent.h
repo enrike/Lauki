@@ -46,6 +46,7 @@ public:
 
     void randomise();                   // Scramble button
     void cloneSelected (int id);
+    void releaseHeld();                 // the momentary pad under the button stops
     void invalidateGrid() { gridImage = {}; repaint(); }
 
     void paint (juce::Graphics&) override;
@@ -81,6 +82,8 @@ private:
     void startDrag (const juce::MouseEvent&, Pad& p);
     void activateInSweep (Pad& p, bool forceStart);
     void openContextMenu (Pad& p, juce::Point<int> screenPos);
+    void openFieldMenu (juce::Point<float> pt, juce::Point<int> screenPos);
+    void drawGapBar (juce::Graphics&, const Pad&, juce::Rectangle<float> pad) const;
     void paintTargetRings (juce::Graphics&, const std::vector<int>& ids);
     void updateSoundTargets (juce::Point<float> pt);
 
@@ -100,6 +103,9 @@ private:
     std::set<int> marqueeBase;
     std::unordered_map<int, juce::Point<float>> groupStart;
     std::vector<int> sweepTrail;
+    int heldPad = -1, heldUpTicks = 0;                  // momentary pad pressed with the mouse
+    bool fieldMenuArmed = false;                        // right button pressed on empty space: its menu opens at mouse up
+    juce::Point<float> fieldPressPos;
     // right button on a pad: a click opens its menu at mouse up, a drag copies its sound
     int soundSrc = -1, lostUpTicks = 0;
     bool soundDragging = false;
