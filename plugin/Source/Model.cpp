@@ -140,6 +140,41 @@ std::vector<Pad*> Model::targetPads()
     return out;
 }
 
+std::vector<Pad*> Model::cardTargets()
+{
+    if (! selectedIds.empty()) return targetPads();
+    std::vector<Pad*> out;
+    for (auto& p : pads) out.push_back (&p);
+    return out;
+}
+
+void Model::setCardVolume (float shown)
+{
+    const auto targets = cardTargets();
+    if (targets.empty()) return;
+    bool fresh = volBase.size() != targets.size();
+    for (size_t i = 0; ! fresh && i < targets.size(); ++i)
+    {
+        const float expect = std::round (jlimit (-60.0f, 6.0f, volBase[i].second + (volLastSet - volBaseMax)) * 10.0f) / 10.0f;
+        fresh = targets[i]->id != volBase[i].first || std::abs (targets[i]->volumeDb - expect) > 0.01f;
+    }
+    if (fresh)
+    {
+        volBase.clear();
+        volBaseMax = -60.0f;
+        for (auto* p : targets) { volBase.push_back ({ p->id, p->volumeDb }); volBaseMax = std::max (volBaseMax, p->volumeDb); }
+        volLastSet = volBaseMax;
+    }
+    std::vector<int> ids;
+    for (size_t i = 0; i < targets.size(); ++i)
+    {
+        targets[i]->volumeDb = std::round (jlimit (-60.0f, 6.0f, volBase[i].second + (shown - volBaseMax)) * 10.0f) / 10.0f;
+        ids.push_back (targets[i]->id);
+    }
+    volLastSet = shown;
+    padsChanged (ids);
+}
+
 float Model::pitchMin() const { return apvts.getRawParameterValue ("pitchMin")->load(); }
 float Model::pitchMax() const { return std::max (apvts.getRawParameterValue ("pitchMax")->load(), pitchMin() + 1.0f); }
 float Model::semitonesOf (const Pad& p) const { return pitchMin() + (p.y + 1.0f) * 0.5f * (pitchMax() - pitchMin()); }
@@ -613,7 +648,7 @@ void Model::restartSounding (const std::vector<int>& ids)
 
 void Model::assignSampleToTargets (int sampleId)
 {
-    auto targets = targetPads();
+    auto targets = cardTargets();   // the Sample menu: the selection, or every pad when none is selected
     if (targets.empty()) return;
     SampleItem* item = getSample (sampleId);
     if (item != nullptr) lastSelectedSampleId = item->id;
@@ -635,7 +670,8 @@ void Model::assignSampleToTargets (int sampleId)
         else
         {
             restartSounding (sounding);
-            notifyToast ("Assigned \"" + item->name + "\" to " + String ((int) targets.size()) + " selected pads");
+            notifyToast ("Assigned \"" + item->name + "\" to " + (selectedIds.empty() ? "all " + String ((int) targets.size()) + " pads"
+                                                                               : String ((int) targets.size()) + " selected pads"));
         }
     }
 }

@@ -127,6 +127,12 @@ public:
     SampleItem* getSample (int id);
     Pad* selectedPad() { return getPad (selectedPadId); }
     std::vector<Pad*> targetPads();       // selected pads
+    // What the Pad card acts on (ixi-juce-guide §3): the selected pads, or all of them when none is selected
+    std::vector<Pad*> cardTargets();
+    /** Vol. of the Pad card: with several pads the slider shows the loudest and moves them all keeping their
+        differences in dB, remembered while nothing else changes those volumes (pads that hit -60 dB come back). */
+    void setCardVolume (float shownDb);
+    bool cardActsOnAll() const { return ! pads.empty() && (selectedIds.empty() || selectedIds.size() >= pads.size()); }
 
     float pitchMin() const;
     float pitchMax() const;
@@ -237,6 +243,8 @@ public:
         listeners.call ([&text] (Listener& l) { l.toast (text); });
     }
     juce::String loadNote;
+    std::vector<std::pair<int, float>> volBase;   // setCardVolume: volumes when the move started
+    float volBaseMax = 0, volLastSet = 0;
 
     juce::AudioFormatManager formats;
 

@@ -135,6 +135,7 @@ private:
     juce::TextButton guidesBtn { "Hide Guides (G)" };
 
     std::vector<juce::Rectangle<int>> cards;
+    void applyRelativeVolume (float shown);
     std::vector<int> separators;
     int contentHeight = 800;
     int lastPadState = -1;
