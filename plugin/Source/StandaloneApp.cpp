@@ -13,6 +13,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
+#include "FullScreen.h"
 
 namespace lauki
 {
@@ -21,6 +22,7 @@ class LaukiStandaloneWindow : public juce::StandaloneFilterWindow
 {
 public:
     using StandaloneFilterWindow::StandaloneFilterWindow;
+    ~LaukiStandaloneWindow() override { ixi::leaveFullScreen (*this); }   // closed in full screen: normal bounds first (else JUCE saves 0,0)
 
 private:
     // Replaces the base class's private override (the Options button)

@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "FullScreen.h"
 
 #if JUCE_LINUX || JUCE_BSD
  #include <dlfcn.h>
@@ -230,6 +231,7 @@ void LaukiEditor::parentHierarchyChanged()
             b->onClick = [safe]
             {
                 if (safe == nullptr) return;
+                safe->grabKeyboardFocus();   // the click left it on the title bar: the shortcuts would not work
                 auto* win = safe->findParentComponentOfClass<DocumentWindow>();
                 if (win == nullptr) return;
                 if (! safe->windowMaximised) { safe->windowMaximised = true; return; }   // JUCE just maximised it
@@ -295,9 +297,8 @@ void LaukiEditor::setFullScreenMode (bool on)
     if (! on) exitFullBtn.setVisible (false);
     // Standalone: the real full screen (kiosk mode on its window). Plugin: the host owns the window, so the
     // field only fills the plugin's window.
-    if (proc.wrapperType == AudioProcessor::wrapperType_Standalone)
-        if (auto* w = findParentComponentOfClass<DocumentWindow>())
-            Desktop::getInstance().setKioskModeComponent (on ? w : nullptr, false);
+    arena.cancelSoundDrag();
+    ixi::setWindowFullScreen (*this, proc.wrapperType, on);   // Linux: _NET_WM_STATE_FULLSCREEN as well (FullScreen.h)
     resized();
     if (on) arena.showToast (String::fromUTF8 ("Full screen \xc2\xb7 Esc or V: back"));
     grabKeyboardFocus();
@@ -315,7 +316,7 @@ void LaukiEditor::timerCallback()
     topBar.tick();
     arena.tick();
     // size to go back to when the Standalone window is un-maximised
-    if (! windowMaximised && ! fullScreen)
+    if (! windowMaximised && ! fullScreen && Desktop::getInstance().getKioskModeComponent() == nullptr)
         if (auto* w = findParentComponentOfClass<DocumentWindow>())
             if (! w->isFullScreen()) windowRestoreBounds = w->getBounds();
     // a missed Space key-up (focus change...) must not leave move mode stuck on
@@ -369,9 +370,10 @@ bool LaukiEditor::keyPressed (const KeyPress& k)
         if (ch == 'h' || ch == 'H' || ch == '?') { help.setVisible (false); return true; }
         return false;
     }
-    if (k.getKeyCode() == KeyPress::F11Key) { setFullScreenMode (! fullScreen); return true; }
+    // V / F11 held: the key repeats; only the first press toggles (fullKeyHeld, cleared in keyStateChanged)
+    if (k.getKeyCode() == KeyPress::F11Key) { if (! fullKeyHeld) { fullKeyHeld = true; setFullScreenMode (! fullScreen); } return true; }
     if (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown()) return false;
-    if (ch == 'v' || ch == 'V') { setFullScreenMode (! fullScreen); return true; }
+    if (ch == 'v' || ch == 'V') { if (! fullKeyHeld) { fullKeyHeld = true; setFullScreenMode (! fullScreen); } return true; }
     if (ch == 'h' || ch == 'H' || ch == '?') { help.setVisible (true); help.toFront (false); return true; }
     if (k == KeyPress::deleteKey || k == KeyPress::backspaceKey) { model.deleteSelectedPads(); return true; }
     if (ch == 'm' || ch == 'M') { arena.toggleMoveMode(); return true; }
@@ -393,6 +395,9 @@ bool LaukiEditor::keyPressed (const KeyPress& k)
 
 bool LaukiEditor::keyStateChanged (bool)
 {
+    if (fullKeyHeld && ! KeyPress::isKeyCurrentlyDown ('v') && ! KeyPress::isKeyCurrentlyDown ('V')
+                    && ! KeyPress::isKeyCurrentlyDown (KeyPress::F11Key))
+        fullKeyHeld = false;
     if (spaceDown && ! KeyPress::isKeyCurrentlyDown (KeyPress::spaceKey) && ! isSpaceReallyDown())
     {
         releaseSpace (true);
