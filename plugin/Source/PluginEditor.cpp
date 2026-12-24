@@ -1,5 +1,5 @@
 #include "PluginEditor.h"
-#include "FullScreen.h"
+#include "ixi/standalone/FullScreen.h"
 
 #if JUCE_LINUX || JUCE_BSD
  #include <dlfcn.h>
@@ -102,6 +102,7 @@ SAMPLING
 SESSIONS, SETTINGS, TOP BAR
 - Session: Save writes everything to a .json file (named lauki-<sample>-<date>.json, compatible with the web version): settings, every pad and the list of samples in the library. The audio itself is not copied: when a session is loaded its samples are found by their file path or, if they moved, next to the .json file; missing ones are listed and link automatically once you import them. Samples already loaded are not loaded again, so switching sessions is instant.
 - Saved and imported sessions go to the menu next to them (it is kept when you close Lauki). Pick one to load it; pick the current one again to go back to how it was saved. Import (or dropping .json files) accepts several files: only the ones you select are added and the first one is loaded. Sessions of other apps (e.g. Slicer) are refused.
+- Four presets come inside Lauki, first in the menu: 1 Calm (a few slow loops with silences between them), 2 Rhythm (short regions looping as pulses), 3 Melody (one-shot notes of the major pentatonic, low to high from left to right) and 4 Extreme (the widest pitch range, tiny grains, reversed and detuned loops; two pads sound only while held). They carry no samples: each pad keeps the sound it has, and a pad without one takes the last sample you chose; with nothing loaded, load a sample to hear them. The menu is sorted by name.
 - The x next to the menu removes the selected session from it (the .json file is not deleted). Nothing is selected until you pick a session.
 - new session (click twice) starts again with empty pads and default settings; the loaded samples and the session menu are kept (use delete all under the Sample menu to empty the library). A new pad takes the last selected sample, whole, with default settings.
 - reset to default (click twice; the last row of SETTINGS) puts the parameters, the settings and the pad layout back to default; samples, pad sounds and sessions are kept.
@@ -494,35 +495,26 @@ void LaukiEditor::chooseSamples()
 
 void LaukiEditor::saveSession()
 {
-    const String name = proc.model.suggestedSessionName();
-    chooser = std::make_unique<FileChooser> ("Save session", File::getSpecialLocation (File::userDocumentsDirectory).getChildFile (name), "*.json");
+    // the common SessionStore dialogs (ixi-juce-guide §5): same names, filters and texts in every app
+    auto& m = proc.model;
     SafePointer<LaukiEditor> safe (this);
-    chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting,
-                          [safe] (const FileChooser& fc)
-                          {
-                              if (safe == nullptr) return;
-                              auto f = fc.getResult();
-                              if (f == File()) return;
-                              f = f.withFileExtension ("json");
-                              auto& m = safe->proc.model;
-                              const var data = m.toSessionJson();
-                              if (f.replaceWithText (JSON::toString (data)))
-                              {
-                                  m.addSavedSession (f, data);
-                                  m.notifyToast ("Session saved: " + f.getFileName());
-                              }
-                              else
-                                  m.notifyToast ("Could not write " + f.getFullPathName());
-                          });
+    m.sessionStore.saveWithDialog (chooser, sessionDir, m.sessionSampleName(), [safe] (const String& msg)
+    {
+        if (safe == nullptr) return;
+        safe->proc.model.notifySessions();
+        safe->proc.model.notifyToast (msg);
+    });
 }
 
 void LaukiEditor::loadSession()
 {
-    chooser = std::make_unique<FileChooser> ("Load session(s)", File::getSpecialLocation (File::userDocumentsDirectory), "*.json;*.JSON");
     SafePointer<LaukiEditor> safe (this);
-    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectMultipleItems,
-                          [safe] (const FileChooser& fc)
-                          {
-                              if (safe != nullptr && ! fc.getResults().isEmpty()) safe->proc.model.loadSessionFiles (fc.getResults());
-                          });
+    proc.model.sessionStore.importWithDialog (chooser, sessionDir, [safe] (int index, const String& msg)
+    {
+        if (safe == nullptr) return;
+        auto& m = safe->proc.model;
+        if (index >= 0) m.applySession (index);   // the first imported one is applied (its own toast says what it loaded)
+        m.notifySessions();
+        if (index < 0 || ! msg.startsWith ("Imported 1 session.") || msg.contains ("Not Lauki")) m.notifyToast (msg);
+    });
 }

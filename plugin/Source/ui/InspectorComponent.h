@@ -4,7 +4,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "../Model.h"
 #include "LaukiLookAndFeel.h"
-#include "ReselectComboBox.h"
+#include "../ixi/session/SessionRow.h"
 #include "ConfirmButton.h"
 
 namespace lauki
@@ -150,11 +150,9 @@ private:
     bool recBlink = false;
 
     // Sessions and Settings cards
-    juce::TextButton saveSessBtn { "Save" }, loadSessBtn { "Import" };
-    juce::Label sessionLbl { {}, "Session" }, pitchLbl { {}, "Pitch Range" }, pitchVal, pitchScale;
-    ReselectComboBox sessionBox;
-    juce::TextButton removeSessBtn { juce::String::fromUTF8 ("\xc3\x97") };
-    ConfirmButton newSessBtn { "new session", BtnStyle::Small }, resetDefaultBtn { "reset to default", BtnStyle::SmallDanger };
+    ixi::SessionRow sessionRow { "Lauki" };
+    juce::Label pitchLbl { {}, "Pitch Range" }, pitchVal, pitchScale;
+    ConfirmButton resetDefaultBtn { "reset to default", BtnStyle::SmallDanger };
     juce::Slider pitchRange { juce::Slider::TwoValueHorizontal, juce::Slider::NoTextBox };
     juce::Label gridLbl { {}, "Grid" };
     juce::ComboBox gridBox, scaleBox;

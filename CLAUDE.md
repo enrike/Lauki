@@ -15,6 +15,12 @@
   `main` locally and start the next branch from it. Never merge without the owner's word. If the merge is blocked
   from the session, tell the owner and let them do it.
 - Same rules as the sibling project Slicer (enrike/slicer).
+- **The common line comes first** (guide, "The common line comes first" and §1 "Stay in sync"). All the ixi apps follow one line,
+  as far as each one allows. Before any change, check how the guide and the other apps do it, and do it the same way (names, texts,
+  sizes, behaviour, session format, code). Never change a file copied from `templates/` only here: ask for the change in the template. If another
+  app could want what you did, propose it for the guide. **Only the guide session edits ixi-juce-guide** (its id is in the guide, §1):
+  send it your proposal with `send_message` and tell the owner; no branches, commits or merges there from here. Differ only with the owner's yes, and write the reason in `docs/DECISIONS.md`.
+  In Lauki the copies are in `plugin/Source/ixi/` (same paths as in `templates/`).
 
 ## Releases
 

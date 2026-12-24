@@ -3,7 +3,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_gui_extra/juce_gui_extra.h>
-#include "IxiUiKit.h"   // the shared ixi look (ixi-juce-guide §3): fonts x1.18, palette, LookAndFeel
+#include "../ixi/look/IxiUiKit.h"   // the shared ixi look (ixi-juce-guide §3): fonts x1.18, palette, LookAndFeel
 
 namespace lauki
 {

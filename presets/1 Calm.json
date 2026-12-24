@@ -1,0 +1,86 @@
+{
+ "app": "Lauki",
+ "version": 2,
+ "global": {
+  "pitchMin": -12,
+  "pitchMax": 12,
+  "masterVolumeDb": -3.0,
+  "backgroundColor": "#ffffff",
+  "snapToGrid": false,
+  "pitchGrid": "scale",
+  "scale": "minpenta",
+  "loopXfade": true,
+  "padAnimation": true
+ },
+ "params": {
+  "masterVolume": -3.0,
+  "pitchMin": -12,
+  "pitchMax": 12,
+  "loopXfade": 1.0,
+  "pitchGrid": 2,
+  "scale": 6
+ },
+ "selectedPadIndex": 0,
+ "pads": [
+  {
+   "normX": -0.6,
+   "normY": -1.0,
+   "volumeDb": -9.0,
+   "retrigger": false,
+   "loop": true,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 1.0,
+   "loopGap": 3.0
+  },
+  {
+   "normX": -0.2,
+   "normY": -0.4167,
+   "volumeDb": -10.0,
+   "retrigger": false,
+   "loop": true,
+   "reverse": true,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 1.0,
+   "loopGap": 2.2
+  },
+  {
+   "normX": 0.25,
+   "normY": 0.0,
+   "volumeDb": -9.0,
+   "retrigger": false,
+   "loop": true,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 1.0,
+   "loopGap": 1.6
+  },
+  {
+   "normX": 0.6,
+   "normY": 0.25,
+   "volumeDb": -11.0,
+   "retrigger": false,
+   "loop": true,
+   "reverse": true,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 1.0,
+   "loopGap": 2.7
+  },
+  {
+   "normX": 0.05,
+   "normY": 0.5833,
+   "volumeDb": -12.0,
+   "retrigger": false,
+   "loop": true,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 1.0,
+   "loopGap": 3.6
+  }
+ ]
+}

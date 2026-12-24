@@ -1,0 +1,114 @@
+{
+ "app": "Lauki",
+ "version": 2,
+ "global": {
+  "pitchMin": -12,
+  "pitchMax": 12,
+  "masterVolumeDb": -3.0,
+  "backgroundColor": "#ffffff",
+  "snapToGrid": false,
+  "pitchGrid": "scale",
+  "scale": "penta",
+  "loopXfade": false,
+  "padAnimation": true
+ },
+ "params": {
+  "masterVolume": -3.0,
+  "pitchMin": -12,
+  "pitchMax": 12,
+  "loopXfade": 0.0,
+  "pitchGrid": 2,
+  "scale": 5
+ },
+ "selectedPadIndex": 0,
+ "pads": [
+  {
+   "normX": -0.85,
+   "normY": -1.0,
+   "volumeDb": -14.0,
+   "retrigger": true,
+   "loop": false,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 0.5
+  },
+  {
+   "normX": -0.6071,
+   "normY": -0.8333,
+   "volumeDb": -14.0,
+   "retrigger": true,
+   "loop": false,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 0.5
+  },
+  {
+   "normX": -0.3643,
+   "normY": -0.4167,
+   "volumeDb": -14.0,
+   "retrigger": true,
+   "loop": false,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 0.5
+  },
+  {
+   "normX": -0.1214,
+   "normY": -0.25,
+   "volumeDb": -14.0,
+   "retrigger": true,
+   "loop": false,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 0.5
+  },
+  {
+   "normX": 0.1214,
+   "normY": 0.0,
+   "volumeDb": -14.0,
+   "retrigger": true,
+   "loop": false,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 0.5
+  },
+  {
+   "normX": 0.3643,
+   "normY": 0.1667,
+   "volumeDb": -14.0,
+   "retrigger": true,
+   "loop": false,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 0.5
+  },
+  {
+   "normX": 0.6071,
+   "normY": 0.5833,
+   "volumeDb": -14.0,
+   "retrigger": true,
+   "loop": false,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 0.5
+  },
+  {
+   "normX": 0.85,
+   "normY": 1.0,
+   "volumeDb": -14.0,
+   "retrigger": true,
+   "loop": false,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 0.5
+  }
+ ]
+}

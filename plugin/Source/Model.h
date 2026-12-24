@@ -12,6 +12,7 @@
 
 #include "dsp/LaukiDSP.h"
 #include "SampleRecorder.h"
+#include "ixi/session/SessionStore.h"   // the common session code (ixi-juce-guide §5), copied unchanged
 
 namespace lauki
 {
@@ -232,16 +233,22 @@ public:
     bool applySessionJson (const juce::var& data, juce::String& error, const juce::File& sessionFile = {});
     void applyPitchGridJson (const juce::var& global);   // "pitchGrid" / "scale", or the old "snapToGrid"
     static bool isSessionObject (const juce::var& data);   // a Lauki (or app-less) session with pads
-    struct SessionEntry { juce::String name; juce::File file; juce::var data; };
-    std::vector<SessionEntry> sessions;                    // the Session menu (kept in the plugin state)
-    int activeSession = -1;
+    // The Session menu: the common SessionStore (key = file name with .json, sorted by name; kept in the plugin state)
+    ixi::SessionStore sessionStore { "Lauki" };
+    int activeSession() const { return sessionStore.selectedIndex(); }
+    int numSessions() const { return (int) sessionStore.sessions.size(); }
     void loadSessionFiles (const juce::Array<juce::File>& files);
     void addSavedSession (const juce::File& file, const juce::var& data);
     bool applySession (int index);                         // menu entry -> apply (toasts errors)
     juce::String suggestedSessionName() const;             // lauki-<sample>-<date>.json
+    juce::String sessionSampleName() const;                // the sample the suggested name is made from
+    void notifySessions() { listeners.call ([] (Listener& l) { l.sessionsChanged(); }); }
     void resetToDefault();                                 // params, settings and pad layout; keeps samples and sessions
     void newSession();                                     // empty pads, defaults; keeps the samples and the menu
     void removeSession (int index);                        // from the menu only (the file stays)
+    /** States written before the common session code (v0.3.2 and earlier) keep the menu in a SESSIONS child
+        (active index; per SESSION: name, file, json). Turned into SessionStore's properties; public for the tests. */
+    static void convertOldSessions (juce::ValueTree& state);
 
     void notifySettings() { listeners.call ([] (Listener& l) { l.settingsChanged(); }); }
     void notifyRecorder() { listeners.call ([] (Listener& l) { l.recorderChanged(); }); }

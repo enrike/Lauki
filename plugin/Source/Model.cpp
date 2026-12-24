@@ -1,4 +1,5 @@
 #include "Model.h"
+#include "BinaryData.h"
 
 #include <cmath>
 
@@ -104,6 +105,20 @@ Model::Model (LaukiDSP& d, AudioProcessorValueTreeState& a) : dsp (d), apvts (a)
     for (int s = MAX_PADS - 1; s >= 0; --s) freeSlots.push_back (s);
     for (int s = MAX_SAMPLES - 1; s >= 0; --s) freeSampleSlots.push_back (s);
     populateInitialGrid();
+    sessionStore.looksValid = [] (const var& v) { const auto* arr = v["pads"].getArray(); return arr != nullptr && ! arr->isEmpty(); };
+    sessionStore.snapshot = [this] { return toSessionJson(); };
+    sessionStore.apply = [this] (const var& data, const File& file)
+    {
+        String err;
+        if (applySessionJson (data, err, file)) return true;   // it toasts what it loaded (and what is missing)
+        notifyToast (err);
+        return false;
+    };
+    // the four presets (guide §5): in the menu from the first start, without samples
+    sessionStore.addPreset ("1 Calm.json",    BinaryData::_1_Calm_json,    BinaryData::_1_Calm_jsonSize);
+    sessionStore.addPreset ("2 Rhythm.json",  BinaryData::_2_Rhythm_json,  BinaryData::_2_Rhythm_jsonSize);
+    sessionStore.addPreset ("3 Melody.json",  BinaryData::_3_Melody_json,  BinaryData::_3_Melody_jsonSize);
+    sessionStore.addPreset ("4 Extreme.json", BinaryData::_4_Extreme_json, BinaryData::_4_Extreme_jsonSize);
     startTimerHz (15);
 }
 
@@ -1165,6 +1180,14 @@ File Model::resolveSampleFile (const SampleRef& ref, const File& sessionFile)
 void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing, const File& sessionFile, const var& librarySamples)
 {
     stopAll();
+    // A session without "samples" (a preset) keeps the user's sound (guide §5): pad i keeps the sound of the pad
+    // that was i-th, a pad that had none takes the active sample.
+    const bool keepSounds = librarySamples.isVoid();
+    struct OldSound { int sampleId; std::optional<SampleRef> pending; String name; };
+    std::vector<OldSound> oldSounds;
+    for (auto& p : pads) oldSounds.push_back ({ p.sampleId, p.pending, p.name });
+    const SampleItem* activeSample = getSample (lastSelectedSampleId);
+    if (activeSample == nullptr && ! library.empty()) activeSample = library.front().get();
     pads.clear();
     nextPadId = 1;
     int missing = 0;
@@ -1200,7 +1223,17 @@ void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing
         p.muted = (bool) v["muted"];
         p.trimStart = ts; p.trimEnd = te;
         const var& s = v["sample"];
-        if (s.isObject() && s["name"].toString().isNotEmpty())
+        const bool padHasSampleKey = v.getDynamicObject() != nullptr && v.getDynamicObject()->hasProperty ("sample");
+        if (keepSounds && ! padHasSampleKey)
+        {
+            const OldSound* o = (size_t) i < oldSounds.size() ? &oldSounds[(size_t) i] : nullptr;
+            if (o != nullptr && (getSample (o->sampleId) != nullptr || o->pending))
+            {
+                p.sampleId = o->sampleId; p.pending = o->pending; p.name = o->name;
+            }
+            else if (activeSample != nullptr) { p.sampleId = activeSample->id; p.name = activeSample->name.substring (0, 20); }
+        }
+        else if (s.isObject() && s["name"].toString().isNotEmpty())
         {
             SampleRef ref { s["name"].toString().substring (0, 160), clampNum (s["duration"], 0, 86400, 0), s["path"].toString() };
             if (auto* item = findSampleForRef (ref)) p.sampleId = item->id;
@@ -1282,21 +1315,26 @@ bool Model::applySessionJson (const var& data, String& error, const File& sessio
 
 bool Model::applySession (int index)
 {
-    if (index < 0 || index >= (int) sessions.size()) return false;
-    activeSession = index;
-    String err;
-    if (! applySessionJson (sessions[(size_t) index].data, err, sessions[(size_t) index].file)) { notifyToast (err); return false; }
-    return true;
+    if (index < 0 || index >= numSessions()) return false;
+    const auto msg = sessionStore.select (index);   // apply() toasts the details; select() only marks it as current
+    listeners.call ([] (Listener& l) { l.sessionsChanged(); });
+    const auto key = sessionStore.keyAt (index);
+    if (sessionStore.selected == key && sessionStore.sessions[key].preset)
+    {
+        bool anySound = false;
+        for (auto& p : pads) anySound |= getSample (p.sampleId) != nullptr;
+        notifyToast ("Preset \"" + ixi::SessionStore::niceName (key) + "\" loaded." + (anySound ? String() : String (" Load a sample to hear it.")));
+    }
+    return sessionStore.selectedIndex() == index && ! msg.startsWith ("Could not");
 }
 
 void Model::addSavedSession (const File& file, const var& data)
 {
-    const String name = file.getFileNameWithoutExtension();
-    int idx = -1;
-    for (size_t i = 0; i < sessions.size(); ++i) if (sessions[i].file == file || sessions[i].name == name) idx = (int) i;
-    if (idx < 0) { sessions.push_back ({ name, file, data }); idx = (int) sessions.size() - 1; }
-    else sessions[(size_t) idx] = { name, file, data };
-    activeSession = idx;
+    {
+        const ScopedLock sl (sessionStore.lock);
+        sessionStore.sessions[file.getFileName()] = { file, data };
+        sessionStore.selected = file.getFileName();
+    }
     listeners.call ([] (Listener& l) { l.sessionsChanged(); });
 }
 
@@ -1306,32 +1344,32 @@ void Model::newSession()
     armedSampleId = 0; armedSkipPadId = -1;
     populateInitialGrid();                 // empty pads with default fields on the initial grid
     resetToDefault();
-    activeSession = -1;
+    { const ScopedLock sl (sessionStore.lock); sessionStore.selected = {}; }
     listeners.call ([] (Listener& l) { l.padsStructureChanged(); l.selectionChanged(); l.sessionsChanged(); });
     notifyToast ("New session: empty pads, default settings (samples kept).");
 }
 
 void Model::removeSession (int index)
 {
-    if (index < 0 || index >= (int) sessions.size()) return;
-    const String name = sessions[(size_t) index].name;
-    sessions.erase (sessions.begin() + index);
-    if (activeSession == index) activeSession = -1;
-    else if (activeSession > index) --activeSession;
+    const auto msg = sessionStore.remove (index);
+    if (msg.isEmpty()) return;
     listeners.call ([] (Listener& l) { l.sessionsChanged(); });
-    notifyToast ("Removed \"" + name + "\" from the menu (the file is kept).");
+    notifyToast (msg);
 }
 
-String Model::suggestedSessionName() const
+String Model::sessionSampleName() const
 {
     String sample;
     for (auto& p : pads)
         if (p.id == selectedPadId)
             for (auto& it : library) if (it->id == p.sampleId) sample = it->name;
     if (sample.isEmpty() && ! library.empty()) sample = library.front()->name;
-    sample = File::createLegalFileName (sample).replaceCharacter (' ', '_').substring (0, 40);
-    return String (SESSION_APP_ID).toLowerCase() + (sample.isNotEmpty() ? "-" + sample : String())
-         + "-" + Time::getCurrentTime().formatted ("%Y-%m-%d_%H-%M") + ".json";
+    return sample;
+}
+
+String Model::suggestedSessionName() const
+{
+    return sessionStore.suggestedFileName (sessionSampleName());   // lauki-<sample>-<date>.json, as every app
 }
 
 void Model::resetToDefault()
@@ -1363,25 +1401,29 @@ void Model::resetToDefault()
 
 void Model::loadSessionFiles (const Array<File>& files)
 {
-    int added = 0, refused = 0, firstIdx = -1;
+    // as SessionStore::importWithDialog: only the chosen files; the first one becomes the current session
+    String firstKey;
+    StringArray skipped;
+    int count = 0;
     for (auto& f : files)
     {
         const var data = f.hasFileExtension ("json") ? JSON::parse (f.loadFileAsString()) : var();
-        if (! isSessionObject (data)) { ++refused; continue; }
-        const String name = f.getFileNameWithoutExtension();
-        int idx = -1;
-        for (size_t i = 0; i < sessions.size(); ++i) if (sessions[i].file == f || sessions[i].name == name) idx = (int) i;
-        if (idx < 0) { sessions.push_back ({ name, f, data }); idx = (int) sessions.size() - 1; }
-        else sessions[(size_t) idx] = { name, f, data };
-        if (firstIdx < 0) firstIdx = idx;
-        ++added;
+        if (! sessionStore.isSessionObject (data)) { skipped.add (f.getFileName()); continue; }
+        const ScopedLock sl (sessionStore.lock);
+        sessionStore.sessions[f.getFileName()] = { f, data };
+        if (firstKey.isEmpty()) firstKey = f.getFileName();
+        ++count;
     }
-    if (added == 0) { notifyToast ("No valid Lauki sessions found in the selection."); return; }
-    applySession (firstIdx);              // the first imported session is applied and selected
+    String msg = count == 0 ? String ("Nothing imported.") : "Imported " + String (count) + (count > 1 ? " sessions." : " session.");
+    if (! skipped.isEmpty()) msg << " Not Lauki sessions: " << skipped.joinIntoString (", ") << ".";
+    if (count > 0)
+    {
+        int index = 0;
+        for (auto& [key, e] : sessionStore.sessions) { if (key == firstKey) break; ++index; }
+        applySession (index);              // the first imported session is applied and selected
+    }
     listeners.call ([] (Listener& l) { l.sessionsChanged(); });
-    if (added > 1 || refused > 0)
-        notifyToast ("Imported " + String (added) + " session(s) into the menu"
-                     + (refused > 0 ? " (" + String (refused) + " file(s) are not Lauki sessions)" : String()) + ".");
+    if (count != 1 || ! skipped.isEmpty()) notifyToast (msg);
 }
 
 // ---------------------------------------------------------------- SAMPLING card
@@ -1450,6 +1492,37 @@ void Model::stopRecorder()
 }
 
 // ---------------------------------------------------------------- plugin state
+void Model::convertOldSessions (ValueTree& state)
+{
+    // only when the state has no "sessions" property (ixi-juce-guide §5, "One session code")
+    const auto ses = state.getChildWithName ("SESSIONS");
+    if (state.hasProperty ("sessions") || ! ses.isValid()) return;
+    Array<var> list;
+    StringArray keys;
+    String selected;
+    const int active = (int) ses.getProperty ("active", -1);
+    for (int i = 0; i < ses.getNumChildren(); ++i)
+    {
+        const auto t = ses.getChild (i);
+        const String path = t.getProperty ("file").toString();
+        String name = t.getProperty ("name").toString();
+        if (name.isEmpty()) name = File (path).getFileNameWithoutExtension();
+        // the key is the file name with .json, and unique: two sessions with the same name get different ones
+        String key = name + ".json";
+        for (int n = 2; keys.contains (key); ++n) key = name + " (" + String (n) + ").json";
+        keys.add (key);
+        auto* o = new DynamicObject();
+        o->setProperty ("key", key);
+        o->setProperty ("file", path);
+        o->setProperty ("data", JSON::parse (t.getProperty ("json").toString()));
+        list.add (var (o));
+        if (i == active) selected = key;
+    }
+    state.setProperty ("sessions", JSON::toString (var (list), true), nullptr);
+    state.setProperty ("selectedSession", selected, nullptr);
+    state.removeChild (ses, nullptr);
+}
+
 ValueTree Model::toValueTree() const
 {
     ValueTree v ("MODEL");
@@ -1473,18 +1546,8 @@ ValueTree Model::toValueTree() const
         lib.appendChild (e, nullptr);
     }
     v.appendChild (lib, nullptr);
-    // the Session menu, so it survives closing the app / the plugin window
-    ValueTree ses ("SESSIONS");
-    ses.setProperty ("active", activeSession, nullptr);
-    for (auto& e : sessions)
-    {
-        ValueTree t ("SESSION");
-        t.setProperty ("name", e.name, nullptr);
-        t.setProperty ("file", e.file.getFullPathName(), nullptr);
-        t.setProperty ("json", JSON::toString (e.data, true), nullptr);
-        ses.appendChild (t, nullptr);
-    }
-    v.appendChild (ses, nullptr);
+    // the Session menu, so it survives closing the app / the plugin window (common format: sessions, selectedSession, removedPresets)
+    sessionStore.toState (v);
     return v;
 }
 
@@ -1506,18 +1569,14 @@ void Model::fromValueTree (const ValueTree& v)
                                      (float) (double) v.getProperty ("recGain_" + String (kRecSourceIds[i]), kRecGainDefaultDb[i]));
     recIntoPad = (bool) v.getProperty ("recIntoPad", false);
     notifyRecorder();
-    if (auto ses = v.getChildWithName ("SESSIONS"); ses.isValid())
     {
-        sessions.clear();
-        for (auto t : ses)
+        ValueTree st = v.createCopy();
+        convertOldSessions (st);           // a state of v0.3.2 or earlier: its SESSIONS child
+        if (st.hasProperty ("sessions"))
         {
-            const var data = JSON::parse (t.getProperty ("json").toString());   // keep the var: getArray() of a temporary dangles
-            if (! isSessionObject (data)) continue;
-            const String path = t.getProperty ("file").toString();
-            sessions.push_back ({ t.getProperty ("name").toString(), File::isAbsolutePath (path) ? File (path) : File(), data });
+            sessionStore.fromState (st);
+            listeners.call ([] (Listener& l) { l.sessionsChanged(); });
         }
-        activeSession = jlimit (-1, (int) sessions.size() - 1, (int) ses.getProperty ("active", -1));
-        listeners.call ([] (Listener& l) { l.sessionsChanged(); });
     }
     const var data = JSON::parse (v.getProperty ("session").toString());
     if (data.isObject())

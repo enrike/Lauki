@@ -1,0 +1,122 @@
+{
+ "app": "Lauki",
+ "version": 2,
+ "global": {
+  "pitchMin": -36,
+  "pitchMax": 36,
+  "masterVolumeDb": -6.0,
+  "backgroundColor": "#ffffff",
+  "snapToGrid": false,
+  "pitchGrid": "off",
+  "scale": "chromatic",
+  "loopXfade": true,
+  "padAnimation": true
+ },
+ "params": {
+  "masterVolume": -6.0,
+  "pitchMin": -36,
+  "pitchMax": 36,
+  "loopXfade": 1.0,
+  "pitchGrid": 0,
+  "scale": 0
+ },
+ "selectedPadIndex": 0,
+ "pads": [
+  {
+   "normX": -0.8,
+   "normY": -1.0,
+   "volumeDb": -11.0,
+   "retrigger": false,
+   "loop": true,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.1,
+   "trimEnd": 0.12
+  },
+  {
+   "normX": -0.5,
+   "normY": -0.6667,
+   "volumeDb": -13.0,
+   "retrigger": false,
+   "loop": true,
+   "reverse": true,
+   "locked": false,
+   "trimStart": 0.4,
+   "trimEnd": 0.41,
+   "detune": 12.0
+  },
+  {
+   "normX": -0.2,
+   "normY": 0.8333,
+   "volumeDb": -19.0,
+   "retrigger": false,
+   "loop": true,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.25,
+   "trimEnd": 0.26,
+   "detune": 7.0
+  },
+  {
+   "normX": 0.1,
+   "normY": 1.0,
+   "volumeDb": -21.0,
+   "retrigger": false,
+   "loop": true,
+   "reverse": true,
+   "locked": false,
+   "trimStart": 0.6,
+   "trimEnd": 0.615
+  },
+  {
+   "normX": 0.4,
+   "normY": -0.8333,
+   "volumeDb": -12.0,
+   "retrigger": false,
+   "loop": true,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 0.5,
+   "loopGap": 0.05,
+   "detune": 12.0
+  },
+  {
+   "normX": 0.7,
+   "normY": 0.5,
+   "volumeDb": -17.0,
+   "retrigger": false,
+   "loop": true,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.8,
+   "trimEnd": 0.82,
+   "momentary": true
+  },
+  {
+   "normX": 0.9,
+   "normY": -0.3333,
+   "volumeDb": -13.0,
+   "retrigger": false,
+   "loop": true,
+   "reverse": true,
+   "locked": false,
+   "trimStart": 0.3,
+   "trimEnd": 0.34,
+   "momentary": true
+  },
+  {
+   "normX": 0.0,
+   "normY": 0.0,
+   "volumeDb": -15.0,
+   "retrigger": false,
+   "loop": true,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 1.0,
+   "detune": 12.0,
+   "loopGap": 0.3
+  }
+ ]
+}

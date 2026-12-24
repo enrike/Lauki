@@ -1,6 +1,5 @@
 /*
     ixi audio — shared look for the JUCE apps (from Slicer, src/UiKit.h).
-    Copied from ixi-juce-guide templates/look/IxiUiKit.h: keep it identical to the guide.
     SPDX-License-Identifier: GPL-3.0-or-later
 
     Palette (Tailwind slate + a few accents), fonts (CSS px -> JUCE height), flat bordered buttons
@@ -12,7 +11,7 @@
 */
 #pragma once
 
-#include <juce_gui_basics/juce_gui_basics.h>   // the guide has <JuceHeader.h>; Lauki includes the modules
+#include <JuceHeader.h>
 
 namespace ixi::ui
 {
