@@ -76,7 +76,7 @@ MOVING PADS
 
 SELECTING
 - Click selects a pad. Shift / Ctrl / Cmd + click adds or removes pads; drag on empty space to box-select (with those keys it adds to the selection).
-- Selected pads have a blue frame around them. The PADS card in the right panel acts on the selected pads, or on ALL PADS when none is selected (the card turns amber, so you see it before touching anything); its badge says PAD #N, 3 PADS or ALL PADS. With several pads Vol. moves them all keeping their differences (the slider shows the loudest; double-click: all back to the default), a switch that differs between them lights neither side and a click sets them all, and Sample assigns the sound to all. Region needs a selected pad, and Kill Pad never deletes all because nothing is selected. Load Sample(s) and recording into a pad keep going to the pad you click next. In move mode, selected pads move together.
+- Selected pads have a blue frame around them. The PADS card in the right panel acts on the selected pads, or on ALL PADS when none is selected; its badge says PAD #N, 3 PADS or ALL PADS (amber when it is every pad, so you see it before touching anything). With several pads Vol. moves them all keeping their differences (the slider shows the loudest; double-click: all back to the default), a switch that differs between them lights neither side and a click sets them all, and Sample assigns the sound to all. Region needs a selected pad, and Kill Pad never deletes all because nothing is selected. Load Sample(s) and recording into a pad keep going to the pad you click next. In move mode, selected pads move together.
 - Del or Backspace removes the selected pads.
 
 PAD PANEL

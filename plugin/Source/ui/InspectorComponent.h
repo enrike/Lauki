@@ -135,7 +135,6 @@ private:
     juce::TextButton guidesBtn { "Hide Guides (G)" };
 
     std::vector<juce::Rectangle<int>> cards;
-    bool padCardAll = false;   // the Pad card acts on every pad (none selected): amber card
     void applyRelativeVolume (float shown);
     std::vector<int> separators;
     int contentHeight = 800;

@@ -562,7 +562,6 @@ void InspectorContent::syncFromModel()
     const auto targets = model.cardTargets();
     const bool all = model.cardActsOnAll();
     Pad* pad = targets.size() == 1 ? targets.front() : nullptr;   // one pad: its own values and state badges
-    padCardAll = all;
     multiLabel.setText ({}, dontSendNotification);
     lastPadState = -1;
     for (auto* c : std::initializer_list<Component*> { &sampleLbl, &sampleBox, &volLbl, &volSlider, &volValue,
@@ -739,13 +738,10 @@ void InspectorContent::tick()
 
 void InspectorContent::paint (Graphics& g)
 {
-    for (size_t i = 0; i < cards.size(); ++i)
+    for (auto& c : cards)   // ALL PADS: only the badge is amber, the card stays white (ixi-juce-guide §3)
     {
-        const auto c = cards[i].toFloat();
-        const bool amber = i == 0 && padCardAll;   // the Pad card acts on every pad: seen before touching anything
-        g.setColour (amber ? Colour (0xfffffbeb) : Colours::white); g.fillRoundedRectangle (c, 4.0f);
-        g.setColour (amber ? Colour (0xffd97706) : Pal::border);
-        g.drawRoundedRectangle (c.reduced (amber ? 1.0f : 0.5f), 4.0f, amber ? 2.0f : 1.0f);
+        g.setColour (Colours::white); g.fillRoundedRectangle (c.toFloat(), 4.0f);
+        g.setColour (Pal::border); g.drawRoundedRectangle (c.toFloat().reduced (0.5f), 4.0f, 1.0f);
     }
     g.setColour (Pal::sep);
     for (const int y : separators)   // the x comes from the card that contains the separator
