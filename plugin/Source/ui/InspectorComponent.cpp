@@ -187,10 +187,12 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     styleLabel (padTitle, 10, false, Pal::muted);
     padTitle.setFont (uiFont (10.0f).withExtraKerningFactor (0.06f));   // a card title, as the others
     styleLabel (multiLabel, 10, false, Pal::blue);
-    for (auto* c : std::initializer_list<Component*> { &padTitle, &multiLabel, &loopingTag, &reverseTag, &sourceBadge })
+    for (auto* c : std::initializer_list<Component*> { &padTitle, &multiLabel, &loopingTag, &reverseTag, &mutedTag, &lockedTag, &sourceBadge })
         addAndMakeVisible (c);
     loopingTag.set ("LOOPING", Badge::Green);
     reverseTag.set (String::fromUTF8 ("\xe2\x97\x80 REV"), Badge::Violet);
+    mutedTag.set ("MUTED", Badge::Grey);
+    lockedTag.set ("LOCKED", Badge::Red);
 
     styleLabel (sampleLbl, 11, false, Pal::text2);
     addAndMakeVisible (sampleLbl);
@@ -257,6 +259,8 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     initRow (revRow, "Reverse", "Reverse playback. Also in the right-click menu");
     initRow (loopRow, "Loop", "Continuous loop. Also in the right-click menu");
     initRow (lockRow, "Lock", "Lock the pad's position: it cannot be moved until unlocked. Also in the right-click menu");
+    muteRow.pill.setVisible (false);   // MUTED / LOCKED show in the title row instead
+    lockRow.pill.setVisible (false);
     muteRow.seg.onChange = [this] (bool on)
     {
         std::vector<int> ids;
@@ -559,7 +563,7 @@ void InspectorContent::syncFromModel()
     {
         padTitle.setText ("PAD #-", dontSendNotification);
         multiLabel.setText ({}, dontSendNotification);
-        loopingTag.setVisible (false); reverseTag.setVisible (false);
+        loopingTag.setVisible (false); reverseTag.setVisible (false); mutedTag.setVisible (false); lockedTag.setVisible (false);
         sourceBadge.set ("No pad", Badge::Grey);
         sampleBox.setSelectedId (1, dontSendNotification);
         region.setData (nullptr, 0, 1);
@@ -579,7 +583,6 @@ void InspectorContent::syncFromModel()
         volSlider.setValue (pad->volumeDb, dontSendNotification);
         volValue.setText (formatDb (pad->volumeDb), dontSendNotification);
         muteRow.seg.setOn (pad->muted);
-        muteRow.pill.set (pad->muted ? "MUTED" : "AUDIBLE", pad->muted ? Badge::Grey : Badge::Green);
         retrigRow.seg.setOn (pad->retrigger);
         retrigRow.pill.set (pad->retrigger ? "RETRIGGER ON" : "RETRIGGER OFF", pad->retrigger ? Badge::Blue : Badge::Grey);
         revRow.seg.setOn (pad->reverse);
@@ -587,7 +590,6 @@ void InspectorContent::syncFromModel()
         loopRow.seg.setOn (pad->loop);
         loopRow.pill.set (pad->loop ? "LOOP ON" : "ONE-SHOT", pad->loop ? Badge::Amber : Badge::Grey);
         lockRow.seg.setOn (pad->locked);
-        lockRow.pill.set (pad->locked ? "LOCKED" : "UNLOCKED", pad->locked ? Badge::Red : Badge::Grey);
         lastPadState = -1;
     }
     animRow.seg.setOn (model.padAnimation);
@@ -674,12 +676,15 @@ void InspectorContent::tick()
 
     Pad* pad = model.selectedPad();
     const bool looping = pad != nullptr && model.isPadLooping (pad->id);
-    const int state = pad == nullptr ? 0 : (looping ? 1 : (pad->loop ? 2 : 3)) + (pad->reverse ? 10 : 0);
+    const int state = pad == nullptr ? 0 : (looping ? 1 : (pad->loop ? 2 : 3)) + (pad->reverse ? 10 : 0)
+                                              + (pad->muted ? 100 : 0) + (pad->locked ? 1000 : 0);
     if (state != lastPadState)
     {
         lastPadState = state;
         loopingTag.setVisible (looping);
         reverseTag.setVisible (pad != nullptr && pad->reverse);
+        mutedTag.setVisible (pad != nullptr && pad->muted);
+        lockedTag.setVisible (pad != nullptr && pad->locked);
         resized();
     }
 }
@@ -733,7 +738,8 @@ void InspectorContent::resized()
     const int sbw = std::min (iw / 2, sourceBadge.idealWidth());
     sourceBadge.setBounds (ix + iw - sbw, y, sbw, 15);
     if (loopingTag.isVisible()) { loopingTag.setBounds (bx, y, loopingTag.idealWidth(), 15); bx += loopingTag.idealWidth() + 4; }
-    if (reverseTag.isVisible()) reverseTag.setBounds (bx, y, reverseTag.idealWidth(), 15);
+    for (auto* t : { &loopingTag, &reverseTag, &mutedTag, &lockedTag })
+        if (t != &loopingTag && t->isVisible()) { t->setBounds (bx, y, t->idealWidth(), 15); bx += t->idealWidth() + 4; }
     y += 15 + 6;
     sampleLbl.setBounds (ix, y, 46, 24);
     sampleBox.setBounds (ix + 52, y, iw - 52, 24);
@@ -775,7 +781,21 @@ void InspectorContent::resized()
         y += rowH;
     };
     y -= 2;
-    row (muteRow, false); row (retrigRow, true); row (revRow, true); row (loopRow, true); row (lockRow, true);
+    row (retrigRow, false); row (revRow, true); row (loopRow, true);
+    {
+        // Mute | Lock share one line (ixi-juce-guide §3): two halves, 18 apart, label left and switch right, no pill
+        separators.push_back (y);
+        const int half = (iw - 18) / 2;
+        int hx = ix;
+        for (auto* r : { &muteRow, &lockRow })
+        {
+            const int nw = (int) GlyphArrangement::getStringWidth (r->name.getFont(), r->name.getText()) + 6;
+            r->name.setBounds (hx, y + 2, nw, 20);
+            r->seg.setBounds (hx + half - 76, y + 2, 76, 20);
+            hx += half + 18;
+        }
+        y += rowH;
+    }
     y += 4;
     cards.push_back ({ x0, top, cw, y - top });
     y += cardGap;

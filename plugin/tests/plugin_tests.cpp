@@ -728,6 +728,26 @@ struct Runner : private Timer
                     m.padsChanged ({ lp.id });
                     m.selectPad (lp.id);
                     m.triggerPadAction (lp.id, true);
+
+                    // Full screen (V / F11): only the arena; the first Esc leaves it and does not stop the sound
+                    if (auto* ed = dynamic_cast<LaukiEditor*> (editor.get()))
+                    {
+                        int visibleBefore = 0;
+                        for (auto* c : ed->getChildren()) visibleBefore += c->isVisible() ? 1 : 0;
+                        ed->keyPressed (KeyPress ('v', ModifierKeys(), 'v'));
+                        int visibleIn = 0, arenaFull = 0;
+                        for (auto* c : ed->getChildren())
+                            if (c->isVisible()) { ++visibleIn; arenaFull += c->getBounds() == ed->getLocalBounds() ? 1 : 0; }
+                        check (ed->isFullScreenMode() && visibleIn < visibleBefore && arenaFull >= 1, "V: full screen, only the arena (bar and panel hidden)");
+                        snapshot ("editor_fullscreen.png");
+                        ed->keyPressed (KeyPress (KeyPress::escapeKey));
+                        check (! ed->isFullScreenMode() && m.isPadLooping (lp.id), "first Esc leaves full screen and the loop goes on");
+                        ed->keyPressed (KeyPress (KeyPress::F11Key));
+                        check (ed->isFullScreenMode(), "F11: full screen");
+                        ed->keyPressed (KeyPress (KeyPress::F11Key));
+                        check (! ed->isFullScreenMode(), "F11 again: back");
+                        if (! m.isPadLooping (lp.id)) m.triggerPadAction (lp.id, true);
+                    }
                     m.setRecSource (lauki::RecSource::Output);
                     m.setRecThresholdDb (lauki::kRecThresholdOff);
                     m.recIntoPad = true;
