@@ -120,6 +120,8 @@ public:
     int lastSelectedSampleId = 0;
     int armedSampleId = 0, armedSkipPadId = -1;   // sound just imported: goes to the next pad clicked
     bool guidesVisible = true, padAnimation = true;
+    // Cards that fold (ixi-juce-guide §3): SAMPLING, SESSIONS, SETTINGS. Plugin state only, not the session files.
+    bool foldSampling = true, foldSessions = true, foldSettings = false;
     juce::Colour background { 0xffffffff };
 
     Pad* getPad (int id);

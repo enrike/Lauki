@@ -766,6 +766,39 @@ struct Runner : private Timer
                             if (c->isVisible()) { ++visibleIn; arenaFull += c->getBounds() == ed->getLocalBounds() ? 1 : 0; }
                         check (ed->isFullScreenMode() && visibleIn < visibleBefore && arenaFull >= 1, "V: full screen, only the arena (bar and panel hidden)");
                         snapshot ("editor_fullscreen.png");
+                        ed->keyPressed (KeyPress (KeyPress::escapeKey));
+                        {   // Cards that fold: SAMPLING and SESSIONS closed the first time, SETTINGS open; plugin state, not sessions
+                            std::function<lauki::InspectorContent* (Component&)> findIc = [&] (Component& c) -> lauki::InspectorContent*
+                            {
+                                if (auto* x = dynamic_cast<lauki::InspectorContent*> (&c)) return x;
+                                for (auto* ch : c.getChildren()) if (auto* r = findIc (*ch)) return r;
+                                return nullptr;
+                            };
+                            LaukiProcessor fresh;
+                            check (fresh.model.foldSampling && fresh.model.foldSessions && ! fresh.model.foldSettings,
+                                   "first time: SAMPLING and SESSIONS closed, SETTINGS open");
+                            if (auto* ic = findIc (*ed))
+                            {
+                                const int closedH = ic->idealHeight();
+                                snapshot ("editor_folded.png");
+                                ic->toggleFold (0); ic->toggleFold (1);
+                                check (! m.foldSampling && ! m.foldSessions && ic->idealHeight() > closedH + 150, "a click on the title opens the card: the panel grows");
+                                snapshot ("editor_unfolded.png");
+                                MemoryBlock mb; proc->getStateInformation (mb);
+                                LaukiProcessor p5; p5.setStateInformation (mb.getData(), (int) mb.getSize());
+                                const String js = JSON::toString (m.toSessionJson());
+                                check (! p5.model.foldSampling && ! p5.model.foldSessions && ! js.contains ("fold"),
+                                       "folds kept in the plugin state, not in the session");
+                                const int openH = ic->idealHeight();
+                                ic->toggleFold (2);
+                                check (m.foldSettings && ic->idealHeight() < openH - 150, "SETTINGS folds too");
+                                ic->toggleFold (0); ic->toggleFold (1); ic->toggleFold (2);
+                                check (m.foldSampling && m.foldSessions && ! m.foldSettings, "back to the first-time folds");
+                            }
+                            else check (false, "inspector found");
+                        }
+                        ed->keyPressed (KeyPress ('v', ModifierKeys(), 'v'));
+                        ed->keyStateChanged (false);
                         {   // the Pad card on ALL PADS (amber), then on 3 pads with mixed switches
                             const auto selBefore = m.selectedIds; const int primBefore = m.selectedPadId;
                             ed->keyPressed (KeyPress (KeyPress::escapeKey));
