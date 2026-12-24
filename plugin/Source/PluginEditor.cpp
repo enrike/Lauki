@@ -81,12 +81,15 @@ MOVING PADS
 
 SELECTING
 - Click selects a pad. Shift / Ctrl / Cmd + click adds or removes pads; drag on empty space to box-select (with those keys it adds to the selection).
-- Selected pads have a blue frame around them. The PADS card in the right panel acts on the selected pads, or on ALL PADS when none is selected; its badge says PAD #N, 3 PADS or ALL PADS (amber when it is every pad, so you see it before touching anything). With several pads Vol. moves them all keeping their differences (the slider shows the loudest; double-click: all back to the default), a switch that differs between them lights neither side and a click sets them all, and Sample assigns the sound to all. Region needs a selected pad, and Kill Pad never deletes all because nothing is selected. Load Sample(s) and recording into a pad keep going to the pad you click next. In move mode, selected pads move together.
-- Del or Backspace removes the selected pads.
+- Selected pads have a blue frame around them. The PADS card in the right panel acts on the selected pads, or on ALL PADS when none is selected; its badge says PAD #N, 3 PADS or ALL PADS (amber when it is every pad, so you see it before touching anything). With several pads Vol. moves them all keeping their differences (the slider shows the loudest; double-click: all back to the default), a switch that differs between them lights neither side and a click sets them all, and Sample assigns the sound to all. Before the title, the colour of the selected pad (or of the two or three selected). Region needs a selected pad. PAD CONTROL has the same badge: Kill Pad deletes the selected pads at once, or, with none selected, all of them after a second click (Sure?); two quick clicks never delete all. Load Sample(s) and recording into a pad keep going to the pad you click next. In move mode, selected pads move together.
+- Del or Backspace removes the selected pads (never all of them when none is selected).
 
 PAD PANEL
 - Region: the part of the sample the pad plays. Drag the dark handles to set Start and End, drag the blue band to move it, and press Full or double-click to reset.
 - Vol. (-60 to +6 dB), Retrigger, Reverse, Detune (random, in semitones; double-click: off), Loop with its Gap (0 to 4 s of silence after each repetition; double-click: off), Mute (silent, the volume is kept; a muted pad has a grey border), Lock, Momentary and Lock axis (only the pan or only the pitch).
+
+SAMPLING, SESSIONS, SETTINGS
+- These three cards fold: click their title line (the triangle). Closed, SAMPLING keeps its meter and state, SESSIONS the name of the session and SETTINGS the scale or grid. The first time SAMPLING and SESSIONS are closed; then they stay as you leave them. R samples with the card open or closed.
 
 SAMPLING
 - Records a sound into the library, ready to put on pads. Source: Input 1, Input 2, Input 1+2 (stereo), Lauki output (what Lauki is playing, after the master Vol) or Input + Lauki output. Inputs 1 and 2 make mono samples, the rest stereo.
@@ -96,12 +99,12 @@ SAMPLING
 - Sample (or R) starts, and again stops. Each recording is saved at once as Music/Lauki/recordings/rec-001.wav, rec-002.wav... (32-bit float, so nothing clips) and added to the samples: sessions and the DAW find it like any other file. Recordings stop by themselves after 1 minute.
 - Into selected pad off: the recording goes to the next pad you click. On: it goes straight to the selected pad(s) (one pad starts playing it; with several, the ones playing go on with the new sound), and also to the next pad clicked.
 
-SETTINGS & SESSIONS, TOP BAR
+SESSIONS, SETTINGS, TOP BAR
 - Session: Save writes everything to a .json file (named lauki-<sample>-<date>.json, compatible with the web version): settings, every pad and the list of samples in the library. The audio itself is not copied: when a session is loaded its samples are found by their file path or, if they moved, next to the .json file; missing ones are listed and link automatically once you import them. Samples already loaded are not loaded again, so switching sessions is instant.
 - Saved and imported sessions go to the menu next to them (it is kept when you close Lauki). Pick one to load it; pick the current one again to go back to how it was saved. Import (or dropping .json files) accepts several files: only the ones you select are added and the first one is loaded. Sessions of other apps (e.g. Slicer) are refused.
 - The x next to the menu removes the selected session from it (the .json file is not deleted). Nothing is selected until you pick a session.
 - new session (click twice) starts again with empty pads and default settings; the loaded samples and the session menu are kept (use delete all under the Sample menu to empty the library). A new pad takes the last selected sample, whole, with default settings.
-- reset to default (click twice) puts the parameters, the settings and the pad layout back to default; samples, pad sounds and sessions are kept.
+- reset to default (click twice; the last row of SETTINGS) puts the parameters, the settings and the pad layout back to default; samples, pad sounds and sessions are kept.
 - Standalone app: Options only has the audio and MIDI settings; use Session to save and load.
 - The plugin state saved by your DAW includes the pads and the paths of the samples, which are reloaded automatically.
 - Pitch Range sets the pitch at the bottom and top edges (-36 to +36 st; double-click to reset to +/-12). Grid sets what a dragged pad sticks to (pitch only, never pan): Off = free, Cents = the tick marks on the left, Scale = the notes of the chosen scale, Harmonic = the harmonic series (h1, h2, h3...) of the lowest pitch of the range. With Scale and Harmonic every pad also plays on the grid, wherever it is (the scale's root is each sample's own pitch, 0 st). Background changes the arena colour and Guides (G) shows or hides the grid, the ruler and the axis labels.

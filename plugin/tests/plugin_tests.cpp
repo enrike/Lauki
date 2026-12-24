@@ -705,7 +705,7 @@ struct Runner : private Timer
                         m.removeListener (&toasts);
                         const auto n = m.pads.size();
                         m.deleteSelectedPads();
-                        check (m.pads.size() == n, "Kill Pad with none selected deletes nothing");
+                        check (m.pads.size() == n, "Del (delete selected) with none selected deletes nothing");
                         m.stopAll(); render (4, *proc);
                     }
                     m.setSelection ({ i1, i2, i3 }, i2);
@@ -876,6 +876,39 @@ struct Runner : private Timer
                             if (c->isVisible()) { ++visibleIn; arenaFull += c->getBounds() == ed->getLocalBounds() ? 1 : 0; }
                         check (ed->isFullScreenMode() && visibleIn < visibleBefore && arenaFull >= 1, "V: full screen, only the arena (bar and panel hidden)");
                         snapshot ("editor_fullscreen.png");
+                        ed->keyPressed (KeyPress (KeyPress::escapeKey));
+                        {   // Cards that fold: SAMPLING and SESSIONS closed the first time, SETTINGS open; plugin state, not sessions
+                            std::function<lauki::InspectorContent* (Component&)> findIc = [&] (Component& c) -> lauki::InspectorContent*
+                            {
+                                if (auto* x = dynamic_cast<lauki::InspectorContent*> (&c)) return x;
+                                for (auto* ch : c.getChildren()) if (auto* r = findIc (*ch)) return r;
+                                return nullptr;
+                            };
+                            LaukiProcessor fresh;
+                            check (fresh.model.foldSampling && fresh.model.foldSessions && ! fresh.model.foldSettings,
+                                   "first time: SAMPLING and SESSIONS closed, SETTINGS open");
+                            if (auto* ic = findIc (*ed))
+                            {
+                                const int closedH = ic->idealHeight();
+                                snapshot ("editor_folded.png");
+                                ic->toggleFold (0); ic->toggleFold (1);
+                                check (! m.foldSampling && ! m.foldSessions && ic->idealHeight() > closedH + 150, "a click on the title opens the card: the panel grows");
+                                snapshot ("editor_unfolded.png");
+                                MemoryBlock mb; proc->getStateInformation (mb);
+                                LaukiProcessor p5; p5.setStateInformation (mb.getData(), (int) mb.getSize());
+                                const String js = JSON::toString (m.toSessionJson());
+                                check (! p5.model.foldSampling && ! p5.model.foldSessions && ! js.contains ("fold"),
+                                       "folds kept in the plugin state, not in the session");
+                                const int openH = ic->idealHeight();
+                                ic->toggleFold (2);
+                                check (m.foldSettings && ic->idealHeight() < openH - 150, "SETTINGS folds too");
+                                ic->toggleFold (0); ic->toggleFold (1); ic->toggleFold (2);
+                                check (m.foldSampling && m.foldSessions && ! m.foldSettings, "back to the first-time folds");
+                            }
+                            else check (false, "inspector found");
+                        }
+                        ed->keyPressed (KeyPress ('v', ModifierKeys(), 'v'));
+                        ed->keyStateChanged (false);
                         {   // the Pad card on ALL PADS (amber), then on 3 pads with mixed switches
                             const auto selBefore = m.selectedIds; const int primBefore = m.selectedPadId;
                             ed->keyPressed (KeyPress (KeyPress::escapeKey));
@@ -898,6 +931,7 @@ struct Runner : private Timer
                         ed->keyPressed (KeyPress (KeyPress::F11Key));
                         check (! ed->isFullScreenMode(), "F11 again: back");
                         if (! m.isPadLooping (lp.id)) m.triggerPadAction (lp.id, true);
+
                     }
                     m.setRecSource (lauki::RecSource::Output);
                     m.setRecThresholdDb (lauki::kRecThresholdOff);
@@ -941,6 +975,34 @@ struct Runner : private Timer
                 render (4, *proc);
                 recDir.deleteRecursively();
                 sessDir.deleteRecursively();
+                if (auto* ed = editor.get())
+                {
+                    // Kill Pad follows the badge: selected pads at once; with none selected all of them, after "Sure?"
+                    std::function<TextButton* (Component&)> findKill = [&] (Component& c) -> TextButton*
+                    {
+                        if (auto* b = dynamic_cast<TextButton*> (&c); b != nullptr && (b->getButtonText() == "Kill Pad" || b->getButtonText() == "Sure?")) return b;
+                        for (auto* ch : c.getChildren()) if (auto* r = findKill (*ch)) return r;
+                        return nullptr;
+                    };
+                    if (auto* kill = findKill (*ed))
+                    {
+                        const auto n = m.pads.size();
+                        const int victim = m.pads.back().id;
+                        m.setSelection ({ victim }, victim);
+                        kill->onClick();
+                        check (m.pads.size() == n - 1 && m.getPad (victim) == nullptr, "Kill Pad with one selected: deleted at once");
+                        m.setSelection ({}, -1);
+                        Thread::sleep (650);
+                        kill->onClick();
+                        check (m.pads.size() == n - 1 && kill->getButtonText() == "Sure?", "Kill Pad with none selected: asks first (Sure?)");
+                        kill->onClick();   // less than 0.6 s later: does not count
+                        check (m.pads.size() == n - 1, "a second click less than 0.6 s later does not delete all");
+                        Thread::sleep (650);
+                        kill->onClick();
+                        check (m.pads.empty(), "Sure? clicked again: all pads deleted");
+                    }
+                    else check (false, "Kill Pad button found");
+                }
                 editor.reset();
                 proc2.reset();
                 proc.reset();

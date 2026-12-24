@@ -1,5 +1,6 @@
 #include "InspectorComponent.h"
 #include "ArenaComponent.h"
+#include "ArenaComponent.h"
 
 namespace lauki
 {
@@ -356,13 +357,18 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     setBtnStyle (newBtn, BtnStyle::Dark);
     setBtnStyle (killBtn, BtnStyle::Danger);
     setBtnStyle (stopAllBtn, BtnStyle::Danger);
-    killBtn.setTooltip ("Kill selected pad(s) (Del). Also in the right-click menu");
+    killBtn.setTooltip ("Kill the selected pad(s), or all pads when none is selected (asks first). Del: only the selected ones. Also in the right-click menu");
+    addAndMakeVisible (controlBadge);
+    addChildComponent (sessTag);
+    addChildComponent (settingsTag);
+    for (auto* c : std::initializer_list<Component*> { &recMeter, &recBadge, &sessTag, &settingsTag })
+        c->addMouseListener (this, false);   // a click anywhere on the title line folds the card
     moveBtn.setTooltip ("Toggle move mode (M or tap Space), then drag pads. Holding Space or middle-click also works");
     stopAllBtn.setTooltip ("Stop all active loops and sounds (Esc). Also in the right-click menu");
     randBtn.setTooltip ("Scramble the locations inside the selected pads' region, or across the whole arena if none are selected (locked pads stay in place)");
     resetBtn.setTooltip ("Put the selected pads (or all of them if none are selected) back on the initial grid (locked pads stay in place)");
     newBtn.onClick = [this] { model.addNewPad(); };
-    killBtn.onClick = [this] { model.deleteSelectedPads(); };
+    killBtn.onClick = [this] { killPressed(); };
     moveBtn.onClick = [this] { arena.toggleMoveMode(); };
     stopAllBtn.onClick = [this] { model.stopAll(); };
     randBtn.onClick = [this] { arena.randomise(); };
@@ -424,7 +430,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     recBtn.onClick = [this] { model.toggleRecorder(); };
     addAndMakeVisible (recBtn);
 
-    // Settings & Sessions
+    // Sessions and Settings cards
 
     styleLabel (sessionLbl, 11, false, Pal::text2);
     sessionLbl.setTooltip ("Everything: global settings, every pad and the samples used (found by their path, or next to the .json file)");
@@ -604,6 +610,7 @@ void InspectorContent::rebuildSessions()
     sessionBox.setTextWhenNothingSelected (model.sessions.empty() ? "No sessions" : "None selected");
     if (model.activeSession >= 0) sessionBox.setSelectedId (model.activeSession + 1, dontSendNotification);
     removeSessBtn.setEnabled (sessionBox.getSelectedItemIndex() >= 0);
+    updateFoldTags();
 }
 
 void InspectorContent::updateTrimLabels (const Pad* p)
@@ -631,6 +638,53 @@ void InspectorContent::syncParams()
     gridBox.setSelectedId ((int) grid + 1, dontSendNotification);
     scaleBox.setSelectedId (model.scaleIndex() + 1, dontSendNotification);
     scaleBox.setEnabled (grid == PitchGrid::Scale);
+    updateFoldTags();
+}
+
+void InspectorContent::killPressed()
+{
+    const double now = Time::getMillisecondCounterHiRes();
+    const bool quick = now - lastKillClick < 600.0;   // a double click, or deleting one after another
+    lastKillClick = now;
+    if (! model.selectedIds.empty()) { killAskAt = 0; model.deleteSelectedPads(); return; }
+    if (model.pads.empty() || quick) return;
+    // none selected: all of them, but only after "Sure?"
+    if (killAskAt > 0 && now - killAskAt < 3000.0)
+    {
+        killAskAt = 0;
+        setBtnStyle (killBtn, BtnStyle::Danger); killBtn.setButtonText ("Kill Pad");
+        std::vector<int> ids;
+        for (auto& p : model.pads) ids.push_back (p.id);
+        model.removePads (ids);
+        model.notifyToast ("Deleted all " + String ((int) ids.size()) + " pads");
+        return;
+    }
+    killAskAt = now;
+    killBtn.setButtonText ("Sure?");
+    setBtnStyle (killBtn, BtnStyle::DangerArmed);
+    Timer::callAfterDelay (3000, [safe = Component::SafePointer<InspectorContent> (this), at = now]
+    {
+        if (safe != nullptr && safe->killAskAt == at)
+        {
+            safe->killAskAt = 0;
+            safe->killBtn.setButtonText ("Kill Pad");
+            setBtnStyle (safe->killBtn, BtnStyle::Danger);
+        }
+    });
+}
+
+std::vector<Colour> InspectorContent::currentPadCols()
+{
+    std::vector<Colour> out;
+    if (model.cardActsOnAll()) return out;
+    const auto t = model.cardTargets();
+    if (t.size() > 3) return out;
+    for (auto* p : t)
+    {
+        const auto c = padColourFromPosition (p->x, p->y);
+        if (std::find (out.begin(), out.end(), c) == out.end()) out.push_back (c);   // a colour that repeats, once
+    }
+    return out;
 }
 
 void InspectorContent::syncFromModel()
@@ -639,6 +693,7 @@ void InspectorContent::syncFromModel()
     // The Pad card acts on the selected pads, or on all of them when none is selected (ixi-juce-guide §3)
     const auto targets = model.cardTargets();
     const bool all = model.cardActsOnAll();
+    padCols = currentPadCols();
     Pad* pad = targets.size() == 1 ? targets.front() : nullptr;   // one pad: its own values and state badges
     multiLabel.setText ({}, dontSendNotification);
     lastPadState = -1;
@@ -649,12 +704,13 @@ void InspectorContent::syncFromModel()
     // Region needs one waveform: off when none is selected; Kill Pad never acts on all because nothing is selected
     const bool hasSel = ! model.selectedIds.empty();
     for (auto* c : std::initializer_list<Component*> { &region, &fullBtn, &regionLbl }) c->setEnabled (hasSel);
-    killBtn.setEnabled (hasSel);
+    killBtn.setEnabled (! targets.empty());
     if (targets.empty())
     {
         padTitle.setText ("PAD", dontSendNotification);
         loopingTag.setVisible (false); reverseTag.setVisible (false); mutedTag.setVisible (false); lockedTag.setVisible (false);
         sourceBadge.set ("No pads", Badge::Grey);
+        controlBadge.set ({}, Badge::Grey);
         sampleBox.setSelectedId (1, dontSendNotification);
         region.setData (nullptr, 0, 1);
         updateTrimLabels (nullptr);
@@ -673,6 +729,9 @@ void InspectorContent::syncFromModel()
             padTitle.setText ("PADS", dontSendNotification);
             sourceBadge.set (all ? String ("ALL PADS") : String ((int) targets.size()) + " PADS", all ? Badge::AmberSolid : Badge::Blue);
         }
+        if (all) controlBadge.set ("ALL PADS", Badge::AmberSolid);
+        else if (pad != nullptr) controlBadge.set ("PAD #" + String (model.padIndex (pad->id)), Badge::Blue);
+        else controlBadge.set (String ((int) targets.size()) + " PADS", Badge::Blue);
         // the values: the same in every target, or "mixed"
         auto same = [&targets] (auto get) { for (auto* p : targets) if (get (*p) != get (*targets.front())) return false; return true; };
         const bool sameSample = same ([] (const Pad& p) { return p.sampleId; });
@@ -728,6 +787,53 @@ void InspectorContent::applyRelativeVolume (float shown)
 {
     model.setCardVolume (shown);
     syncFromModel();
+}
+
+bool InspectorContent::isFolded (int k) const
+{
+    return k == 0 ? model.foldSampling : k == 1 ? model.foldSessions : model.foldSettings;
+}
+
+bool InspectorContent::toggleFold (int k)
+{
+    bool& f = k == 0 ? model.foldSampling : k == 1 ? model.foldSessions : model.foldSettings;
+    f = ! f;
+    updateFoldTags();
+    resized();
+    if (auto* panel = findParentComponentOfClass<InspectorComponent>()) panel->resized();   // the viewport takes the new height
+    return f;
+}
+
+int InspectorContent::foldAt (Point<int> p) const
+{
+    for (int k = 0; k < 3; ++k) if (foldHeads[k].contains (p)) return k;
+    return -1;
+}
+
+void InspectorContent::mouseDown (const MouseEvent& e)
+{
+    const auto p = e.getEventRelativeTo (this).getPosition();
+    if (const int k = foldAt (p); k >= 0) toggleFold (k);
+}
+
+void InspectorContent::mouseMove (const MouseEvent& e)
+{
+    const auto p = e.getEventRelativeTo (this).getPosition();
+    setMouseCursor (foldAt (p) >= 0 ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
+}
+
+void InspectorContent::updateFoldTags()
+{
+    // SESSIONS: the session's name (no .json); SETTINGS: the scale or the grid, none when Off. Only while closed.
+    String sess = model.sessions.empty() ? "No sessions"
+                : (model.activeSession >= 0 && model.activeSession < (int) model.sessions.size()
+                     ? model.sessions[(size_t) model.activeSession].name.upToLastOccurrenceOf (".json", false, true) : String ("None selected"));
+    if (sess.length() > 24) sess = sess.substring (0, 23) + String::fromUTF8 ("\xe2\x80\xa6");
+    sessTag.set (sess, Badge::Grey);
+    sessTag.setVisible (model.foldSessions);
+    const auto grid = model.pitchGrid();
+    settingsTag.set (grid == PitchGrid::Scale ? String (kScales[model.scaleIndex()].name) : String (kPitchGridNames[(int) grid]), Badge::Grey);
+    settingsTag.setVisible (model.foldSettings && grid != PitchGrid::Off);
 }
 
 void InspectorContent::mouseDoubleClick (const MouseEvent& e)
@@ -808,6 +914,7 @@ void InspectorContent::tick()
         }
     }
 
+    if (auto cols = currentPadCols(); cols != padCols) { padCols = std::move (cols); resized(); repaint(); }   // a pad was moved
     const auto ct = model.cardTargets();
     Pad* pad = ct.size() == 1 && ! model.cardActsOnAll() ? ct.front() : nullptr;   // state badges: one pad only
     const bool looping = pad != nullptr && model.isPadLooping (pad->id);
@@ -832,6 +939,12 @@ void InspectorContent::paint (Graphics& g)
         g.setColour (Colours::white); g.fillRoundedRectangle (c.toFloat(), 4.0f);
         g.setColour (Pal::border); g.drawRoundedRectangle (c.toFloat().reduced (0.5f), 4.0f, 1.0f);
     }
+    if (! padCols.empty())
+    {
+        auto r = padColsArea.toFloat().withHeight (14.0f).translated (0, 0.5f);
+        const float w = padCols.size() == 1 ? 14.0f : 9.0f;
+        for (auto& c : padCols) { g.setColour (c); g.fillRoundedRectangle (r.removeFromLeft (w), 3.0f); r.removeFromLeft (2.0f); }
+    }
     g.setColour (Pal::sep);
     for (const int y : separators)   // the x comes from the card that contains the separator
         for (auto& c : cards) if (y > c.getY() && y < c.getBottom()) g.fillRect (c.getX() + 10, y, c.getWidth() - 20, 1);
@@ -844,11 +957,21 @@ void InspectorContent::paint (Graphics& g)
     g.drawText ("+36", sr, Justification::centredRight);
     g.setColour (Pal::muted);
     g.setFont (uiFont (10.0f).withExtraKerningFactor (0.06f));   // card titles as ixi::ui::Heading: not bold
-    if (cards.size() >= 4)
+    if (cards.size() >= 5)
     {
         g.drawText ("PAD CONTROL", cards[1].getX() + 10, cards[1].getY() + 8, 200, 14, Justification::centredLeft);
-        g.drawText ("SAMPLING", cards[2].getX() + 10, cards[2].getY() + 8, 200, 14, Justification::centredLeft);
-        g.drawText ("SETTINGS & SESSIONS", cards[3].getX() + 10, cards[3].getY() + 8, 200, 14, Justification::centredLeft);
+        const char* names[] = { "SAMPLING", "SESSIONS", "SETTINGS" };
+        for (int k = 0; k < 3; ++k)
+        {
+            const auto& c = cards[(size_t) k + 2];
+            // the triangle (8 px): closed, open
+            const float tx = (float) c.getX() + 11.0f, ty = (float) c.getY() + 15.0f;
+            Path tri;
+            if (isFolded (k)) tri.addTriangle (tx, ty - 4.0f, tx, ty + 4.0f, tx + 6.0f, ty);
+            else              tri.addTriangle (tx - 1.0f, ty - 2.5f, tx + 7.0f, ty - 2.5f, tx + 3.0f, ty + 3.0f);
+            g.fillPath (tri);
+            g.drawText (names[k], c.getX() + 10 + 14, c.getY() + 8, 200, 14, Justification::centredLeft);
+        }
     }
 }
 
@@ -867,8 +990,11 @@ void InspectorContent::resized()
     int top = y;
     y += cardPad;
     const int tw = (int) GlyphArrangement::getStringWidth (padTitle.getFont(), padTitle.getText()) + 4;
-    padTitle.setBounds (ix, y, tw, 15);
-    int bx = ix + tw;
+    // the colour of the selected pad(s) before the title: one 14 x 14 square, or 9 wide per colour (2 to 3), 2 apart
+    padColsArea = { ix, y, padCols.empty() ? 0 : (padCols.size() == 1 ? 14 : (int) padCols.size() * 11 - 2), 15 };
+    const int tx = ix + (padCols.empty() ? 0 : padColsArea.getWidth() + 6);
+    padTitle.setBounds (tx, y, tw, 15);
+    int bx = tx + tw;
     const int mw = multiLabel.getText().isEmpty() ? 0 : (int) GlyphArrangement::getStringWidth (multiLabel.getFont(), multiLabel.getText()) + 6;
     multiLabel.setBounds (bx, y, mw, 15); bx += mw + 4;
     const int sbw = std::min (iw / 2, sourceBadge.idealWidth());
@@ -954,6 +1080,10 @@ void InspectorContent::resized()
 
     // ---- Pad Control
     top = y;
+    {
+        const int cbw = controlBadge.idealWidth();
+        controlBadge.setBounds (ix + iw - cbw, y + cardPad, cbw, 15);
+    }
     y += cardPad + 14 + 6;
     auto grid2 = [&] (Button& a, Button& b)
     {
@@ -969,13 +1099,25 @@ void InspectorContent::resized()
     cards.push_back ({ x0, top, cw, y - top });
     y += cardGap;
 
+    // Cards that fold: closed, only the title line is left; its body gets no room and no size
+    auto foldCard = [&] (int k, bool folded, std::initializer_list<Component*> body, size_t sepsBefore, int cardTop)
+    {
+        foldHeads[k] = { x0, cardTop, cw, cardPad + 14 + 4 };
+        if (! folded) return;
+        for (auto* c : body) c->setBounds ({});
+        separators.resize (sepsBefore);
+        y = cardTop + cardPad + 14 + cardPad - 4;
+    };
+    const int triW = 14;   // the 8 px triangle before the title, and its gap
+
     // ---- Sampling: title | meter | status badge (the meter takes the room the widest badge leaves)
     top = y;
+    size_t sepsAt = separators.size();
     y += cardPad;
     {
         const int bw = recBadge.idealWidth();
         recBadge.setBounds (ix + iw - bw, y - 1, bw, 16);
-        const int titleW = GlyphArrangement::getStringWidthInt (uiFont (10.0f).withExtraKerningFactor (0.06f), "SAMPLING") + 10;
+        const int titleW = triW + GlyphArrangement::getStringWidthInt (uiFont (10.0f).withExtraKerningFactor (0.06f), "SAMPLING") + 10;
         const int slotW = (int) std::ceil (GlyphArrangement::getStringWidth (monoFont (9.0f), String::fromUTF8 ("\xe2\x97\x8f REC 0:00.0"))) + 14;
         recMeter.setBounds (ix + titleW, y + 2, iw - titleW - slotW - 8, 10);
     }
@@ -1004,12 +1146,20 @@ void InspectorContent::resized()
     y += 2;
     recBtn.setBounds (ix, y, iw, bigBtnH);
     y += bigBtnH + cardPad;
+    foldCard (0, model.foldSampling, { &recSourceLbl, &recSourceBox, &recGainLbl, &recGain, &recGainVal, &recStartLbl, &recThreshold,
+                                       &recStartVal, &intoPadRow.name, &intoPadRow.pill, &intoPadRow.seg, &recBtn }, sepsAt, top);
     cards.push_back ({ x0, top, cw, y - top });
     y += cardGap;
 
-    // ---- Settings & Sessions
+    // ---- Sessions: the two Session rows, alone in their card
     top = y;
+    sepsAt = separators.size();
     y += cardPad;
+    {
+        const int tw2 = triW + GlyphArrangement::getStringWidthInt (uiFont (10.0f).withExtraKerningFactor (0.06f), "SESSIONS") + 12;
+        const int bw = std::min (iw - tw2, sessTag.idealWidth());
+        sessTag.setBounds (ix + iw - bw, y - 1, bw, 16);
+    }
     y += 14 + 6;
     {
         // same layout as Slicer: Session | menu | x | Save | Import, then new session / reset to default
@@ -1026,10 +1176,23 @@ void InspectorContent::resized()
         sessionBox.setBounds (sessRow);
         y += 22 + 3;
         newSessBtn.setBounds (ix, y, 84, 20);
-        resetDefaultBtn.setBounds (ix + iw - 104, y, 104, 20);
         y += 20;
     }
-    sep();
+    y += cardPad - 2;
+    foldCard (1, model.foldSessions, { &sessionLbl, &sessionBox, &removeSessBtn, &saveSessBtn, &loadSessBtn, &newSessBtn }, sepsAt, top);
+    cards.push_back ({ x0, top, cw, y - top });
+    y += cardGap;
+
+    // ---- Settings
+    top = y;
+    sepsAt = separators.size();
+    y += cardPad;
+    {
+        const int tw2 = triW + GlyphArrangement::getStringWidthInt (uiFont (10.0f).withExtraKerningFactor (0.06f), "SETTINGS") + 12;
+        const int bw = std::min (iw - tw2, settingsTag.idealWidth());
+        settingsTag.setBounds (ix + iw - bw, y - 1, bw, 16);
+    }
+    y += 14 + 6;
     pitchLbl.setBounds (ix, y, iw - 100, 16);
     pitchVal.setBounds (ix + iw - 100, y, 100, 16);
     y += 16;
@@ -1060,7 +1223,14 @@ void InspectorContent::resized()
     sep();
     y -= 2;
     row (xfadeRow, false); row (animRow, true);
-    y += cardPad - 4;
+    // reset to default: the last row of SETTINGS, on the right
+    y += 2;
+    resetDefaultBtn.setBounds (ix + iw - 104, y, 104, 20);
+    y += 20;
+    y += cardPad - 2;
+    foldCard (2, model.foldSettings, { &pitchLbl, &pitchVal, &pitchRange, &pitchScale, &gridLbl, &gridBox, &scaleBox, &bgLbl, &bgBtn, &guidesBtn,
+                                       &xfadeRow.name, &xfadeRow.pill, &xfadeRow.seg, &animRow.name, &animRow.pill, &animRow.seg, &resetDefaultBtn },
+              sepsAt, top);
     cards.push_back ({ x0, top, cw, y - top });
     y += cardGap;
     contentHeight = y;

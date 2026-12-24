@@ -1,4 +1,4 @@
-// Lauki — right panel: Pad, Pad Control, Sampling, Settings & Sessions
+// Lauki — right panel: Pads, Pad Control, Sampling, Sessions, Settings (the last three fold)
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -79,6 +79,10 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    bool toggleFold (int card);        // 0 SAMPLING, 1 SESSIONS, 2 SETTINGS (also for the tests)
+    bool isFolded (int card) const;
 
 private:
     void padsStructureChanged() override { syncFromModel(); }
@@ -124,6 +128,12 @@ private:
     AxisToggle axisToggle;
 
     // Pad Control card
+    Badge controlBadge;                          // PAD CONTROL acts on the same pads as the PADS card: PAD #N / 3 PADS / ALL PADS
+    double killAskAt = 0, lastKillClick = 0;     // Kill Pad with none selected: "Sure?" (3 s), clicks < 0.6 s apart do not count
+    void killPressed();
+    std::vector<juce::Colour> padCols;           // the colour of the selected pad(s), before the PADS title (one to three)
+    std::vector<juce::Colour> currentPadCols();
+    juce::Rectangle<int> padColsArea;
     juce::TextButton newBtn { "+ New Pad" }, killBtn { "Kill Pad" }, moveBtn { "Move (M)" }, stopAllBtn { "Stop All (Esc)" },
                      randBtn { "Scramble" }, resetBtn { "Reset Positions" };
 
@@ -139,7 +149,7 @@ private:
     double lastRecTick = 0;
     bool recBlink = false;
 
-    // Settings & Sessions card
+    // Sessions and Settings cards
     juce::TextButton saveSessBtn { "Save" }, loadSessBtn { "Import" };
     juce::Label sessionLbl { {}, "Session" }, pitchLbl { {}, "Pitch Range" }, pitchVal, pitchScale;
     ReselectComboBox sessionBox;
@@ -154,6 +164,10 @@ private:
     juce::TextButton guidesBtn { "Hide Guides (G)" };
 
     std::vector<juce::Rectangle<int>> cards;
+    juce::Rectangle<int> foldHeads[3];             // the title lines of SAMPLING, SESSIONS, SETTINGS: a click folds / opens
+    Badge sessTag, settingsTag;                    // what a closed SESSIONS / SETTINGS still tells
+    int foldAt (juce::Point<int> p) const;
+    void updateFoldTags();
     void applyRelativeVolume (float shown);
     std::vector<int> separators;
     int contentHeight = 800;
