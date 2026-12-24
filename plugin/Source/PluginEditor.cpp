@@ -85,6 +85,7 @@ PAD PANEL
 
 SAMPLING
 - Records a sound into the library, ready to put on pads. Source: Input 1, Input 2, Input 1+2 (stereo), Lauki output (what Lauki is playing, after the master Vol) or Input + Lauki output. Inputs 1 and 2 make mono samples, the rest stereo.
+- Gain (-24 to +24 dB, one value per source; double-click resets it) sets the level of the source before the meter and Start at, so what you see is what is recorded. Lauki output starts at +1.4 dB: a pad at its default volume plays a sample 1.4 dB lower, so sampling the output again and again keeps the same level. The inputs start at 0 dB.
 - The inputs are the ones chosen in Options > Audio/MIDI Settings. In a plugin, the host has to give Lauki an audio input (not every host does it for an instrument); Lauki output can always be recorded. The input is never heard through Lauki.
 - The meter next to the title shows the source's level. Start at (off when all the way left) makes Sample wait until the sound reaches that level (the amber mark on the meter), so the sample starts with the sound; a few milliseconds before it are kept.
 - Sample (or R) starts, and again stops. Each recording is saved at once as Music/Lauki/recordings/rec-001.wav, rec-002.wav... (32-bit float, so nothing clips) and added to the samples: sessions and the DAW find it like any other file. Recordings stop by themselves after 1 minute.

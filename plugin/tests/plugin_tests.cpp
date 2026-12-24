@@ -47,7 +47,8 @@ struct Runner : private Timer
     MemoryBlock state;
     std::function<void()> onDone;
     File sessDir, sessFile, longWav;
-    int libBefore = 0, dropPad = -1;
+    int libBefore = 0, dropPad = -1, loopPad = -1, rounds = 0;
+    Array<float> levels;
     struct ToastCatcher : lauki::Model::Listener { String last; void toast (const String& t) override { last = t; } } toasts;
 
     float render (int blocks, LaukiProcessor& p)
@@ -714,6 +715,56 @@ struct Runner : private Timer
                 check (p != nullptr && p->sampleId == m.library.back()->id && m.selectedIds.size() == 3 && ! m.selectedIds.count (dropPad)
                            && toasts.last.contains ("on pad"),
                        "a file dropped on a pad goes to that pad, the selection does not change: " + toasts.last);
+
+                // Sampling Lauki's output again and again into the same pad keeps the level (SAMPLING Gain)
+                m.stopAll(); render (4, *proc);
+                check (std::abs (m.recorder.gainDb[(int) lauki::RecSource::Output].load() - 1.4f) < 1e-4f
+                       && std::abs (m.recorder.gainDb[(int) lauki::RecSource::Input12].load()) < 1e-4f, "SAMPLING Gain defaults: output +1.4 dB, inputs 0 dB");
+                {
+                    auto& lp = m.pads[30];
+                    loopPad = lp.id;
+                    lp.x = 0; lp.y = 0; lp.volumeDb = -1.4f; lp.loop = true; lp.reverse = false; lp.muted = false;
+                    lp.sampleId = m.library.front()->id; lp.trimStart = 0; lp.trimEnd = 1;
+                    m.padsChanged ({ lp.id });
+                    m.selectPad (lp.id);
+                    m.triggerPadAction (lp.id, true);
+                    m.setRecSource (lauki::RecSource::Output);
+                    m.setRecThresholdDb (lauki::kRecThresholdOff);
+                    m.recIntoPad = true;
+                    m.notifyRecorder();
+                    rounds = 0; levels.clear();
+                }
+                ++step; return;
+            }
+            case 21:
+            {
+                render (8, *proc);   // settle
+                const float rms = render (20, *proc);
+                levels.add (Decibels::gainToDecibels (rms, -100.0f));
+                if (rounds == 4)
+                {
+                    String txt;
+                    for (auto l : levels) txt << String (l, 2) << " ";
+                    const float spread = *std::max_element (levels.begin(), levels.end()) - *std::min_element (levels.begin(), levels.end());
+                    check (spread <= 1.0f, "sampling the output 4 times into the same pad keeps the level within 1 dB: " + txt + "dB");
+                    step = 23; return;
+                }
+                libBefore = (int) m.library.size();
+                m.startRecorder();
+                renderInput (60, 0.0f);
+                m.stopRecorder();
+                ++step; return;
+            }
+            case 22:
+            {
+                auto* lp = m.getPad (loopPad);
+                if (! waitFor ((int) m.library.size() == libBefore + 1 && lp != nullptr && lp->sampleId == m.library.back()->id
+                               && m.isPadLooping (loopPad), "re-sampled output on the pad")) return;
+                ++rounds;
+                step = 21; return;
+            }
+            case 23:
+            {
                 m.stopAll();
                 m.deleteAllSamples();
                 render (4, *proc);

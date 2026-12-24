@@ -300,6 +300,22 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
         model.setRecSource ((RecSource) (recSourceBox.getSelectedId() - 1));
     };
     addAndMakeVisible (recSourceBox);
+    styleLabel (recGainLbl, 11, false, Pal::text2);
+    recGainLbl.setTooltip ("Gain of the source before the meter and Start at, one value per source (double-click: default). "
+                           "Lauki output starts at +1.4 dB, what a pad at its default volume takes off, so sampling the "
+                           "output again and again keeps the level");
+    addAndMakeVisible (recGainLbl);
+    recGain.setRange (kRecGainMinDb, kRecGainMaxDb, 0.1);
+    recGain.setTooltip (recGainLbl.getTooltip());
+    recGain.onValueChange = [this]
+    {
+        if (updating) return;
+        model.setRecGainDb ((float) recGain.getValue());
+    };
+    addAndMakeVisible (recGain);
+    styleLabel (recGainVal, 10, false, Pal::text2, true);
+    recGainVal.setJustificationType (Justification::centredRight);
+    addAndMakeVisible (recGainVal);
     recMeter.setTooltip ("Level of the source (-60 to +6 dBFS). The amber mark is the Start at level");
     addAndMakeVisible (recMeter);
     styleLabel (recStartLbl, 11, false, Pal::text2);
@@ -602,6 +618,10 @@ void InspectorContent::syncRecorder()
     const bool active = model.isRecorderActive();
     recSourceBox.setSelectedId ((int) model.recSource() + 1, dontSendNotification);
     recSourceBox.setEnabled (! active);
+    const float gdb = model.recGainDb();
+    recGain.setDoubleClickReturnValue (true, kRecGainDefaultDb[(int) model.recSource()]);
+    recGain.setValue (gdb, dontSendNotification);
+    recGainVal.setText ((gdb > 0.04f ? "+" : "") + String (gdb, 1) + " dB", dontSendNotification);
     const float thr = model.recThresholdDb();
     recThreshold.setValue (thr, dontSendNotification);
     recStartVal.setText (thr <= kRecThresholdOff + 0.5f ? String ("off") : String (roundToInt (thr)) + " dB", dontSendNotification);
@@ -793,6 +813,12 @@ void InspectorContent::resized()
         recSourceLbl.setBounds (r.removeFromLeft (52));
         recSourceBox.setBounds (r);
         y += 22 + 6;
+        r = Rectangle<int> (ix, y, iw, 20);
+        recGainLbl.setBounds (r.removeFromLeft (52));
+        recGainVal.setBounds (r.removeFromRight (56));
+        r.removeFromRight (8);
+        recGain.setBounds (r);
+        y += 20 + 6;
         r = Rectangle<int> (ix, y, iw, 20);
         recStartLbl.setBounds (r.removeFromLeft (52));
         recStartVal.setBounds (r.removeFromRight (56));

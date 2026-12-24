@@ -110,7 +110,8 @@ private:
 
     // Sampling card
     Badge recBadge;
-    juce::Label recSourceLbl { {}, "Source" }, recStartLbl { {}, "Start at" }, recStartVal;
+    juce::Label recSourceLbl { {}, "Source" }, recStartLbl { {}, "Start at" }, recStartVal, recGainLbl { {}, "Gain" }, recGainVal;
+    juce::Slider recGain { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::ComboBox recSourceBox;
     RecMeter recMeter;
     juce::Slider recThreshold { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
