@@ -35,6 +35,13 @@ static File writeSine (const File& dir, const String& name, double sr, double se
     return f;
 }
 
+static int sessIdx (lauki::Model& m, const String& key)   // index in the Session menu (sorted by name, presets first)
+{
+    int i = 0;
+    for (auto& [k, e] : m.sessionStore.sessions) { if (k == key) return i; ++i; }
+    return -1;
+}
+
 struct Runner : private Timer
 {
     File dir, shots;
@@ -353,18 +360,18 @@ struct Runner : private Timer
                 for (auto& it : m.library) hasB |= File (it->path) == wavB;
                 check (hasB, "session: unused library sample loaded too");
                 check (m.pads[1].pending && m.pads[1].sampleId == 0, "session: missing sample stays pending");
-                check (m.numSessions() == 1 && m.sessionStore.sessions.begin()->second.file == sessFile && m.activeSession() == 0, "session listed in the menu with its file");
+                check (m.sessionStore.sessions.count ("s1.json") && m.sessionStore.sessions["s1.json"].file == sessFile && m.sessionStore.selected == "s1.json", "session listed in the menu with its file");
                 // choosing it again: applied, nothing reloaded
                 toasts.last.clear();
-                check (m.applySession (0) && m.library.size() == 2, "re-applying the session does not reload its samples");
+                check (m.applySession (sessIdx (m, "s1.json")) && m.library.size() == 2, "re-applying the session does not reload its samples");
                 check (toasts.last.contains ("ghost") && ! toasts.last.contains ("loading"), "the missing sample is reported: " + toasts.last);
                 // the menu survives the plugin state (closing the app / the plugin window)
                 MemoryBlock st;
                 proc->getStateInformation (st);
                 auto p3 = std::make_unique<LaukiProcessor>();
                 p3->setStateInformation (st.getData(), (int) st.getSize());
-                check (p3->model.numSessions() == 1 && p3->model.sessionStore.sessions.begin()->second.file == sessFile && p3->model.activeSession() == 0
-                           && p3->model.sessionStore.sessions.begin()->second.data["pads"].size() == 2,
+                check (p3->model.sessionStore.sessions.count ("s1.json") && p3->model.sessionStore.sessions["s1.json"].file == sessFile && p3->model.sessionStore.selected == "s1.json"
+                           && p3->model.sessionStore.sessions["s1.json"].data["pads"].size() == 2,
                        "session menu kept in the plugin state");
                 p3.reset();
                 {   // a state written by v0.3.2 (its own session code: a SESSIONS child) opens with the same list and selection
@@ -384,7 +391,7 @@ struct Runner : private Timer
                     LaukiProcessor p6;
                     p6.model.fromValueTree (old);
                     const auto names = p6.model.sessionStore.displayNames();
-                    check (names.size() == 3 && names.contains ("zeta") && names.contains ("alpha") && names.contains ("alpha (2)")
+                    check (names.size() == 7 && names[0] == "1 Calm" && names.contains ("zeta") && names.contains ("alpha") && names.contains ("alpha (2)")
                                && p6.model.activeSession() >= 0 && names[p6.model.activeSession()] == "alpha",
                            "a v0.3.2 state opens with the same sessions and the same one selected: " + names.joinIntoString (", "));
                     MemoryBlock mb6; p6.getStateInformation (mb6);
@@ -394,7 +401,7 @@ struct Runner : private Timer
                 }
                 // saving adds it to the menu
                 m.addSavedSession (sessDir.getChildFile ("s2.json"), m.toSessionJson());
-                check (m.numSessions() == 2 && m.activeSession() == 1 && m.toSessionJson()["samples"].size() == 2,
+                check (m.numSessions() == 6 && m.sessionStore.selected == "s2.json" && m.toSessionJson()["samples"].size() == 2,
                        "saved session added to the menu, with the library samples");
                 // Reset to default
                 auto setP = [&] (const char* id, float v) { auto* prm = proc->apvts.getParameter (id); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
@@ -409,7 +416,7 @@ struct Runner : private Timer
                        "reset to default: parameters back to default");
                 check (m.background == Colours::white && m.pitchGrid() == lauki::PitchGrid::Off && m.scaleIndex() == lauki::kDefaultScale && std::abs (m.pads[0].x - slots[0].x) < 1e-5f,
                        "reset to default: settings and pad layout");
-                check (m.library.size() == 2 && m.numSessions() == 2 && m.pads[0].sampleId > 0, "reset to default keeps samples, sessions and pad sounds");
+                check (m.library.size() == 2 && m.numSessions() == 6 && m.pads[0].sampleId > 0, "reset to default keeps samples, sessions and pad sounds");
                 // Pitch grid: sessions (native ids + the web version's snapToGrid), sounding pitch, plugin state
                 {
                     using lauki::PitchGrid;
@@ -451,17 +458,17 @@ struct Runner : private Timer
                 combo.itemChosen (1); combo.itemChosen (0); combo.itemChosen (2);
                 check (reselected == 1 && changed == 1 && combo.getSelectedId() == 2, "session menu: choosing the selected entry again reloads it");
                 // removing a session from the menu
-                m.applySession (1);
-                m.removeSession (0);
-                check (m.numSessions() == 1 && m.activeSession() == 0, "remove session: the active index follows");
-                m.removeSession (0);
-                check (m.numSessions() == 0 && m.activeSession() == -1 && sessFile.existsAsFile(), "remove session: active cleared, file kept");
+                m.applySession (sessIdx (m, "s2.json"));
+                m.removeSession (sessIdx (m, "s1.json"));
+                check (m.numSessions() == 5 && m.sessionStore.selected == "s2.json", "remove session: the active index follows");
+                m.removeSession (sessIdx (m, "s2.json"));
+                check (m.numSessions() == 4 && m.activeSession() == -1 && sessFile.existsAsFile(), "remove session: active cleared, file kept");
                 m.addSavedSession (sessFile, m.toSessionJson());
                 // New session
                 setP ("masterVolume", -10.0f);
                 const auto libBefore = m.library.size();
                 m.newSession();
-                check (m.library.size() == libBefore && libBefore > 0 && ! m.pads.empty() && m.pads[0].sampleId == 0 && m.activeSession() == -1 && m.numSessions() == 1
+                check (m.library.size() == libBefore && libBefore > 0 && ! m.pads.empty() && m.pads[0].sampleId == 0 && m.activeSession() == -1 && m.numSessions() == 5
                            && std::abs (proc->apvts.getRawParameterValue ("masterVolume")->load()) < 1e-4f,
                        "new session: samples kept, empty pads, defaults, menu kept");
                 // ConfirmButton: first click arms, second click confirms
@@ -996,6 +1003,65 @@ struct Runner : private Timer
             case 23:
             {
                 m.stopAll();
+                {   // Presets (guide §5): four sessions inside the app, without samples
+                    LaukiProcessor fresh;
+                    const auto names = fresh.model.sessionStore.displayNames();
+                    check (names.size() >= 4 && names[0] == "1 Calm" && names[1] == "2 Rhythm" && names[2] == "3 Melody" && names[3] == "4 Extreme"
+                               && fresh.model.activeSession() == -1,
+                           "the four presets are in the menu from the first start, none picked");
+                    bool clean = true;
+                    for (auto& [key, e] : fresh.model.sessionStore.sessions)
+                        if (e.preset)
+                        {
+                            const String js = JSON::toString (e.data);
+                            clean &= ! e.data.hasProperty ("samples") && ! js.contains ("\"path\"") && ! js.contains ("\"sample\"") && ! js.contains ("/");
+                        }
+                    check (clean, "no preset has samples, a sample or a path");
+                    // applying one keeps the library and the sound of the pads
+                    const auto libBefore = m.library.size();
+                    const int firstSample = m.pads.empty() ? 0 : m.pads.front().sampleId;
+                    toasts.last.clear(); m.addListener (&toasts);
+                    std::vector<int> presetIdx;
+                    for (int i = 0; i < m.numSessions(); ++i)
+                        if (m.sessionStore.sessions[m.sessionStore.keyAt (i)].preset) presetIdx.push_back (i);
+                    check (presetIdx.size() == 4, "the presets are in the running app's menu too");
+                    float worst = 0;
+                    String levels;
+                    for (int k : presetIdx)
+                    {
+                        check (m.applySession (k), "preset " + m.sessionStore.keyAt (k) + " applied");
+                        bool allSound = true;
+                        for (auto& pd : m.pads) allSound &= m.getSample (pd.sampleId) != nullptr;
+                        check (m.library.size() == libBefore && allSound && (firstSample == 0 || m.pads.front().sampleId == firstSample),
+                               "preset " + m.sessionStore.keyAt (k) + ": samples kept, every pad sounds: " + toasts.last);
+                        // every pad at once: the test samples are at -6 dBFS, so the peak is doubled for a full-scale sample
+                        for (auto& pd : m.pads) m.triggerPadAction (pd.id, true);
+                        float peak = 0;
+                        for (int b = 0; b < 200; ++b)
+                        {
+                            proc->processBlock (buf, midi); midi.clear();
+                            peak = std::max (peak, buf.getMagnitude (0, buf.getNumSamples()));
+                        }
+                        m.stopAll(); render (10, *proc);
+                        worst = std::max (worst, 2 * peak);
+                        levels << String (Decibels::gainToDecibels (2 * peak), 1) << " ";
+                    }
+                    check (worst < 1.0f, "every preset stays under 0 dBFS with a full-scale sample (dBFS): " + levels);
+                    // a removed preset stays removed after save / restore
+                    m.removeSession (presetIdx[0]);
+                    MemoryBlock mb; proc->getStateInformation (mb);
+                    LaukiProcessor p8; p8.setStateInformation (mb.getData(), (int) mb.getSize());
+                    check (! p8.model.sessionStore.displayNames().contains ("1 Calm") && p8.model.sessionStore.displayNames().contains ("2 Rhythm"),
+                           "a removed preset stays removed after save / restore");
+                    // with nothing loaded, the toast says so
+                    LaukiProcessor empty;
+                    struct T : lauki::Model::Listener { String last; void toast (const String& t) override { last = t; } } t2;
+                    empty.model.addListener (&t2);
+                    empty.model.applySession (0);
+                    check (t2.last.contains ("Load a sample to hear it"), "a preset with no samples loaded says so: " + t2.last);
+                    empty.model.removeListener (&t2);
+                    m.removeListener (&toasts);
+                }
                 m.deleteAllSamples();
                 render (4, *proc);
                 recDir.deleteRecursively();

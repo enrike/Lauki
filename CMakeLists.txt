@@ -60,7 +60,9 @@ target_sources(Lauki PRIVATE ${LAUKI_SOURCES} plugin/Source/StandaloneApp.cpp)
 # JuceHeader.h: the files copied from ixi-juce-guide templates/ include it, and are kept identical to the guide
 juce_generate_juce_header(Lauki)
 
-juce_add_binary_data(LaukiAssets SOURCES plugin/Resources/ixi_logo.png)
+# the four presets inside the app (ixi-juce-guide §5 "Presets"): BinaryData::_1_Calm_json ...
+juce_add_binary_data(LaukiAssets SOURCES plugin/Resources/ixi_logo.png
+    "presets/1 Calm.json" "presets/2 Rhythm.json" "presets/3 Melody.json" "presets/4 Extreme.json")
 
 set(LAUKI_DEFINITIONS
     JUCE_WEB_BROWSER=0

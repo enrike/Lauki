@@ -1,4 +1,5 @@
 #include "Model.h"
+#include "BinaryData.h"
 
 #include <cmath>
 
@@ -113,6 +114,11 @@ Model::Model (LaukiDSP& d, AudioProcessorValueTreeState& a) : dsp (d), apvts (a)
         notifyToast (err);
         return false;
     };
+    // the four presets (guide §5): in the menu from the first start, without samples
+    sessionStore.addPreset ("1 Calm.json",    BinaryData::_1_Calm_json,    BinaryData::_1_Calm_jsonSize);
+    sessionStore.addPreset ("2 Rhythm.json",  BinaryData::_2_Rhythm_json,  BinaryData::_2_Rhythm_jsonSize);
+    sessionStore.addPreset ("3 Melody.json",  BinaryData::_3_Melody_json,  BinaryData::_3_Melody_jsonSize);
+    sessionStore.addPreset ("4 Extreme.json", BinaryData::_4_Extreme_json, BinaryData::_4_Extreme_jsonSize);
     startTimerHz (15);
 }
 
@@ -1174,6 +1180,14 @@ File Model::resolveSampleFile (const SampleRef& ref, const File& sessionFile)
 void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing, const File& sessionFile, const var& librarySamples)
 {
     stopAll();
+    // A session without "samples" (a preset) keeps the user's sound (guide §5): pad i keeps the sound of the pad
+    // that was i-th, a pad that had none takes the active sample.
+    const bool keepSounds = librarySamples.isVoid();
+    struct OldSound { int sampleId; std::optional<SampleRef> pending; String name; };
+    std::vector<OldSound> oldSounds;
+    for (auto& p : pads) oldSounds.push_back ({ p.sampleId, p.pending, p.name });
+    const SampleItem* activeSample = getSample (lastSelectedSampleId);
+    if (activeSample == nullptr && ! library.empty()) activeSample = library.front().get();
     pads.clear();
     nextPadId = 1;
     int missing = 0;
@@ -1209,7 +1223,17 @@ void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing
         p.muted = (bool) v["muted"];
         p.trimStart = ts; p.trimEnd = te;
         const var& s = v["sample"];
-        if (s.isObject() && s["name"].toString().isNotEmpty())
+        const bool padHasSampleKey = v.getDynamicObject() != nullptr && v.getDynamicObject()->hasProperty ("sample");
+        if (keepSounds && ! padHasSampleKey)
+        {
+            const OldSound* o = (size_t) i < oldSounds.size() ? &oldSounds[(size_t) i] : nullptr;
+            if (o != nullptr && (getSample (o->sampleId) != nullptr || o->pending))
+            {
+                p.sampleId = o->sampleId; p.pending = o->pending; p.name = o->name;
+            }
+            else if (activeSample != nullptr) { p.sampleId = activeSample->id; p.name = activeSample->name.substring (0, 20); }
+        }
+        else if (s.isObject() && s["name"].toString().isNotEmpty())
         {
             SampleRef ref { s["name"].toString().substring (0, 160), clampNum (s["duration"], 0, 86400, 0), s["path"].toString() };
             if (auto* item = findSampleForRef (ref)) p.sampleId = item->id;
@@ -1294,6 +1318,13 @@ bool Model::applySession (int index)
     if (index < 0 || index >= numSessions()) return false;
     const auto msg = sessionStore.select (index);   // apply() toasts the details; select() only marks it as current
     listeners.call ([] (Listener& l) { l.sessionsChanged(); });
+    const auto key = sessionStore.keyAt (index);
+    if (sessionStore.selected == key && sessionStore.sessions[key].preset)
+    {
+        bool anySound = false;
+        for (auto& p : pads) anySound |= getSample (p.sampleId) != nullptr;
+        notifyToast ("Preset \"" + ixi::SessionStore::niceName (key) + "\" loaded." + (anySound ? String() : String (" Load a sample to hear it.")));
+    }
     return sessionStore.selectedIndex() == index && ! msg.startsWith ("Could not");
 }
 

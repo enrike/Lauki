@@ -1,0 +1,117 @@
+{
+ "app": "Lauki",
+ "version": 2,
+ "global": {
+  "pitchMin": -12,
+  "pitchMax": 12,
+  "masterVolumeDb": -3.0,
+  "backgroundColor": "#ffffff",
+  "snapToGrid": true,
+  "pitchGrid": "cents",
+  "scale": "minpenta",
+  "loopXfade": true,
+  "padAnimation": true
+ },
+ "params": {
+  "masterVolume": -3.0,
+  "pitchMin": -12,
+  "pitchMax": 12,
+  "loopXfade": 1.0,
+  "pitchGrid": 1,
+  "scale": 6
+ },
+ "selectedPadIndex": 0,
+ "pads": [
+  {
+   "normX": -0.75,
+   "normY": -1.0,
+   "volumeDb": -13.0,
+   "retrigger": true,
+   "loop": true,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 0.25
+  },
+  {
+   "normX": -0.5,
+   "normY": 0.0,
+   "volumeDb": -14.0,
+   "retrigger": true,
+   "loop": true,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 0.125
+  },
+  {
+   "normX": -0.25,
+   "normY": 0.5833,
+   "volumeDb": -16.0,
+   "retrigger": true,
+   "loop": true,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.25,
+   "trimEnd": 0.3125
+  },
+  {
+   "normX": 0.0,
+   "normY": 1.0,
+   "volumeDb": -17.0,
+   "retrigger": true,
+   "loop": true,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.5,
+   "trimEnd": 0.5625,
+   "loopGap": 0.25
+  },
+  {
+   "normX": 0.25,
+   "normY": -0.4167,
+   "volumeDb": -15.0,
+   "retrigger": true,
+   "loop": true,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 0.1875
+  },
+  {
+   "normX": 0.5,
+   "normY": 0.4167,
+   "volumeDb": -16.0,
+   "retrigger": true,
+   "loop": true,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.125,
+   "trimEnd": 0.25,
+   "loopGap": 0.125
+  },
+  {
+   "normX": 0.75,
+   "normY": -1.0,
+   "volumeDb": -15.0,
+   "retrigger": true,
+   "loop": true,
+   "reverse": true,
+   "locked": false,
+   "trimStart": 0.75,
+   "trimEnd": 0.8125
+  },
+  {
+   "normX": 0.0,
+   "normY": 0.0,
+   "volumeDb": -16.0,
+   "retrigger": true,
+   "loop": true,
+   "reverse": false,
+   "locked": false,
+   "trimStart": 0.0,
+   "trimEnd": 0.5,
+   "loopGap": 0.5
+  }
+ ]
+}
