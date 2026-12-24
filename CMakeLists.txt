@@ -50,6 +50,7 @@ set(LAUKI_SOURCES
     plugin/Source/SampleRecorder.cpp
     plugin/Source/PluginProcessor.cpp
     plugin/Source/PluginEditor.cpp
+    plugin/Source/FullScreen.cpp
     plugin/Source/ui/LaukiLookAndFeel.cpp
     plugin/Source/ui/ArenaComponent.cpp
     plugin/Source/ui/InspectorComponent.cpp

@@ -68,7 +68,7 @@ private:
     void releaseSpace (bool mayBeTap);
     bool spaceDown = false, spaceUsedWithPointer = false;
     double spaceDownAt = 0;
-    bool fullScreen = false;
+    bool fullScreen = false, fullKeyHeld = false;
     juce::TextButton exitFullBtn { "Exit Full Screen" };
     bool windowMaximised = false;              // Standalone window maximised with our button
     juce::Rectangle<int> windowRestoreBounds;
