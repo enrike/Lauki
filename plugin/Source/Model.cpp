@@ -232,6 +232,8 @@ void Model::padChanged (Pad& p)
     t.loop[s].store (p.loop ? 1 : 0, relaxed);
     t.rev[s].store (p.reverse ? 1 : 0, relaxed);
     t.retrig[s].store (p.retrigger ? 1 : 0, relaxed);
+    t.hold[s].store (p.momentary ? 1 : 0, relaxed);
+    t.gap[s].store (p.loopGap, relaxed);
     t.ts[s].store (p.trimStart, relaxed);
     t.te[s].store (p.trimEnd, relaxed);
     t.smp[s].store (item != nullptr ? item->dspSlot : -1, relaxed);
@@ -281,8 +283,22 @@ float Model::getLoopPhase (int id) const
 {
     auto it = activeLoops.find (id);
     if (it == activeLoops.end()) return -1.0f;
-    const double ph = it->second.ph + it->second.dps * (Time::getMillisecondCounterHiRes() - it->second.t) / 1000.0;
-    return (float) jlimit (0.0, 0.9999, ph - std::floor (ph));
+    const double ph = cyclePhase (it->second), frac = it->second.frac;
+    return ph < frac ? (float) jlimit (0.0, 0.9999, ph / frac) : 0.0f;
+}
+
+float Model::getLoopGapPhase (int id) const
+{
+    auto it = activeLoops.find (id);
+    if (it == activeLoops.end()) return -1.0f;
+    const double ph = cyclePhase (it->second), frac = it->second.frac;
+    return ph < frac ? -1.0f : (float) ((ph - frac) / (1.0 - frac));
+}
+
+double Model::cyclePhase (const LoopInfo& l) const
+{
+    const double ph = l.ph + l.dps * (Time::getMillisecondCounterHiRes() - l.t) / 1000.0;
+    return jlimit (0.0, 0.9999, ph - std::floor (ph));   // < 1, so frac = 1 (no gap) is never "in the gap"
 }
 
 void Model::takePeaks (float& l, float& r)
@@ -310,16 +326,17 @@ void Model::timerCallback()
         {
             if (p.slot < 0) continue;
             const float ph = st.loopPhase[p.slot].load (relaxed);
+            const float frac = st.loopFrac[p.slot].load (relaxed);
             const bool had = activeLoops.count (p.id) > 0;
             if (trust)
             {
-                if (ph >= 0) { activeLoops[p.id] = { ph, st.loopDps[p.slot].load (relaxed), now }; if (! had) changed.push_back (p.id); }
+                if (ph >= 0) { activeLoops[p.id] = { ph, st.loopDps[p.slot].load (relaxed), now, frac }; if (! had) changed.push_back (p.id); }
                 else if (had) { activeLoops.erase (p.id); changed.push_back (p.id); }
                 if (st.oneShot[p.slot].load (relaxed)) activeVoices.insert (p.id); else activeVoices.erase (p.id);
             }
             else if (had && ph >= 0)
             {
-                activeLoops[p.id] = { ph, st.loopDps[p.slot].load (relaxed), now };
+                activeLoops[p.id] = { ph, st.loopDps[p.slot].load (relaxed), now, frac };
             }
         }
         if (! changed.empty()) listeners.call ([&changed] (Listener& l) { l.padsChanged (changed); });
@@ -344,7 +361,8 @@ void Model::triggerPadAction (int id, bool forceStart)
 {
     Pad* pad = getPad (id);
     if (pad == nullptr) return;
-    if (! forceStart && isPadLooping (id)) { stopLoop (id); return; }
+    // a click on a looping pad stops it; a momentary pad always starts (its release stops it)
+    if (! forceStart && isPadLooping (id) && ! pad->momentary) { stopLoop (id); return; }
 
     SampleItem* item = getSample (pad->sampleId);
     if (item == nullptr && pad->pending)
@@ -504,11 +522,15 @@ void Model::populateInitialGrid()
 
 void Model::addNewPad()
 {
-    if ((int) pads.size() >= MAX_PADS) { notifyToast ("Maximum of " + String (MAX_PADS) + " pads reached."); return; }
     const double angle = (double) pads.size() * 1.15, radius = 0.24;
-    auto& p = createPad ("Pad " + String (nextPadId),
-                         (float) std::round (std::cos (angle) * radius * 100) / 100.0f,
-                         (float) std::round (std::sin (angle) * radius * 100) / 100.0f);
+    addNewPadAt ((float) std::round (std::cos (angle) * radius * 100) / 100.0f,
+                 (float) std::round (std::sin (angle) * radius * 100) / 100.0f);
+}
+
+void Model::addNewPadAt (float x, float y)
+{
+    if ((int) pads.size() >= MAX_PADS) { notifyToast ("Maximum of " + String (MAX_PADS) + " pads reached."); return; }
+    auto& p = createPad ("Pad " + String (nextPadId), jlimit (-1.0f, 1.0f, x), jlimit (-1.0f, 1.0f, y));
     const int id = p.id;
     selectedPadId = id;
     selectedIds = { id };
@@ -528,7 +550,7 @@ void Model::clonePad (int id, float dxNorm)
     copy.id = nextPadId++;
     copy.x = copy.homeX = jlimit (-1.0f, 1.0f, nx);
     copy.homeY = copy.y;
-    copy.locked = false;
+    copy.setLocked (false);
     copy.slot = -1;
     const String name = copy.name;
     pads.push_back (copy);
@@ -580,9 +602,10 @@ void Model::resetPadPositions()
     {
         auto& p = pads[i];
         if (hasSel && ! selectedIds.count (p.id)) continue;
-        if (p.locked) { ++locked; continue; }
+        if (p.locked()) { ++locked; continue; }
         const auto pt = slots[i % slots.size()];
-        p.x = pt.x; p.y = pt.y;
+        if (! p.lockPan) p.x = pt.x;
+        if (! p.lockPitch) p.y = pt.y;
         ids.push_back (p.id);
         ++moved;
     }
@@ -601,9 +624,10 @@ void Model::randomiseLocations (float minX, float maxX, float minY, float maxY, 
     auto& rnd = Random::getSystemRandom();
     for (auto* p : region)
     {
-        if (p->locked) { ++lockedSkipped; continue; }
-        p->x = jlimit (-1.0f, 1.0f, minX + rnd.nextFloat() * std::max (0.0f, maxX - minX));
-        p->y = jlimit (-1.0f, 1.0f, minY + rnd.nextFloat() * std::max (0.0f, maxY - minY));
+        if (p->locked()) { ++lockedSkipped; continue; }
+        // a pad locked on one axis is scrambled along the other: new pans with the same notes, or the other way round
+        if (! p->lockPan) p->x = jlimit (-1.0f, 1.0f, minX + rnd.nextFloat() * std::max (0.0f, maxX - minX));
+        if (! p->lockPitch) p->y = jlimit (-1.0f, 1.0f, minY + rnd.nextFloat() * std::max (0.0f, maxY - minY));
         ids.push_back (p->id);
     }
     if (ids.empty()) { notifyToast ("All target pads are locked."); return; }
@@ -628,8 +652,22 @@ void Model::setPadLoop (Pad& p, bool on)
     padsChanged ({ p.id });
 }
 
+// A momentary pad only sounds while it is pressed: turned on while the pad sounds, it stops
+void Model::setPadsMomentary (const std::vector<int>& ids, bool on)
+{
+    for (int id : ids)
+        if (auto* p = getPad (id))
+        {
+            if (on && ! p->momentary) { stopLoop (id); stopVoice (id); }
+            p->momentary = on;
+        }
+    padsChanged (ids);
+    notifySelection();
+}
+
 // Several pads selected and their sound changes: the ones that were sounding go on with the new sound,
-// the stopped ones stay stopped (owner decision). One selected pad always starts playing it.
+// the stopped ones stay stopped (owner decision). One selected pad always starts playing it, unless it is
+// momentary (nothing would stop it).
 std::vector<int> Model::soundingOf (const std::vector<Pad*>& targets) const
 {
     std::vector<int> ids;
@@ -666,11 +704,11 @@ void Model::assignSampleToTargets (int sampleId)
     padsChanged (ids);
     if (item != nullptr)
     {
-        if (targets.size() == 1) triggerPadAction (targets.front()->id);
+        if (targets.size() == 1 && ! targets.front()->momentary) triggerPadAction (targets.front()->id);
         else
         {
             restartSounding (sounding);
-            notifyToast ("Assigned \"" + item->name + "\" to " + (selectedIds.empty() ? "all " + String ((int) targets.size()) + " pads"
+            if (targets.size() > 1) notifyToast ("Assigned \"" + item->name + "\" to " + (selectedIds.empty() ? "all " + String ((int) targets.size()) + " pads"
                                                                                : String ((int) targets.size()) + " selected pads"));
         }
     }
@@ -749,7 +787,7 @@ void Model::clonePads (const std::vector<int>& ids, float dxNorm)
         copy.id = nextPadId++;
         copy.x = copy.homeX = jlimit (-1.0f, 1.0f, nx);
         copy.homeY = copy.y;
-        copy.locked = false;
+        copy.setLocked (false);
         copy.slot = -1;
         pads.push_back (copy);
         copies.insert (copy.id);
@@ -907,7 +945,7 @@ void Model::addLoadedFiles (std::vector<std::unique_ptr<SampleItem>> items, Load
             ids.push_back (p->id);
         }
         padsChanged (all);
-        if (targets.size() == 1) triggerPadAction (targets.front()->id);
+        if (targets.size() == 1 && ! targets.front()->momentary) triggerPadAction (targets.front()->id);
         else restartSounding (sounding);
         const String where = targets.empty() ? String (" (the pad is gone)")
                            : targets.size() == 1 ? String::fromUTF8 (" \xc2\xb7 on pad ") + String (padIndex (targets.front()->id)) + "."
@@ -953,7 +991,7 @@ void Model::addLoadedFiles (std::vector<std::unique_ptr<SampleItem>> items, Load
             p->trimStart = 0; p->trimEnd = 1;
         }
         padsChanged (all);
-        if (targets.size() == 1) triggerPadAction (targets.front()->id);
+        if (targets.size() == 1 && ! targets.front()->momentary) triggerPadAction (targets.front()->id);
         else
             restartSounding (sounding);
         notifyToast (targets.size() > 1 ? "Loaded \"" + added.front()->name + "\" into " + String ((int) targets.size()) + " selected pads"
@@ -1081,8 +1119,12 @@ var Model::toSessionJson() const
         o->setProperty ("retrigger", p.retrigger);
         o->setProperty ("loop", p.loop);
         o->setProperty ("reverse", p.reverse);
-        o->setProperty ("locked", p.locked);
-        if (p.muted) o->setProperty ("muted", true);   // native extra (the web version ignores it)
+        o->setProperty ("locked", p.locked());
+        // native extras (the web version ignores them)
+        if (p.lockPan != p.lockPitch) o->setProperty (p.lockPan ? "lockPan" : "lockPitch", true);
+        if (p.momentary) o->setProperty ("momentary", true);
+        if (p.loopGap > 0) o->setProperty ("loopGap", r4 (p.loopGap));
+        if (p.muted) o->setProperty ("muted", true);
         o->setProperty ("trimStart", r4 (p.trimStart));
         o->setProperty ("trimEnd", r4 (p.trimEnd));
         padArr.add (var (o.release()));
@@ -1148,7 +1190,10 @@ void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing
         p.retrigger = (bool) v["retrigger"];
         p.loop = v["loop"].isVoid() ? true : (bool) v["loop"];
         p.reverse = (bool) v["reverse"];
-        p.locked = (bool) v["locked"];
+        p.lockPan = (bool) v["locked"] || (bool) v["lockPan"];
+        p.lockPitch = (bool) v["locked"] || (bool) v["lockPitch"];
+        p.momentary = (bool) v["momentary"];
+        p.loopGap = (float) clampNum (v["loopGap"], 0, LOOP_GAP_MAX_S, 0);
         p.muted = (bool) v["muted"];
         p.trimStart = ts; p.trimEnd = te;
         const var& s = v["sample"];

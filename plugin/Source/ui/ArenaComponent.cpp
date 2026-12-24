@@ -78,7 +78,7 @@ ArenaComponent::ArenaComponent (Model& m) : model (m)
     model.addListener (this);
 }
 
-ArenaComponent::~ArenaComponent() { model.removeListener (this); }
+ArenaComponent::~ArenaComponent() { releaseHeld(); model.removeListener (this); }
 
 void ArenaComponent::showToast (const String& s) { toastComp.show (s); toastComp.toFront (false); }
 
@@ -115,10 +115,34 @@ Point<float> ArenaComponent::pixelToNorm (float px, float py) const
     return { nx, ny };
 }
 
+// The silence between the repetitions of a loop: a bar on the right of the pad, longer with the gap (square root,
+// so that short gaps can be seen too)
+static float gapBarWidth (const Pad& p)
+{
+    return p.loop && p.loopGap > 0 ? 3.0f + 21.0f * std::sqrt (p.loopGap / (float) LOOP_GAP_MAX_S) : 0.0f;
+}
+
+void ArenaComponent::drawGapBar (Graphics& g, const Pad& p, Rectangle<float> pad) const
+{
+    const float w = gapBarWidth (p);
+    if (w <= 0) return;
+    const Rectangle<float> r (pad.getRight() - 1.0f, pad.getCentreY() - 5.0f, w + 1.0f, 10.0f);
+    g.setColour (Colours::white.withAlpha (0.85f)); g.fillRect (r);
+    g.setColour (Colour (0xff94a3b8)); g.drawRect (r, 1.0f);
+    const float gp = model.padAnimation ? model.getLoopGapPhase (p.id) : -1.0f;
+    if (gp >= 0)
+    {
+        g.setColour (Pal::red);
+        g.fillRect (pad.getRight() + std::floor (gp * w), r.getY(), 1.0f, r.getHeight());
+    }
+}
+
 Rectangle<int> ArenaComponent::padRect (const Pad& p, float grow) const
 {
     const auto c = normToPixel (p.x, p.y);
-    return Rectangle<float> (FIXED_PAD_SIZE + grow * 2, FIXED_PAD_SIZE + grow * 2).withCentre (c).getSmallestIntegerContainer().expanded (1);
+    auto r = Rectangle<float> (FIXED_PAD_SIZE + grow * 2, FIXED_PAD_SIZE + grow * 2).withCentre (c);
+    r.setRight (std::max (r.getRight(), c.x + FIXED_PAD_SIZE * 0.5f + gapBarWidth (p)));
+    return r.getSmallestIntegerContainer().expanded (1);
 }
 
 Pad* ArenaComponent::padAt (Point<float> pt)
@@ -378,7 +402,7 @@ void ArenaComponent::paintPad (Graphics& g, const Pad& p, double now)
 
     Colour fill = Colours::white;
     float phase = -1;
-    if (looping && model.padAnimation)
+    if (looping && model.padAnimation && model.getLoopGapPhase (p.id) < 0)   // white and no playhead in the gap
     {
         phase = model.getLoopPhase (p.id);
         if (phase >= 0)
@@ -390,21 +414,31 @@ void ArenaComponent::paintPad (Graphics& g, const Pad& p, double now)
     if (pulsing) fill = target;
 
     auto body = pulsing ? r.withSizeKeepingCentre (r.getWidth() * 0.91f, r.getHeight() * 0.91f) : r;
+    drawGapBar (g, p, body);
+    // momentary pads are round (as in the SuperCollider Lauki), the others square
+    const bool round = p.momentary;
     g.setColour (Colours::black.withAlpha (0.2f));
-    g.fillRect (body.translated (0, 1).expanded (0.5f));
+    const auto shadow = body.translated (0, 1).expanded (0.5f);
+    if (round) g.fillEllipse (shadow); else g.fillRect (shadow);
     g.setColour (fill);
-    g.fillRect (body);
+    if (round) g.fillEllipse (body); else g.fillRect (body);
 
     if (phase >= 0)
     {
         const float x = p.reverse ? 1 - phase : phase;
+        const float px = std::round (x * FIXED_PAD_SIZE * (body.getWidth() / FIXED_PAD_SIZE));
+        float len = body.getHeight();
+        if (round) { const float rad = body.getWidth() * 0.5f, d = px + 0.5f - rad; len = 2.0f * std::sqrt (std::max (0.0f, rad * rad - d * d)); }
         g.setColour (Pal::red);
-        g.fillRect (body.getX() + std::round (x * FIXED_PAD_SIZE * (body.getWidth() / FIXED_PAD_SIZE)), body.getY(), 1.0f, body.getHeight());
+        g.fillRect (body.getX() + px, body.getCentreY() - len * 0.5f, 1.0f, len);
     }
 
     // badges: lock, ◀ reverse, ↻ loop (top right)
-    float bx = body.getRight() - 3;
-    const float by = body.getY() + 2;
+    // (in a round pad the corner is outside: centred, a little lower)
+    const bool anyLock = p.lockPan || p.lockPitch;
+    const float badgesW = (p.loop ? 8.0f : 0.0f) + (p.reverse ? 7.0f : 0.0f) + (anyLock ? 7.0f : 0.0f);
+    float bx = round ? body.getCentreX() + badgesW * 0.5f : body.getRight() - 3;
+    const float by = body.getY() + (round ? 6.0f : 2.0f);
     g.setFont (monoFont (8.0f, true));
     if (p.loop)
     {
@@ -419,7 +453,16 @@ void ArenaComponent::paintPad (Graphics& g, const Pad& p, double now)
         g.fillPath (tri);
         bx -= 7;
     }
-    if (p.locked)
+    if (anyLock && ! p.locked())
+    {
+        // locked on one axis: a double arrow along the one that still moves
+        g.setColour (Pal::rose);
+        const Point<float> c (bx - 3.5f, by + 4.0f);
+        const auto d = p.lockPan ? Point<float> (0, 4) : Point<float> (4, 0);
+        g.drawArrow ({ c, c + d }, 1.0f, 4.5f, 2.5f);
+        g.drawArrow ({ c, c - d }, 1.0f, 4.5f, 2.5f);
+    }
+    else if (anyLock)
     {
         g.setColour (Pal::rose);
         const float lx = bx - 7, ly = by;
@@ -432,7 +475,8 @@ void ArenaComponent::paintPad (Graphics& g, const Pad& p, double now)
     const Colour line = looping ? Pal::green : (p.muted ? Colour (0xff94a3b8) : Pal::dark);   // grey = muted
     const float lw = 1.0f;   // owner decision: 1 px, looping or not
     g.setColour (line);
-    g.drawRect (body.reduced (lw * 0.5f - 0.0001f).expanded (lw * 0.5f), lw);
+    if (round) g.drawEllipse (body.reduced (lw * 0.5f), lw);
+    else g.drawRect (body.reduced (lw * 0.5f - 0.0001f).expanded (lw * 0.5f), lw);
 
     if (sel)
     {
@@ -450,7 +494,8 @@ void ArenaComponent::paintPad (Graphics& g, const Pad& p, double now)
         const float sc = 1 + 0.75f * (1 - (1 - t) * (1 - t));
         g.setColour (Colour ((uint8) roundToInt (target.getRed() * 0.55f), (uint8) roundToInt (target.getGreen() * 0.55f),
                              (uint8) roundToInt (target.getBlue() * 0.55f)).withAlpha (0.85f * (1 - t)));
-        g.drawRect (r.withSizeKeepingCentre (r.getWidth() * sc, r.getHeight() * sc), 2.0f);
+        const auto ring = r.withSizeKeepingCentre (r.getWidth() * sc, r.getHeight() * sc);
+        if (round) g.drawEllipse (ring.reduced (1.0f), 2.0f); else g.drawRect (ring, 2.0f);
     }
 }
 
@@ -483,6 +528,12 @@ void ArenaComponent::tick()
         if (ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown()) lostUpTicks = 0;
         else if (++lostUpTicks >= 3) cancelSoundDrag();
     }
+    // a momentary pad whose release never arrived does not go on sounding
+    if (heldPad >= 0)
+    {
+        if (ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown()) heldUpTicks = 0;
+        else if (++heldUpTicks >= 3) releaseHeld();
+    }
     // flashes / rings
     for (auto it = flashes.begin(); it != flashes.end();)
     {
@@ -506,9 +557,10 @@ void ArenaComponent::tick()
     {
         auto* p = model.getPad (id);
         if (p == nullptr) continue;
-        const float ph = model.getLoopPhase (id);
+        const float ph = model.getLoopPhase (id), gp = model.getLoopGapPhase (id);
         if (ph < 0) continue;
         Anim a { roundToInt (ph * 32), roundToInt ((p->reverse ? 1 - ph : ph) * FIXED_PAD_SIZE) };
+        if (gp >= 0) a = { -2, (int) (gp * gapBarWidth (*p)) };
         auto& s = animState[id];
         if (s.q != a.q || s.ph != a.ph) { s = a; repaintPad (*p); }
     }
@@ -546,7 +598,8 @@ void ArenaComponent::mouseDown (const MouseEvent& e)
     // A new click always starts from scratch: if the previous button release never arrived (it can get
     // lost with touchpads on Linux), a stale drag must not carry on as if move mode were on.
     cancelSoundDrag();
-    if (draggingId >= 0 || sweeping || marquee) mouseUp (e);
+    fieldMenuArmed = false;
+    if (draggingId >= 0 || sweeping || marquee || heldPad >= 0) mouseUp (e);
     mousePos = e.position;
     Pad* pad = padAt (e.position);
     if (pad != nullptr)
@@ -590,6 +643,9 @@ void ArenaComponent::mouseDown (const MouseEvent& e)
         }
         return;
     }
+    // right button on empty space (Ctrl + click on a Mac): the field's menu at mouse up, if it did not move
+    fieldMenuArmed = e.mods.isPopupMenu();
+    fieldPressPos = e.position;
     if (! e.mods.isLeftButtonDown()) return;
     marquee = true;
     marqueeStart = marqueeEnd = e.position;
@@ -611,12 +667,15 @@ void ArenaComponent::mouseDrag (const MouseEvent& e)
         repaint();
         return;
     }
+    if (e.position.getDistanceFrom (fieldPressPos) >= 4.0f) fieldMenuArmed = false;
     if (! ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown()) { mouseUp (e); return; }
     mousePos = e.position;
     if (sweeping && draggingId < 0)
     {
-        if (auto* p = padAt (e.position))
-            if (sweepTrail.empty() || sweepTrail.back() != p->id) activateInSweep (*p, true);
+        auto* p = padAt (e.position);
+        if (heldPad >= 0 && (p == nullptr || p->id != heldPad)) releaseHeld();   // a momentary pad sounds while the pointer is on it
+        if (p != nullptr && (p->momentary ? p->id != heldPad : sweepTrail.empty() || sweepTrail.back() != p->id))
+            activateInSweep (*p, true);
         return;
     }
     if (marquee)
@@ -646,7 +705,8 @@ void ArenaComponent::mouseDrag (const MouseEvent& e)
         if (auto* p = model.getPad (id))
         {
             const auto n = pixelToNorm (start.x + delta.x, start.y + delta.y);
-            p->x = n.x; p->y = n.y;
+            if (! p->lockPan) p->x = n.x;
+            if (! p->lockPitch) p->y = n.y;
             ids.push_back (id);
         }
     model.padsChanged (ids);
@@ -665,7 +725,10 @@ void ArenaComponent::mouseUp (const MouseEvent& e)
         else if (! targets.empty()) model.copySound (src, targets);
         return;
     }
+    releaseHeld();
     if (sweeping) { sweeping = false; sweepTrail.clear(); }
+    const bool fieldMenu = fieldMenuArmed && e.position.getDistanceFrom (fieldPressPos) < 4.0f;
+    fieldMenuArmed = false;
     if (marquee)
     {
         marquee = false;
@@ -674,11 +737,21 @@ void ArenaComponent::mouseUp (const MouseEvent& e)
             showToast (String ((int) model.selectedIds.size()) + " pads selected (Move mode + drag to move them, or edit properties for all)");
     }
     if (draggingId >= 0) { draggingId = -1; groupStart.clear(); repaint(); }
+    if (fieldMenu) openFieldMenu (e.position, e.getScreenPosition());
+}
+
+void ArenaComponent::releaseHeld()
+{
+    if (heldPad < 0) return;
+    const int id = std::exchange (heldPad, -1);
+    heldUpTicks = 0;
+    model.stopLoop (id);
+    model.stopVoice (id);
 }
 
 void ArenaComponent::startDrag (const MouseEvent& e, Pad& pad)
 {
-    if (pad.locked) { showToast ("\"" + pad.name + "\" is locked " + String::fromUTF8 ("\xc2\xb7") + " unlock it to move"); return; }
+    if (pad.locked()) { showToast ("\"" + pad.name + "\" is locked " + String::fromUTF8 ("\xc2\xb7") + " unlock it to move"); return; }
     if (! model.selectedIds.count (pad.id)) model.setSelection ({ pad.id }, pad.id);
     draggingId = pad.id;
     const auto c = normToPixel (pad.x, pad.y);
@@ -688,7 +761,7 @@ void ArenaComponent::startDrag (const MouseEvent& e, Pad& pad)
     for (int id : model.selectedIds)
         if (auto* p = model.getPad (id))
         {
-            if (p->locked) ++locked;
+            if (p->locked()) ++locked;
             else groupStart[id] = normToPixel (p->x, p->y);
         }
     if (locked > 0)
@@ -699,6 +772,13 @@ void ArenaComponent::startDrag (const MouseEvent& e, Pad& pad)
 void ArenaComponent::activateInSweep (Pad& pad, bool forceStart)
 {
     const int id = pad.id;
+    releaseHeld();
+    if (pad.momentary)   // not in the trail: it stops when the button or the pointer leaves it
+    {
+        heldPad = id;
+        model.triggerPadAction (id, forceStart);
+        return;
+    }
     sweepTrail.erase (std::remove (sweepTrail.begin(), sweepTrail.end(), id), sweepTrail.end());
     sweepTrail.push_back (id);
     const size_t limit = (size_t) std::max (1, std::min ({ SWEEP_TRAIL_LIMIT, MAX_ACTIVE_PADS, (int) model.pads.size() }));
@@ -765,12 +845,13 @@ void ArenaComponent::openContextMenu (Pad& pad, Point<int> screenPos)
     const auto ids = model.soundTargets (pad.id);
     const bool multi = ids.size() > 1;
     const int id = pad.id;
-    bool allMuted = true, allRev = true, allLoop = true, allLocked = true;
+    bool allMuted = true, allRev = true, allLoop = true, allLockPan = true, allLockPitch = true, allMomentary = true;
     int commonSample = -1;
     for (int pid : ids)
         if (auto* p = model.getPad (pid))
         {
-            allMuted &= p->muted; allRev &= p->reverse; allLoop &= p->loop; allLocked &= p->locked;
+            allMuted &= p->muted; allRev &= p->reverse; allLoop &= p->loop; allMomentary &= p->momentary;
+            allLockPan &= p->lockPan; allLockPitch &= p->lockPitch;
             commonSample = commonSample == -1 ? p->sampleId : (commonSample == p->sampleId ? commonSample : -2);
         }
     const String what = multi ? String ((int) ids.size()) + " pads" : String ("pad");
@@ -792,9 +873,14 @@ void ArenaComponent::openContextMenu (Pad& pad, Point<int> screenPos)
     if (! multi)
     {
         const bool looping = model.isPadLooping (id);
-        m.addItem (5, looping ? "stop loop" : (pad.loop ? "start loop" : "trigger"));
+        // a momentary pad cannot be left sounding from a menu
+        m.addItem (5, looping ? "stop loop" : (pad.loop ? "start loop" : "trigger"), looping || ! pad.momentary);
     }
+    m.addItem (10, "momentary", true, allMomentary);
+    const bool allLocked = allLockPan && allLockPitch;
     m.addItem (6, "lock position", true, allLocked);
+    m.addItem (11, "lock pan", true, allLockPan);
+    m.addItem (12, "lock pitch", true, allLockPitch);
     m.addItem (7, "clone " + what);
     m.addItem (PopupMenu::Item ("delete " + what).setID (8).setColour (Pal::rose));
     m.addSeparator();
@@ -803,7 +889,7 @@ void ArenaComponent::openContextMenu (Pad& pad, Point<int> screenPos)
 
     SafePointer<ArenaComponent> safe (this);
     m.showMenuAsync (PopupMenu::Options().withTargetScreenArea ({ screenPos.x, screenPos.y, 1, 1 }).withMinimumWidth (190),
-                     [safe, id, ids, allMuted, allRev, allLoop, allLocked, multi] (int r)
+                     [safe, id, ids, allMuted, allRev, allLoop, allLocked, allLockPan, allLockPitch, allMomentary, multi] (int r)
                      {
                          if (safe == nullptr || r == 0) return;
                          auto& md = safe->model;
@@ -825,9 +911,19 @@ void ArenaComponent::openContextMenu (Pad& pad, Point<int> screenPos)
                                  for (int pid : alive) if (auto* p = md.getPad (pid)) md.setPadLoop (*p, ! allLoop);
                                  md.notifySelection();
                                  break;
-                             case 5: if (md.getPad (id) != nullptr) md.triggerPadAction (id); break;
+                             case 5: if (md.isPadLooping (id)) md.stopLoop (id); else if (md.getPad (id) != nullptr) md.triggerPadAction (id); break;
+                             case 10: md.setPadsMomentary (alive, ! allMomentary); break;
+                             case 11: case 12:
+                             {
+                                 const bool pan = r == 11, on = ! (pan ? allLockPan : allLockPitch);
+                                 for (int pid : alive) if (auto* p = md.getPad (pid)) (pan ? p->lockPan : p->lockPitch) = on;
+                                 md.padsChanged (alive);
+                                 md.notifySelection();
+                                 safe->showToast (String (pan ? "Pan " : "Pitch ") + (on ? "locked" : "unlocked") + (multi ? " on " + String ((int) alive.size()) + " pads" : String()));
+                                 break;
+                             }
                              case 6:
-                                 for (int pid : alive) if (auto* p = md.getPad (pid)) p->locked = ! allLocked;
+                                 for (int pid : alive) if (auto* p = md.getPad (pid)) p->setLocked (! allLocked);
                                  md.padsChanged (alive);
                                  md.notifySelection();
                                  safe->showToast ((multi ? String ((int) alive.size()) + " pads" : String ("Pad")) + (allLocked ? " unlocked" : " locked"));
@@ -843,6 +939,23 @@ void ArenaComponent::openContextMenu (Pad& pad, Point<int> screenPos)
                              case 9: md.stopAll(); break;
                              default: break;
                          }
+                     });
+}
+
+void ArenaComponent::openFieldMenu (Point<float> pt, Point<int> screenPos)
+{
+    const auto n = pixelToNorm (pt.x, pt.y);
+    PopupMenu m;
+    m.addItem (1, "new pad here", (int) model.pads.size() < MAX_PADS);
+    m.addSeparator();
+    m.addItem (2, "stop all sounds");
+    SafePointer<ArenaComponent> safe (this);
+    m.showMenuAsync (PopupMenu::Options().withTargetScreenArea ({ screenPos.x, screenPos.y, 1, 1 }).withMinimumWidth (150),
+                     [safe, n] (int r)
+                     {
+                         if (safe == nullptr) return;
+                         if (r == 1) safe->model.addNewPadAt (n.x, n.y);
+                         else if (r == 2) safe->model.stopAll();
                      });
 }
 

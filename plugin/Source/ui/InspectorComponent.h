@@ -50,6 +50,19 @@ private:
     float xOf (float db) const;
 };
 
+// Lock axis: PAN and PITCH, two independent switches in one control (both lit = Lock)
+class AxisToggle : public juce::Component
+{
+public:
+    enum State { Off, On, Mixed };
+    void set (State pan, State pitch) { if (st[0] != pan || st[1] != pitch) { st[0] = pan; st[1] = pitch; repaint(); } }
+    std::function<void (bool pan, bool on)> onChange;
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+private:
+    State st[2] = { Off, Off };
+};
+
 class InspectorContent : public juce::Component, private Model::Listener
 {
 public:
@@ -90,6 +103,8 @@ private:
     // Pad card
     juce::Label padTitle, multiLabel;
     Badge loopingTag, reverseTag, mutedTag, lockedTag, sourceBadge;   // MUTED / LOCKED: in the title row (Mute | Lock share one line)
+    juce::Label gapLbl { {}, "Gap" }, gapValue;
+    juce::Slider gapSlider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::Label sampleLbl { {}, "Sample" }, regionLbl { {}, "Region (Start / End)" };
     juce::ComboBox sampleBox;
     juce::TextButton fullBtn { "Full" };
@@ -102,7 +117,9 @@ private:
     juce::Slider volSlider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     struct ToggleRow { juce::Label name; Badge pill; SegToggle seg; ToggleRow (juce::Colour c) : seg (c) {} };
     ToggleRow muteRow { juce::Colour (0xff475569) }, retrigRow { juce::Colour (0xff2563eb) }, revRow { juce::Colour (0xff7c3aed) }, loopRow { juce::Colour (0xff059669) },
-              lockRow { juce::Colour (0xffbe123c) };
+              lockRow { juce::Colour (0xffbe123c) }, momentRow { juce::Colour (0xffd97706) };
+    juce::Label axisLbl { {}, "Lock axis" };
+    AxisToggle axisToggle;
 
     // Pad Control card
     juce::TextButton newBtn { "+ New Pad" }, killBtn { "Kill Pad" }, moveBtn { "Move (M)" }, stopAllBtn { "Stop All (Esc)" },

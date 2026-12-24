@@ -72,7 +72,12 @@ struct Pad
     float x = 0, y = 0;             // −1..1  (x = pan, y → pitch)
     float homeX = 0, homeY = 0;
     float volumeDb = -1.4f;
-    bool retrigger = false, loop = true, reverse = false, locked = false, muted = false;
+    bool retrigger = false, loop = true, reverse = false, muted = false;
+    bool lockPan = false, lockPitch = false;   // Lock = both
+    bool momentary = false;         // sounds only while pressed (or while its MIDI note is held)
+    float loopGap = 0;              // seconds of silence after each repetition of a loop
+    bool locked() const { return lockPan && lockPitch; }
+    void setLocked (bool on) { lockPan = lockPitch = on; }
     float trimStart = 0, trimEnd = 1;
     std::optional<SampleRef> pending;
     int slot = -1;                  // DSP slot
@@ -88,7 +93,7 @@ struct SampleItem
     int dspSlot = -1;
 };
 
-struct LoopInfo { float ph = 0, dps = 0; double t = 0; };
+struct LoopInfo { float ph = 0, dps = 0; double t = 0; float frac = 1; };   // phase of the cycle; frac = region / (region + gap)
 
 class Model : private juce::Timer
 {
@@ -154,7 +159,8 @@ public:
     void syncPads();                                  // added/removed/reordered
     bool isPadLooping (int id) const { return activeLoops.count (id) > 0; }
     bool isPadSounding (int id) const { return activeLoops.count (id) > 0 || activeVoices.count (id) > 0; }
-    float getLoopPhase (int id) const;
+    float getLoopPhase (int id) const;       // in the region, 0..1 (0 during the gap); <0 = not looping
+    float getLoopGapPhase (int id) const;    // in the silence between repetitions, 0..1; <0 = not in it
     const std::unordered_map<int, LoopInfo>& loops() const { return activeLoops; }
     bool hasActivity() const { return ! activeLoops.empty() || ! activeVoices.empty(); }
     void takePeaks (float& l, float& r);
@@ -168,6 +174,7 @@ public:
     void togglePadSelection (int id);
     void setSelection (std::set<int> ids, int primary);
     void addNewPad();
+    void addNewPadAt (float x, float y);
     void clonePad (int id, float dxNorm);
     void removePads (const std::vector<int>& ids);
     void deleteSelectedPads();
@@ -175,6 +182,7 @@ public:
     void resetPadPositions();
     void setPadReverse (Pad& p, bool on);
     void setPadLoop (Pad& p, bool on);
+    void setPadsMomentary (const std::vector<int>& ids, bool on);
     void assignSampleToTargets (int sampleId);
     // ---- item gestures shared by the ixi apps (guide §3: context menu, right-button drag, files dropped on an item) ----
     std::vector<int> soundTargets (int id) const;     // the selection when the pad is part of it, else that pad alone
@@ -250,6 +258,7 @@ public:
 
 private:
     void timerCallback() override;
+    double cyclePhase (const LoopInfo&) const;
     Pad& createPad (const juce::String& name, float x, float y);
     int allocSlot();
     void freeSlot (int s);

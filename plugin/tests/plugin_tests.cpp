@@ -376,7 +376,7 @@ struct Runner : private Timer
                 setP ("masterVolume", -10.0f);
                 setP ("pitchMax", 24.0f);
                 m.background = Colours::black; setP ("pitchGrid", 2.0f); setP ("scale", 1.0f);
-                m.pads[0].x = 0.9f; m.pads[0].locked = true;
+                m.pads[0].x = 0.9f; m.pads[0].setLocked (true);
                 m.resetToDefault();
                 const auto slots = lauki::Model::initialGridSlots();
                 check (std::abs (proc->apvts.getRawParameterValue ("masterVolume")->load()) < 1e-4f
@@ -741,6 +741,115 @@ struct Runner : private Timer
                 check (p != nullptr && p->sampleId == m.library.back()->id && m.selectedIds.size() == 3 && ! m.selectedIds.count (dropPad)
                            && toasts.last.contains ("on pad"),
                        "a file dropped on a pad goes to that pad, the selection does not change: " + toasts.last);
+
+                // Ideas from the SuperCollider Lauki: momentary pads, lock per axis, gap, new pad where you click
+                {
+                    m.stopAll(); render (4, *proc);
+                    auto* ed = dynamic_cast<LaukiEditor*> (editor.get());
+                    lauki::ArenaComponent* arena = nullptr;
+                    lauki::InspectorComponent* panel = nullptr;
+                    for (auto* c : ed->getChildren())
+                    {
+                        if (auto* x = dynamic_cast<lauki::ArenaComponent*> (c)) arena = x;
+                        if (auto* x = dynamic_cast<lauki::InspectorComponent*> (c)) panel = x;
+                    }
+                    auto& a = m.pads[0];
+                    const int id = a.id;
+                    a.sampleId = m.library.front()->id; a.loop = true; a.muted = false; a.volumeDb = 0;
+                    m.padsChanged ({ id });
+                    Point<float> on;
+                    for (float py = 0; py < (float) arena->getHeight() && on.isOrigin(); py += 4)
+                        for (float px = 0; px < (float) arena->getWidth(); px += 4)
+                            if (arena->padIdAt ({ px, py }) == id) { on = { px, py }; break; }
+                    auto ev = [&] (Point<float> pt, int flags)
+                    {
+                        return MouseEvent (Desktop::getInstance().getMainMouseSource(), pt, ModifierKeys (flags), 0, 0, 0, 0, 0, arena, arena, Time::getCurrentTime(), pt, Time::getCurrentTime(), 1, false);
+                    };
+                    auto down = [&] { arena->mouseDown (ev (on, ModifierKeys::leftButtonModifier)); };
+                    auto up = [&] { arena->mouseUp (ev (on, 0)); };
+                    m.setPadsMomentary ({ id }, true);
+                    down(); const bool d1 = m.isPadLooping (id); const float loud = render (10, *proc);
+                    up(); render (10, *proc); const float quiet = render (4, *proc);
+                    check (d1 && loud > 0.01f && ! m.isPadLooping (id) && quiet < 1e-5f, "momentary pad: sounds while pressed, stops at release");
+                    m.assignSampleToTargets (m.library.front()->id);
+                    m.selectPad (id); m.assignSampleToTargets (m.library.front()->id);
+                    check (! m.isPadSounding (id), "momentary pad: a new sound does not leave it sounding");
+                    m.stopAll();
+                    a.loop = false; m.padsChanged ({ id });
+                    down(); const float shot = render (6, *proc); up(); render (10, *proc);
+                    check (shot > 0.01f && render (4, *proc) < 1e-5f, "momentary one-shot: cut at release");
+                    a.loop = true; m.setPadsMomentary ({ id }, false);
+                    down(); up(); render (4, *proc);
+                    check (m.isPadLooping (id), "normal pad: goes on after the release");
+                    m.setPadsMomentary ({ id }, true);
+                    check (! m.isPadLooping (id), "momentary turned on while it loops: it stops");
+                    m.stopAll();
+
+                    // lock per axis: Scramble and Reset Positions move the other one
+                    auto &p1 = m.pads[1], &p2 = m.pads[2];
+                    p1.setLocked (false); p2.setLocked (false);
+                    p1.lockPan = true; p2.lockPitch = true;
+                    p1.x = p2.x = 0.123f; p1.y = p2.y = 0.456f;
+                    m.setSelection ({ p1.id, p2.id }, p1.id);
+                    m.randomiseLocations (-1, 1, -1, 1, true);
+                    check (p1.x == 0.123f && p1.y != 0.456f && p2.y == 0.456f && p2.x != 0.123f, "Scramble: pan lock keeps the pan, pitch lock the pitch");
+                    m.resetPadPositions();
+                    const auto slots = lauki::Model::initialGridSlots();
+                    check (p1.x == 0.123f && p1.y == slots[1].y && p2.y == 0.456f && p2.x == slots[2].x, "Reset Positions respects the lock of each axis");
+
+                    a.loopGap = 0.5f; m.padsChanged ({ id });
+                    {
+                        MemoryBlock mb; proc->getStateInformation (mb);
+                        LaukiProcessor p4; p4.setStateInformation (mb.getData(), (int) mb.getSize());
+                        const auto& q = p4.model.pads;
+                        check (q.size() == m.pads.size() && q[0].momentary && std::abs (q[0].loopGap - 0.5f) < 1e-4f && q[1].lockPan && ! q[1].lockPitch
+                                   && ! q[2].lockPan && q[2].lockPitch && ! q[3].momentary && q[3].loopGap == 0,
+                               "momentary, gap and axis locks kept in the state");
+                        const auto js = m.toSessionJson();
+                        check (! (bool) js["pads"][1]["locked"], "a pad locked on one axis is not \"locked\" for the web version");
+                    }
+
+                    // the UI follows the gap: playhead in the pad, then in the bar
+                    m.setPadsMomentary ({ id }, false);
+                    m.triggerPadAction (id, true);
+
+                    const auto n = m.pads.size();
+                    m.addNewPadAt (0.7f, 1.5f);
+                    check (m.pads.size() == n + 1 && m.pads.back().x == 0.7f && m.pads.back().y == 1.0f && m.selectedPadId == m.pads.back().id,
+                           "new pad here: at that place (kept inside) and selected");
+                    m.removePads ({ m.pads.back().id });
+
+                    const auto oldSize = ed->getBounds();
+                    ed->setSize (1280, 950);
+                    check (panel->content.idealHeight() <= panel->getHeight(), "the panel fits 1280x950 without scrolling ("
+                           + String (panel->content.idealHeight()) + " of " + String (panel->getHeight()) + ")");
+                    if (shots != File())
+                    {
+                        const auto selBefore = m.selectedIds; const int primBefore = m.selectedPadId;
+                        const float gaps[] = { 0.05f, 0.5f, 1.0f, 2.0f, 4.0f };
+                        const auto padsBefore = m.pads;
+                        for (int i = 0; i < 12; ++i)
+                        {
+                            auto& p = m.pads[(size_t) (40 + i)];
+                            p.x = -0.6f + 0.11f * (float) i; p.y = 0.9f;
+                            p.loopGap = i < 5 ? gaps[i] : 0; p.momentary = i >= 5 && i < 9; p.reverse = i == 6 || i == 8;
+                            p.lockPan = i == 7 || i == 8 || i == 9 || i == 11; p.lockPitch = i == 8 || i == 10 || i == 11;
+                        }
+                        m.syncPads();
+                        m.selectPad (m.pads[41].id);
+                        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
+                        FileOutputStream os (shots.getChildFile ("editor_sc_ideas_2x.png"));
+                        os.setPosition (0); os.truncate();
+                        PNGImageFormat().writeImageToStream (img, os);
+                        for (int i = 40; i < 52; ++i) { const int s = m.pads[(size_t) i].slot; m.pads[(size_t) i] = padsBefore[(size_t) i]; m.pads[(size_t) i].slot = s; }
+                        m.syncPads();
+                        m.setSelection (selBefore, primBefore);
+                    }
+                    ed->setBounds (oldSize);
+                    m.stopAll();
+                    a.loopGap = 0; p1.setLocked (false); p2.setLocked (false);
+                    m.syncPads();
+                }
 
                 // Sampling Lauki's output again and again into the same pad keeps the level (SAMPLING Gain)
                 m.stopAll(); render (4, *proc);

@@ -59,20 +59,23 @@ GET STARTED
 PLAYING
 - With Loop on (the default), a click starts the loop and another click stops it. A looping pad has a green border, a red playhead and fills with colour over each cycle; the colour depends on where the pad is.
 - With Loop off, a click plays the region once and the pad flashes. Retrigger on cuts the previous sound of that pad; off lets them overlap.
+- Gap adds silence after each repetition of a loop (a bar on the right of the pad shows it): pads with different gaps make rhythms that shift against each other.
+- Momentary on: the pad sounds only while you press it, and stops when you let go or leave it. Momentary pads are round.
 - Drag across pads to play them in a sweep.
 - Up to 12 pads sound at the same time: when a 13th starts, the oldest one stops.
 - Stop All (Esc) silences everything.
-- MIDI: note 36 plays pad 1, 37 pad 2... (like a click); CC 120/123 stops everything.
+- MIDI: note 36 plays pad 1, 37 pad 2... (like a click; a momentary pad sounds until the note ends); CC 120/123 stops everything.
 
 PAD MENU (RIGHT-CLICK) AND COPYING SOUNDS
-- Right-click a pad (Ctrl + click on a Mac) for its menu; it acts on all the selected pads when the pad is one of them. The sound: mute / unmute, reverse sound, import sound... (a file for these pads), sound (pick one from the library), loop. Then start / stop the pad, lock position, clone (the copies appear next to the originals) and delete. Last, stop all sounds.
+- Right-click a pad (Ctrl + click on a Mac) for its menu; it acts on all the selected pads when the pad is one of them. The sound: mute / unmute, reverse sound, import sound... (a file for these pads), sound (pick one from the library), loop. Then start / stop the pad, momentary, lock position (or only its pan or its pitch), clone (the copies appear next to the originals) and delete. Last, stop all sounds.
+- Right-click empty space for new pad here.
 - Copy a pad's sound to another: drag from it with the right button (Ctrl + drag on a Mac) and let go over the other pad. The sample, its region and reverse are copied, not the place or volume. Let go over a selected pad and every selected pad gets it; let go anywhere else (or press Esc) and nothing happens.
 - Drop audio files from the file manager on a pad: that pad gets the first file (or all the selected pads, when it is one of them); every file goes to the library.
 
 MOVING PADS
 - Turn move mode on with M, the Move button or a short tap on Space, then drag. You can also hold Space while dragging, or drag with the middle mouse button.
 - While dragging, guide lines and a label show the exact pitch and pan. Moving a looping pad changes its sound live.
-- Lock a pad so it can't be moved by accident. Scramble shuffles the selected pads inside the area they cover (or all pads across the arena if none are selected); Reset Positions puts the selected pads (or all of them if none are selected) back on the initial grid of rows and columns. Locked pads stay put.
+- Lock a pad so it can't be moved by accident. Lock axis locks only its PAN or its PITCH: the pad moves along the other, also with Scramble and Reset Positions (for example, new pans with the same notes). Scramble shuffles the selected pads inside the area they cover (or all pads across the arena if none are selected); Reset Positions puts the selected pads (or all of them if none are selected) back on the initial grid of rows and columns. Locked pads stay put.
 
 SELECTING
 - Click selects a pad. Shift / Ctrl / Cmd + click adds or removes pads; drag on empty space to box-select (with those keys it adds to the selection).
@@ -81,7 +84,7 @@ SELECTING
 
 PAD PANEL
 - Region: the part of the sample the pad plays. Drag the dark handles to set Start and End, drag the blue band to move it, and press Full or double-click to reset.
-- Vol. (-60 to +6 dB), Mute (silent, the volume is kept; a muted pad has a grey border), Retrigger, Reverse, Loop and Lock.
+- Vol. (-60 to +6 dB), Retrigger, Reverse, Loop with its Gap (0 to 4 s of silence after each repetition; double-click: off), Mute (silent, the volume is kept; a muted pad has a grey border), Lock, Momentary and Lock axis (only the pan or only the pitch).
 
 SAMPLING
 - Records a sound into the library, ready to put on pads. Source: Input 1, Input 2, Input 1+2 (stereo), Lauki output (what Lauki is playing, after the master Vol) or Input + Lauki output. Inputs 1 and 2 make mono samples, the rest stereo.
