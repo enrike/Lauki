@@ -809,7 +809,7 @@ struct Runner : private Timer
                         check (! (bool) js["pads"][1]["locked"], "a pad locked on one axis is not \"locked\" for the web version");
                     }
 
-                    // the UI follows the gap: playhead in the pad, then in the bar
+                    // left looping with its gap, for the screenshot below
                     m.setPadsMomentary ({ id }, false);
                     m.triggerPadAction (id, true);
 
