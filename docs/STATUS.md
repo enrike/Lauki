@@ -106,6 +106,8 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
 
 - Numbered pitch references always in view (shared rule from SpinDrum; owner: "as alike as possible"): the step of the numbers on the left is the widest of 12, 6, 3, 1, 0.5 or 0.1 semitones that leaves 3 inside the field (`pitchLabelStepCents` in PitchGrid.h; 22 px margin). +/-12 now shows -6, 0, +6 (before, every semitone); +4 to +5 every 10 cents. Off / Cents: a half or tenth of a semitone gets its own dashed line; Scale / Harmonic: a short tick at the left. Tests in dsp_tests.
 
+- SAMPLING Gain (shared rule proposed by Circles; owner: apply it if it fixes the problem): a Gain slider under Source, -24 to +24 dB in 0.1 steps, one value per source (saved in the plugin state as `recGain_<id>`), applied before the meter and Start at. Defaults: inputs 0 dB, Lauki output and Input + Lauki output +1.4 dB (the default pad volume; centre pan and 0 dB master are unity). Measured in plugin_tests, sampling the output 4 times into the same pad: -10.4 -10.7 -10.4 -10.7 -10.4 dB; with 0 dB it fell to -16.0 dB (-1.4 dB a round).
+
 ## Pending
 - v0.3.2 released (2026-12-22, https://github.com/enrike/Lauki/releases/tag/v0.3.2). The first tag was again created before the version bump was merged (deleted and recreated on main; CLAUDE.md now has the release rule). The macOS job of the tag build was cancelled once for lack of a GitHub macOS runner; re-running the failed jobs worked.
 - v0.3.1 released (2026-12-17, https://github.com/enrike/Lauki/releases/tag/v0.3.1): multi-pad sound changes, pad flash on every start, upper-case file patterns, Windows pluginval unzip fix, blue selection frame, shared ixi look. macOS unsigned. Other sessions told about the shared look.

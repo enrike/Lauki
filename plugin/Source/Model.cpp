@@ -1329,6 +1329,12 @@ void Model::setRecThresholdDb (float db)
     notifyRecorder();
 }
 
+void Model::setRecGainDb (float db)
+{
+    recorder.gainDb[(int) recSource()] = jlimit (kRecGainMinDb, kRecGainMaxDb, std::round (db * 10.0f) / 10.0f);
+    notifyRecorder();
+}
+
 void Model::toggleRecorder()
 {
     if (isRecorderActive()) stopRecorder(); else startRecorder();
@@ -1366,6 +1372,8 @@ ValueTree Model::toValueTree() const
     v.setProperty ("guidesVisible", guidesVisible, nullptr);
     v.setProperty ("recSource", kRecSourceIds[(int) recSource()], nullptr);
     v.setProperty ("recThreshold", recThresholdDb(), nullptr);
+    for (int i = 0; i < kNumRecSources; ++i)
+        v.setProperty ("recGain_" + String (kRecSourceIds[i]), recorder.gainDb[i].load(), nullptr);
     v.setProperty ("recIntoPad", recIntoPad, nullptr);
     v.setProperty ("session", JSON::toString (toSessionJson(), true), nullptr);
     ValueTree lib ("LIBRARY");
@@ -1403,6 +1411,9 @@ void Model::fromValueTree (const ValueTree& v)
         for (int i = 0; i < kNumRecSources; ++i) if (id == kRecSourceIds[i]) recorder.source = i;
     }
     recorder.thresholdDb = jlimit (kRecThresholdOff, 0.0f, (float) (double) v.getProperty ("recThreshold", kRecThresholdOff));
+    for (int i = 0; i < kNumRecSources; ++i)
+        recorder.gainDb[i] = jlimit (kRecGainMinDb, kRecGainMaxDb,
+                                     (float) (double) v.getProperty ("recGain_" + String (kRecSourceIds[i]), kRecGainDefaultDb[i]));
     recIntoPad = (bool) v.getProperty ("recIntoPad", false);
     notifyRecorder();
     if (auto ses = v.getChildWithName ("SESSIONS"); ses.isValid())

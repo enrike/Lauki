@@ -17,6 +17,12 @@ inline const char* const kRecSourceIds[kNumRecSources] = { "in1", "in2", "in12",
 
 constexpr float kRecThresholdOff = -61.0f;   // "Start at" slider minimum = off (record at once)
 constexpr double kRecMaxSeconds = 60.0;       // a recording stops by itself after 1 minute (owner decision)
+// Gain (SAMPLING card), one value per source, applied before the meter and Start at (what they show is what is
+// recorded). The sources with Lauki's output make up for what a pad takes off when it plays the recording again
+// (its default volume, -1.4 dB; centre pan and 0 dB master are unity), so sampling the output over and over keeps
+// the level (shared rule, from Circles). The inputs start at 0 dB.
+constexpr float kRecGainMinDb = -24.0f, kRecGainMaxDb = 24.0f;
+inline constexpr float kRecGainDefaultDb[kNumRecSources] = { 0.0f, 0.0f, 0.0f, 1.4f, 1.4f };
 
 class SampleRecorder
 {
@@ -45,6 +51,8 @@ public:
 
     std::atomic<int> source { (int) RecSource::Input12 };
     std::atomic<float> thresholdDb { kRecThresholdOff };
+    std::atomic<float> gainDb[kNumRecSources] { { kRecGainDefaultDb[0] }, { kRecGainDefaultDb[1] }, { kRecGainDefaultDb[2] },
+                                                { kRecGainDefaultDb[3] }, { kRecGainDefaultDb[4] } };
 
 private:
     void write (const float* const* chans, int numSamples);

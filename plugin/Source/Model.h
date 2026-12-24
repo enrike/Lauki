@@ -197,6 +197,8 @@ public:
     void setRecSource (RecSource s);
     float recThresholdDb() const { return recorder.thresholdDb.load(); }
     void setRecThresholdDb (float db);     // kRecThresholdOff = start at once
+    float recGainDb() const { return recorder.gainDb[(int) recSource()].load(); }   // of the current source
+    void setRecGainDb (float db);
     bool isRecorderActive() const { return recorder.getState() != SampleRecorder::State::Idle; }
     void toggleRecorder();
     void startRecorder();
