@@ -287,6 +287,12 @@ void LaukiDSP::region (int p, const SampleData& d, double& rs, double& re) const
     if (re - rs < minLen) { re = std::min (len, rs + minLen); rs = std::max (0.0, re - minLen); }
 }
 
+float LaukiDSP::nextRandom() noexcept   // xorshift32
+{
+    rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+    return (float) ((double) rng / 2147483648.0 - 1.0);
+}
+
 void LaukiDSP::startVoice (int slot, const SampleData* d, bool isLoop) noexcept
 {
     const int v = allocVoice();
@@ -299,6 +305,7 @@ void LaukiDSP::startVoice (int slot, const SampleData* d, bool isLoop) noexcept
     vAtt[v] = 0; vRel[v] = 1; vRls[v] = 0;
     vDk[v] = 1; vDkDir[v] = 0;
     vGapPos[v] = -1; vGapOn[v] = 0;
+    vRnd[v] = nextRandom();
 }
 
 // ------------------------------------------------------------------ voice render
@@ -331,9 +338,15 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
         const double gapN = loop ? std::clamp ((double) pads.gap[p].load (relaxed), 0.0, LOOP_GAP_MAX_S) * sr : 0.0;
 
         // Control targets (live)
-        const float st = (float) quantisePitch (prm.pitchGrid, prm.scale,
-                                                pmin + (pads.y[p].load (relaxed) + 1.0f) * 0.5f * span, pmin, pmax);
-        const float rateT = (float) (std::pow (2.0, st / 12.0) * d->sr / sr);
+        // The random detune goes in before the grid: free with Off / Cents, notes of the scale (or harmonics) with the others
+        const float baseSt = pmin + (pads.y[p].load (relaxed) + 1.0f) * 0.5f * span;
+        const float detune = std::clamp (pads.detune[p].load (relaxed), 0.0f, DETUNE_MAX_ST);
+        auto targetRate = [&]
+        {
+            const double st = quantisePitch (prm.pitchGrid, prm.scale, baseSt + vRnd[v] * detune, pmin, pmax);
+            return (float) (std::pow (2.0, st / 12.0) * d->sr / sr);
+        };
+        const float rateT = targetRate();
         const float gainT = pads.gain[p].load (relaxed);
         const float panT = clamp1 (pads.x[p].load (relaxed));
 
@@ -354,7 +367,8 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
         panMatrix (pan1, stereo, m4);
         const float a0 = vM[mi], b0 = vM[mi + 1], c0 = vM[mi + 2], d0 = vM[mi + 3];
         const float inv = 1.0f / (float) m;
-        const float dr = (r1 - r0) * inv, dg = (g1 - g0) * inv;
+        float dr = (r1 - r0) * inv;
+        const float dg = (g1 - g0) * inv;
         const float da = (m4[0] - a0) * inv, db = (m4[1] - b0) * inv, dc = (m4[2] - c0) * inv, dd = (m4[3] - d0) * inv;
         vRate[v] = r1; vGain[v] = g1; vPan[v] = pan1;
         for (int q = 0; q < 4; ++q) vM[mi + q] = m4[q];
@@ -384,6 +398,14 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
 
         float r = r0, g = g0, a = a0, b = b0, c = c0, e = d0;
         bool alive = true;
+        // a new repetition: new detune, at once (no glide from the last one)
+        auto newRepetition = [&]
+        {
+            if (detune <= 0) return;
+            vRnd[v] = nextRandom();
+            r = vRate[v] = targetRate();
+            dr = 0;
+        };
         for (int i = 0; i < m; ++i)
         {
             r += dr; g += dg; a += da; b += db; c += dc; e += dd;
@@ -394,6 +416,7 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
                 gapPos += 1.0;
                 if (gapPos >= gapN)
                 {
+                    newRepetition();
                     pos = head0 + dir * r * std::min (1.0, gapPos - gapN);
                     gapPos = -1; att = 0; dk = 1; dkDir = 0;
                     gapOn = gapN > 0;
@@ -455,6 +478,7 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
                     double over = -dist;
                     if (L2 > 0 && over >= L2) over = std::fmod (over, L2);
                     pos = head0 + dir * (X + over);
+                    newRepetition();
                 }
                 else if (dkDir == 0) { alive = false; break; }
             }

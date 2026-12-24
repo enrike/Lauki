@@ -797,14 +797,14 @@ struct Runner : private Timer
                     const auto slots = lauki::Model::initialGridSlots();
                     check (p1.x == 0.123f && p1.y == slots[1].y && p2.y == 0.456f && p2.x == slots[2].x, "Reset Positions respects the lock of each axis");
 
-                    a.loopGap = 0.5f; m.padsChanged ({ id });
+                    a.loopGap = 0.5f; a.detune = 2.5f; m.padsChanged ({ id });
                     {
                         MemoryBlock mb; proc->getStateInformation (mb);
                         LaukiProcessor p4; p4.setStateInformation (mb.getData(), (int) mb.getSize());
                         const auto& q = p4.model.pads;
-                        check (q.size() == m.pads.size() && q[0].momentary && std::abs (q[0].loopGap - 0.5f) < 1e-4f && q[1].lockPan && ! q[1].lockPitch
+                        check (q.size() == m.pads.size() && q[0].momentary && std::abs (q[0].loopGap - 0.5f) < 1e-4f && q[0].detune == 2.5f && q[3].detune == 0 && q[1].lockPan && ! q[1].lockPitch
                                    && ! q[2].lockPan && q[2].lockPitch && ! q[3].momentary && q[3].loopGap == 0,
-                               "momentary, gap and axis locks kept in the state");
+                               "momentary, gap, detune and axis locks kept in the state");
                         const auto js = m.toSessionJson();
                         check (! (bool) js["pads"][1]["locked"], "a pad locked on one axis is not \"locked\" for the web version");
                     }
@@ -832,7 +832,7 @@ struct Runner : private Timer
                         {
                             auto& p = m.pads[(size_t) (40 + i)];
                             p.x = -0.6f + 0.11f * (float) i; p.y = 0.9f;
-                            p.loopGap = i < 5 ? gaps[i] : 0; p.momentary = i >= 5 && i < 9; p.reverse = i == 6 || i == 8;
+                            p.loopGap = i < 5 ? gaps[i] : 0; p.detune = i == 1 ? 0.35f : 0; p.momentary = i >= 5 && i < 9; p.reverse = i == 6 || i == 8;
                             p.lockPan = i == 7 || i == 8 || i == 9 || i == 11; p.lockPitch = i == 8 || i == 10 || i == 11;
                         }
                         m.syncPads();
@@ -847,7 +847,7 @@ struct Runner : private Timer
                     }
                     ed->setBounds (oldSize);
                     m.stopAll();
-                    a.loopGap = 0; p1.setLocked (false); p2.setLocked (false);
+                    a.loopGap = 0; a.detune = 0; p1.setLocked (false); p2.setLocked (false);
                     m.syncPads();
                 }
 

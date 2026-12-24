@@ -45,6 +45,7 @@ constexpr double XFADE_MAX_FRAC = 0.1;
 constexpr double MIN_REGION_FRAC = 0.01;
 constexpr double MIN_REGION_S = 0.010;
 constexpr double LOOP_GAP_MAX_S = 4.0;   // longest silence between the repetitions of a loop
+constexpr float  DETUNE_MAX_ST = 12.0f;   // random detune: up to +/- this many semitones
 constexpr int    STATUS_HZ = 20;
 
 float dbToGain (float db) noexcept;
@@ -102,6 +103,7 @@ struct PadTable
     std::array<std::atomic<uint8_t>, MAX_PADS> used {};
     std::array<std::atomic<float>, MAX_PADS> x {}, y {}, gain {}, ts {}, te {};
     std::array<std::atomic<float>, MAX_PADS> gap {};        // seconds of silence after each repetition of a loop
+    std::array<std::atomic<float>, MAX_PADS> detune {};     // +/- semitones, drawn at every start and every repetition
     std::array<std::atomic<uint8_t>, MAX_PADS> loop {}, rev {}, retrig {};
     std::array<std::atomic<uint8_t>, MAX_PADS> hold {};     // momentary: sounds while pressed (note off stops it)
     std::array<std::atomic<int32_t>, MAX_PADS> smp {};
@@ -170,9 +172,12 @@ private:
     std::array<float, MAX_VOICES> vRate {}, vGain {}, vPan {}, vAtt {}, vRel {}, vRelMul {}, vDk {};
     std::array<float, MAX_VOICES * 4> vM {};
     std::array<int8_t, MAX_VOICES> vDkDir {};
+    std::array<float, MAX_VOICES> vRnd {};       // detune draw of this repetition, -1..1 (times the pad's detune)
     std::array<double, MAX_VOICES> vGapPos {};   // output samples into the silence between repetitions, <0 = not in it
     std::array<uint8_t, MAX_VOICES> vGapOn {};   // this repetition ends in a gap (fade out, no crossfade)
     double ageCounter = 0;
+    uint32_t rng = 0x9e3779b9u;
+    float nextRandom() noexcept;                 // -1..1, uniform
 
     std::array<int32_t, MAX_ACTIVE_PADS> act {};
     int actLen = 0;

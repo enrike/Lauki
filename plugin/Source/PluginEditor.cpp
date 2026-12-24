@@ -60,6 +60,7 @@ PLAYING
 - With Loop on (the default), a click starts the loop and another click stops it. A looping pad has a green border, a red playhead and fills with colour over each cycle; the colour depends on where the pad is.
 - With Loop off, a click plays the region once and the pad flashes. Retrigger on cuts the previous sound of that pad; off lets them overlap.
 - Gap adds silence after each repetition of a loop (a bar on the right of the pad shows it): pads with different gaps make rhythms that shift against each other.
+- Detune (up to +/- 12 st) makes the pitch dance around the pad's place: a new random detune every time the pad starts and at every repetition of its loop. The pad does not move. With the Scale and Harmonic grids it jumps between their notes. It goes well with Gap.
 - Momentary on: the pad sounds only while you press it, and stops when you let go or leave it. Momentary pads are round.
 - Drag across pads to play them in a sweep.
 - Up to 12 pads sound at the same time: when a 13th starts, the oldest one stops.
@@ -84,7 +85,7 @@ SELECTING
 
 PAD PANEL
 - Region: the part of the sample the pad plays. Drag the dark handles to set Start and End, drag the blue band to move it, and press Full or double-click to reset.
-- Vol. (-60 to +6 dB), Retrigger, Reverse, Loop with its Gap (0 to 4 s of silence after each repetition; double-click: off), Mute (silent, the volume is kept; a muted pad has a grey border), Lock, Momentary and Lock axis (only the pan or only the pitch).
+- Vol. (-60 to +6 dB), Retrigger, Reverse, Detune (random, in semitones; double-click: off), Loop with its Gap (0 to 4 s of silence after each repetition; double-click: off), Mute (silent, the volume is kept; a muted pad has a grey border), Lock, Momentary and Lock axis (only the pan or only the pitch).
 
 SAMPLING
 - Records a sound into the library, ready to put on pads. Source: Input 1, Input 2, Input 1+2 (stereo), Lauki output (what Lauki is playing, after the master Vol) or Input + Lauki output. Inputs 1 and 2 make mono samples, the rest stereo.

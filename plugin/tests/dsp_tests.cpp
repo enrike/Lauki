@@ -38,12 +38,12 @@ struct Rig
         dsp->samples[id].store (d.get());
         owned.push_back (std::move (d));
     }
-    struct PadCfg { float x = 0, y = 0, vol = 0; int loop = 0, rev = 0, retrig = 0; float ts = 0, te = 1; int smp = 1; float gap = 0; int hold = 0; };
+    struct PadCfg { float x = 0, y = 0, vol = 0; int loop = 0, rev = 0, retrig = 0; float ts = 0, te = 1; int smp = 1; float gap = 0; int hold = 0; float det = 0; };
     void pad (int s, PadCfg c)
     {
         auto& t = dsp->pads;
         t.x[s] = c.x; t.y[s] = c.y; t.gain[s] = dbToGain (c.vol); t.loop[s] = (uint8_t) c.loop; t.rev[s] = (uint8_t) c.rev;
-        t.retrig[s] = (uint8_t) c.retrig; t.ts[s] = c.ts; t.te[s] = c.te; t.smp[s] = c.smp; t.gap[s] = c.gap; t.hold[s] = (uint8_t) c.hold; t.used[s] = 1;
+        t.retrig[s] = (uint8_t) c.retrig; t.ts[s] = c.ts; t.te[s] = c.te; t.smp[s] = c.smp; t.gap[s] = c.gap; t.hold[s] = (uint8_t) c.hold; t.detune[s] = c.det; t.used[s] = 1;
     }
     void trig (int s, int force = 1) { dsp->pushCommand ({ Command::Trig, s, force, ++cseq }); }
     void render (std::vector<float>& L, std::vector<float>& R, int frames, std::vector<MidiEvent> midi = {})
@@ -177,6 +177,38 @@ int main (int argc, char** argv)
       r.render (L, R, 4096); r.dsp->pads.gap[0] = 0.5f; r.render (L, R, 8192); const float q = L[8000];
       r.dsp->pads.gap[0] = 0; r.render (L, R, 8192); float mx = 0; for (float s : L) mx = std::max (mx, s);
       ok (q == 0 && mx > 0.3f, "gap: tiny region at +36 st"); }
+    // Detune: a new pitch at every repetition and every start, around the pad's
+    for (int mode = 0; mode < 4; ++mode)   // free, Major scale, crossfade without gap, one-shots
+    {
+        // a ramp: its slope is the playback rate
+        std::vector<float> ramp ((size_t) (iSR * 2)); for (size_t i = 0; i < ramp.size(); ++i) ramp[i] = (float) ((double) i / (2 * SR));
+        Rig r; if (mode == 1) { r.prm.pitchGrid = PitchGrid::Scale; r.prm.scale = 1; }
+        r.prm.loopXfade = mode == 2;
+        r.sample (1, ramp, {}, SR); Rig::PadCfg c; c.loop = mode != 3; c.ts = 0.4f; c.te = 0.5f; c.det = 5; c.gap = mode < 2 ? 0.05f : 0; r.pad (0, c);
+        std::vector<double> st;
+        auto slopes = [&]   // semitones of every stretch of constant slope
+        {
+            const double unit = kSqrtHalf / (2 * SR);
+            int run = 0;
+            for (size_t i = 400; i + 400 < L.size(); i += 200)
+            {
+                const double a = (L[i + 200] - L[i]) / 200 / unit, b = (L[i + 100] - L[i]) / 100 / unit;
+                const bool flat = a > 0.3 && std::abs (a - b) < 0.02;
+                if (flat && ++run == 2) st.push_back (12 * std::log2 (a));
+                if (! flat) run = 0;
+            }
+        };
+        if (mode == 3) for (int k = 0; k < 40; ++k) { r.trig (0); r.render (L, R, iSR / 2); slopes(); }
+        else { r.trig (0); r.render (L, R, iSR * 12); slopes(); }
+        double lo = 99, hi = -99, sum = 0; bool inKey = true;
+        for (double x : st) { lo = std::min (lo, x); hi = std::max (hi, x); sum += x; inKey &= std::abs (x - snapToScale (x, 1, -12, 12)) < 0.2; }
+        const char* names[] = { "gap", "Major scale", "crossfade, no gap", "one-shots" };
+        ok (st.size() >= 30 && lo > -5.3 && hi < 5.3 && hi - lo > 6 && std::abs (sum / (double) st.size()) < 1.8 && (mode != 1 || inKey),
+            std::string ("detune +/-5 st: a new pitch each time (") + names[mode] + ")", std::to_string (st.size()) + " notes, " + std::to_string (lo) + " to " + std::to_string (hi));
+    }
+    { Rig r; r.sample (1, sine (441, SR, 2), {}, SR); Rig::PadCfg c; c.loop = 1; c.det = 12; r.pad (0, c); r.trig (0); r.render (L, R, iSR / 10);
+      r.dsp->pads.detune[0] = 0; r.render (L, R, iSR / 5); r.render (L, R, iSR);
+      ok (approx (zc (L, 0, iSR), 441, 2), "detune turned off while it loops: back to the pad's pitch", std::to_string (zc (L, 0, iSR)) + " Hz"); }
     // Momentary: the note off stops it; other pads ignore the note off
     { Rig r; r.sample (1, dc (0.5f, iSR), {}, SR); Rig::PadCfg c; c.loop = 1; r.pad (1, c); c.hold = 1; r.pad (0, c); c.loop = 0; r.pad (2, c);
       for (int i = 0; i < 3; ++i) r.dsp->order[i] = i;

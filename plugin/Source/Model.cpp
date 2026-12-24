@@ -234,6 +234,7 @@ void Model::padChanged (Pad& p)
     t.retrig[s].store (p.retrigger ? 1 : 0, relaxed);
     t.hold[s].store (p.momentary ? 1 : 0, relaxed);
     t.gap[s].store (p.loopGap, relaxed);
+    t.detune[s].store (p.detune, relaxed);
     t.ts[s].store (p.trimStart, relaxed);
     t.te[s].store (p.trimEnd, relaxed);
     t.smp[s].store (item != nullptr ? item->dspSlot : -1, relaxed);
@@ -1124,6 +1125,7 @@ var Model::toSessionJson() const
         if (p.lockPan != p.lockPitch) o->setProperty (p.lockPan ? "lockPan" : "lockPitch", true);
         if (p.momentary) o->setProperty ("momentary", true);
         if (p.loopGap > 0) o->setProperty ("loopGap", r4 (p.loopGap));
+        if (p.detune > 0) o->setProperty ("detune", r4 (p.detune));
         if (p.muted) o->setProperty ("muted", true);
         o->setProperty ("trimStart", r4 (p.trimStart));
         o->setProperty ("trimEnd", r4 (p.trimEnd));
@@ -1193,6 +1195,7 @@ void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing
         p.lockPan = (bool) v["locked"] || (bool) v["lockPan"];
         p.lockPitch = (bool) v["locked"] || (bool) v["lockPitch"];
         p.momentary = (bool) v["momentary"];
+        p.detune = (float) clampNum (v["detune"], 0, DETUNE_MAX_ST, 0);
         p.loopGap = (float) clampNum (v["loopGap"], 0, LOOP_GAP_MAX_S, 0);
         p.muted = (bool) v["muted"];
         p.trimStart = ts; p.trimEnd = te;

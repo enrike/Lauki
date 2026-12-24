@@ -287,6 +287,24 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     };
     for (auto* c : std::initializer_list<Component*> { &gapLbl, &gapValue, &gapSlider }) addAndMakeVisible (c);
 
+    styleLabel (detLbl, 11, false, Pal::text2);
+    detLbl.setTooltip ("Random detune, up to +/- 12 st around the pad's pitch: a new one every time it starts and at every "
+                       "repetition of a loop. With the Scale and Harmonic grids it jumps between their notes. Double-click: off");
+    detLbl.setInterceptsMouseClicks (true, false);
+    styleLabel (detValue, 10, false, Pal::text2, true);
+    detValue.setJustificationType (Justification::centredRight);
+    detSlider.setRange (0.0, DETUNE_MAX_ST, 0.01);
+    detSlider.setSkewFactorFromMidPoint (1.0);   // half of it for the first semitone
+    detSlider.setDoubleClickReturnValue (true, 0.0);
+    detSlider.setTooltip (detLbl.getTooltip());
+    detSlider.onValueChange = [this]
+    {
+        if (updating) return;
+        const float st = (float) detSlider.getValue();
+        applyToTargets ([st] (Pad& p) { p.detune = st; });
+    };
+    for (auto* c : std::initializer_list<Component*> { &detLbl, &detValue, &detSlider }) addAndMakeVisible (c);
+
     auto initRow = [this] (ToggleRow& r, const String& name, const String& tip)
     {
         r.name.setText (name, dontSendNotification);
@@ -310,7 +328,8 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     axisLbl.setInterceptsMouseClicks (true, false);
     addAndMakeVisible (axisLbl);
     addAndMakeVisible (axisToggle);
-    loopRow.pill.setVisible (false);   // its place is for the Gap
+    loopRow.pill.setVisible (false);   // their places are for the Gap and the Detune
+    revRow.pill.setVisible (false);
     momentRow.pill.setVisible (false);
     muteRow.pill.setVisible (false);   // MUTED / LOCKED show in the title row instead
     lockRow.pill.setVisible (false);
@@ -625,7 +644,7 @@ void InspectorContent::syncFromModel()
     lastPadState = -1;
     for (auto* c : std::initializer_list<Component*> { &sampleLbl, &sampleBox, &volLbl, &volSlider, &volValue,
                                                        &muteRow.seg, &retrigRow.seg, &revRow.seg, &loopRow.seg, &lockRow.seg,
-                                                       &momentRow.seg, &axisToggle, &gapLbl, &gapSlider, &gapValue })
+                                                       &momentRow.seg, &axisToggle, &gapLbl, &gapSlider, &gapValue, &detLbl, &detSlider, &detValue })
         c->setEnabled (! targets.empty());
     // Region needs one waveform: off when none is selected; Kill Pad never acts on all because nothing is selected
     const bool hasSel = ! model.selectedIds.empty();
@@ -679,6 +698,10 @@ void InspectorContent::syncFromModel()
         auto axis = [&] (auto get) { return ! same (get) ? AxisToggle::Mixed : get (*targets.front()) ? AxisToggle::On : AxisToggle::Off; };
         axisToggle.set (axis ([] (const Pad& p) { return p.lockPan; }), axis ([] (const Pad& p) { return p.lockPitch; }));
         setSeg (momentRow, [] (const Pad& p) { return p.momentary; });
+        const float det = targets.front()->detune;
+        detSlider.setValue (det, dontSendNotification);
+        detValue.setText (! same ([] (const Pad& p) { return p.detune; }) ? String ("mixed")
+                          : det <= 0 ? String ("off") : String::fromUTF8 ("\xc2\xb1") + String (det, det < 9.995f ? 2 : 1), dontSendNotification);
         const float gap = targets.front()->loopGap;
         gapSlider.setValue (gap, dontSendNotification);
         gapValue.setText (! same ([] (const Pad& p) { return p.loopGap; }) ? String ("mixed")
@@ -691,7 +714,6 @@ void InspectorContent::syncFromModel()
             r.pill.set (v ? onT : offT, v ? onK : Badge::Grey);
         };
         pill (retrigRow, [] (const Pad& p) { return p.retrigger; }, "RETRIGGER ON", "RETRIGGER OFF", Badge::Blue);
-        pill (revRow, [] (const Pad& p) { return p.reverse; }, String::fromUTF8 ("REVERSE \xe2\x97\x80"), String::fromUTF8 ("NORMAL \xe2\x96\xb6"), Badge::Violet);
     }
     animRow.seg.setOn (model.padAnimation);
     bgBtn.setTooltip ("Field colour #" + model.background.toDisplayString (false).toLowerCase() + ". Click to change it");
@@ -895,14 +917,17 @@ void InspectorContent::resized()
         y += rowH;
     };
     y -= 2;
-    row (retrigRow, false); row (revRow, true); row (loopRow, true);
+    // Reverse | Detune | switch, Loop | Gap (only for loops) | switch
+    auto sliderInRow = [&] (ToggleRow& tr, Label& name, int nameW, Label& value, Slider& slider)
     {
-        // Loop | Gap (only for loops) | switch
-        auto r = Rectangle<int> (loopRow.name.getRight() + 8, y - rowH + 2, 0, 20).withRight (loopRow.seg.getX() - 6);
-        gapLbl.setBounds (r.removeFromLeft (25));
-        gapValue.setBounds (r.removeFromRight (42));
-        gapSlider.setBounds (r);
-    }
+        auto r = Rectangle<int> (tr.name.getRight() + 8, tr.seg.getY(), 0, 20).withRight (tr.seg.getX() - 6);
+        name.setBounds (r.removeFromLeft (nameW));
+        value.setBounds (r.removeFromRight (42));
+        slider.setBounds (r);
+    };
+    row (retrigRow, false); row (revRow, true); row (loopRow, true);
+    sliderInRow (revRow, detLbl, 36, detValue, detSlider);
+    sliderInRow (loopRow, gapLbl, 25, gapValue, gapSlider);
     {
         // Mute | Lock share one line (ixi-juce-guide §3): two halves, 18 apart, label left and switch right, no pill
         separators.push_back (y);

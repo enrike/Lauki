@@ -76,6 +76,7 @@ struct Pad
     bool lockPan = false, lockPitch = false;   // Lock = both
     bool momentary = false;         // sounds only while pressed (or while its MIDI note is held)
     float loopGap = 0;              // seconds of silence after each repetition of a loop
+    float detune = 0;               // random detune, +/- semitones, new at every start and every repetition
     bool locked() const { return lockPan && lockPitch; }
     void setLocked (bool on) { lockPan = lockPitch = on; }
     float trimStart = 0, trimEnd = 1;

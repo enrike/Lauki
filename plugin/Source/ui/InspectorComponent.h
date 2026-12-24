@@ -105,6 +105,8 @@ private:
     Badge loopingTag, reverseTag, mutedTag, lockedTag, sourceBadge;   // MUTED / LOCKED: in the title row (Mute | Lock share one line)
     juce::Label gapLbl { {}, "Gap" }, gapValue;
     juce::Slider gapSlider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+    juce::Label detLbl { {}, "Detune" }, detValue;
+    juce::Slider detSlider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::Label sampleLbl { {}, "Sample" }, regionLbl { {}, "Region (Start / End)" };
     juce::ComboBox sampleBox;
     juce::TextButton fullBtn { "Full" };
