@@ -145,6 +145,7 @@ static void badgeColours (Badge::Kind k, Colour& fill, Colour& line, Colour& txt
         case Badge::Green:  txt = Colour (0xff065f46); fill = Colour (0xffd1fae5); line = Colour (0xff6ee7b7); break;
         case Badge::Amber:  txt = Colour (0xff92400e); fill = Colour (0xfffef3c7); line = Colour (0xfffcd34d); break;
         case Badge::Red:    txt = Colour (0xff9f1239); fill = Colour (0xffffe4e6); line = Colour (0xfffda4af); break;
+        case Badge::AmberSolid: txt = Colours::white; fill = Colour (0xffd97706); line = Colour (0xffd97706); break;
         case Badge::Grey: default: txt = Pal::muted; fill = Pal::slate100; line = Pal::borderLt; break;
     }
 }
@@ -177,6 +178,13 @@ void SegToggle::paint (Graphics& g)
     auto inner = r.reduced (2.0f);
     auto offR = inner.removeFromLeft (inner.getWidth() * 0.5f), onR = inner;
     g.setFont (monoFont (10.0f));   // as ixi::ui::SegmentedToggle: no bold
+    if (mixed)
+    {
+        g.setColour (Pal::muted);
+        g.drawText ("OFF", offR, Justification::centred);
+        g.drawText ("ON", onR, Justification::centred);
+        return;
+    }
     if (on) { g.setColour (onCol); g.fillRoundedRectangle (onR, 2.0f); }
     else
     {
@@ -190,8 +198,9 @@ void SegToggle::paint (Graphics& g)
 void SegToggle::mouseDown (const MouseEvent& e)
 {
     const bool v = e.x >= getWidth() / 2;
-    if (v == on) return;
+    if (v == on && ! mixed) return;
     on = v;
+    mixed = false;
     repaint();
     if (onChange) onChange (on);
 }

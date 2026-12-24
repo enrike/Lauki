@@ -67,7 +67,7 @@ public:
 class Badge : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    enum Kind { Grey, Blue, Violet, Green, Amber, Red };
+    enum Kind { Grey, Blue, Violet, Green, Amber, Red, AmberSolid };
     void set (const juce::String& t, Kind k)
     {
         if (t == text && k == kind) return;
@@ -87,14 +87,15 @@ class SegToggle : public juce::Component
 {
 public:
     explicit SegToggle (juce::Colour onColour) : onCol (onColour) {}
-    void setOn (bool v) { if (v != on) { on = v; repaint(); } }
+    void setOn (bool v) { if (v != on || mixed) { on = v; mixed = false; repaint(); } }
+    void setMixed() { if (! mixed) { mixed = true; repaint(); } }   // items differ: neither side lit, a click sets them all
     bool isOn() const { return on; }
     std::function<void (bool)> onChange;
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
 private:
     juce::Colour onCol;
-    bool on = false;
+    bool on = false, mixed = false;
 };
 
 } // namespace lauki

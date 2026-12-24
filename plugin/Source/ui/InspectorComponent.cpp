@@ -234,13 +234,14 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     styleLabel (volValue, 10, false, Pal::text2, true);
     volValue.setJustificationType (Justification::centredRight);
     volSlider.setRange (-60.0, 6.0, 0.1);
-    volSlider.setDoubleClickReturnValue (true, -1.4);
+    // several pads: the slider shows the loudest and moves them all keeping their differences in dB;
+    // double-click puts them all back to the default (mouseDoubleClick)
+    volSlider.addMouseListener (this, false);
     volSlider.onValueChange = [this]
     {
         volValue.setText (formatDb ((float) volSlider.getValue()), dontSendNotification);
         if (updating) return;
-        const float v = (float) volSlider.getValue();
-        applyToTargets ([v] (Pad& p) { p.volumeDb = v; });
+        applyRelativeVolume ((float) volSlider.getValue());
     };
     for (auto* c : std::initializer_list<Component*> { &volLbl, &volValue, &volSlider }) addAndMakeVisible (c);
 
@@ -264,13 +265,13 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     muteRow.seg.onChange = [this] (bool on)
     {
         std::vector<int> ids;
-        for (auto* p : model.targetPads()) ids.push_back (p->id);
+        for (auto* p : model.cardTargets()) ids.push_back (p->id);
         model.setPadsMuted (ids, on);
         syncFromModel();
     };
     retrigRow.seg.onChange = [this] (bool on) { applyToTargets ([on] (Pad& p) { p.retrigger = on; }); };
-    revRow.seg.onChange = [this] (bool on) { for (auto* p : model.targetPads()) model.setPadReverse (*p, on); syncFromModel(); };
-    loopRow.seg.onChange = [this] (bool on) { for (auto* p : model.targetPads()) model.setPadLoop (*p, on); syncFromModel(); };
+    revRow.seg.onChange = [this] (bool on) { for (auto* p : model.cardTargets()) model.setPadReverse (*p, on); syncFromModel(); };
+    loopRow.seg.onChange = [this] (bool on) { for (auto* p : model.cardTargets()) model.setPadLoop (*p, on); syncFromModel(); };
     lockRow.seg.onChange = [this] (bool on) { applyToTargets ([on] (Pad& p) { p.locked = on; }); };
 
     // Pad Control
@@ -487,7 +488,7 @@ void InspectorContent::setParam (const char* id, float v)
 void InspectorContent::applyToTargets (std::function<void (Pad&)> fn)
 {
     std::vector<int> ids;
-    for (auto* p : model.targetPads()) { fn (*p); ids.push_back (p->id); }
+    for (auto* p : model.cardTargets()) { fn (*p); ids.push_back (p->id); }
     if (ids.empty()) return;
     model.padsChanged (ids);
     syncFromModel();
@@ -557,40 +558,75 @@ void InspectorContent::syncParams()
 void InspectorContent::syncFromModel()
 {
     const ScopedValueSetter<bool> svs (updating, true);
-    Pad* pad = model.selectedPad();
-    const auto targets = model.targetPads();
-    if (pad == nullptr)
+    // The Pad card acts on the selected pads, or on all of them when none is selected (ixi-juce-guide §3)
+    const auto targets = model.cardTargets();
+    const bool all = model.cardActsOnAll();
+    Pad* pad = targets.size() == 1 ? targets.front() : nullptr;   // one pad: its own values and state badges
+    padCardAll = all;
+    multiLabel.setText ({}, dontSendNotification);
+    lastPadState = -1;
+    for (auto* c : std::initializer_list<Component*> { &sampleLbl, &sampleBox, &volLbl, &volSlider, &volValue,
+                                                       &muteRow.seg, &retrigRow.seg, &revRow.seg, &loopRow.seg, &lockRow.seg })
+        c->setEnabled (! targets.empty());
+    // Region needs one waveform: off when none is selected; Kill Pad never acts on all because nothing is selected
+    const bool hasSel = ! model.selectedIds.empty();
+    for (auto* c : std::initializer_list<Component*> { &region, &fullBtn, &regionLbl }) c->setEnabled (hasSel);
+    killBtn.setEnabled (hasSel);
+    if (targets.empty())
     {
-        padTitle.setText ("PAD #-", dontSendNotification);
-        multiLabel.setText ({}, dontSendNotification);
+        padTitle.setText ("PAD", dontSendNotification);
         loopingTag.setVisible (false); reverseTag.setVisible (false); mutedTag.setVisible (false); lockedTag.setVisible (false);
-        sourceBadge.set ("No pad", Badge::Grey);
+        sourceBadge.set ("No pads", Badge::Grey);
         sampleBox.setSelectedId (1, dontSendNotification);
         region.setData (nullptr, 0, 1);
         updateTrimLabels (nullptr);
-        lastPadState = -1;
     }
     else
     {
-        padTitle.setText ("PAD #" + String (model.padIndex (pad->id)), dontSendNotification);
-        multiLabel.setText (targets.size() > 1 ? "(+" + String ((int) targets.size() - 1) + " sel.)" : String(), dontSendNotification);
-        const SampleItem* s = model.getSample (pad->sampleId);
-        if (s != nullptr) sourceBadge.set (String (s->duration, 2) + "s", Badge::Blue);
-        else sourceBadge.set (pad->pending ? "Missing: " + pad->pending->name.substring (0, 18) : "No sample", Badge::Amber);
-        sampleBox.setSelectedId (s != nullptr ? s->id + 1 : 1, dontSendNotification);
-        region.setData (s, pad->trimStart, pad->trimEnd);
-        updateTrimLabels (pad);
-        volSlider.setValue (pad->volumeDb, dontSendNotification);
-        volValue.setText (formatDb (pad->volumeDb), dontSendNotification);
-        muteRow.seg.setOn (pad->muted);
-        retrigRow.seg.setOn (pad->retrigger);
-        retrigRow.pill.set (pad->retrigger ? "RETRIGGER ON" : "RETRIGGER OFF", pad->retrigger ? Badge::Blue : Badge::Grey);
-        revRow.seg.setOn (pad->reverse);
-        revRow.pill.set (pad->reverse ? String::fromUTF8 ("REVERSE \xe2\x97\x80") : String::fromUTF8 ("NORMAL \xe2\x96\xb6"), pad->reverse ? Badge::Violet : Badge::Grey);
-        loopRow.seg.setOn (pad->loop);
-        loopRow.pill.set (pad->loop ? "LOOP ON" : "ONE-SHOT", pad->loop ? Badge::Amber : Badge::Grey);
-        lockRow.seg.setOn (pad->locked);
-        lastPadState = -1;
+        if (pad != nullptr && ! all)
+        {
+            padTitle.setText ("PAD #" + String (model.padIndex (pad->id)), dontSendNotification);
+            const SampleItem* s = model.getSample (pad->sampleId);
+            if (s != nullptr) sourceBadge.set (s->name.substring (0, 22) + " " + String (s->duration, 2) + "s", Badge::Blue);
+            else sourceBadge.set (pad->pending ? "Missing: " + pad->pending->name.substring (0, 18) : "No sample", Badge::Amber);
+        }
+        else
+        {
+            padTitle.setText ("PADS", dontSendNotification);
+            sourceBadge.set (all ? String ("ALL PADS") : String ((int) targets.size()) + " PADS", all ? Badge::AmberSolid : Badge::Blue);
+        }
+        // the values: the same in every target, or "mixed"
+        auto same = [&targets] (auto get) { for (auto* p : targets) if (get (*p) != get (*targets.front())) return false; return true; };
+        const bool sameSample = same ([] (const Pad& p) { return p.sampleId; });
+        const SampleItem* s = model.getSample (targets.front()->sampleId);
+        sampleBox.setSelectedId (sameSample && s != nullptr ? s->id + 1 : 1, dontSendNotification);
+        // Region: the primary pad's waveform (one pad, or the selection's main one)
+        Pad* regionPad = pad != nullptr ? pad : model.selectedPad();
+        if (! hasSel || regionPad == nullptr) { region.setData (nullptr, 0, 1); updateTrimLabels (nullptr); }
+        else { region.setData (model.getSample (regionPad->sampleId), regionPad->trimStart, regionPad->trimEnd); updateTrimLabels (regionPad); }
+        float vmax = -60.0f;
+        for (auto* p : targets) vmax = std::max (vmax, p->volumeDb);
+        volSlider.setValue (vmax, dontSendNotification);
+        volValue.setText (formatDb (vmax), dontSendNotification);
+        auto setSeg = [&] (ToggleRow& r, auto get)
+        {
+            if (same (get)) r.seg.setOn (get (*targets.front())); else r.seg.setMixed();
+        };
+        setSeg (muteRow, [] (const Pad& p) { return p.muted; });
+        setSeg (retrigRow, [] (const Pad& p) { return p.retrigger; });
+        setSeg (revRow, [] (const Pad& p) { return p.reverse; });
+        setSeg (loopRow, [] (const Pad& p) { return p.loop; });
+        setSeg (lockRow, [] (const Pad& p) { return p.locked; });
+        // the pills say the state of one pad, or "MIXED"
+        auto pill = [&] (ToggleRow& r, auto get, const String& onT, const String& offT, Badge::Kind onK)
+        {
+            if (! same (get)) { r.pill.set ("MIXED", Badge::Grey); return; }
+            const bool v = get (*targets.front());
+            r.pill.set (v ? onT : offT, v ? onK : Badge::Grey);
+        };
+        pill (retrigRow, [] (const Pad& p) { return p.retrigger; }, "RETRIGGER ON", "RETRIGGER OFF", Badge::Blue);
+        pill (revRow, [] (const Pad& p) { return p.reverse; }, String::fromUTF8 ("REVERSE \xe2\x97\x80"), String::fromUTF8 ("NORMAL \xe2\x96\xb6"), Badge::Violet);
+        pill (loopRow, [] (const Pad& p) { return p.loop; }, "LOOP ON", "ONE-SHOT", Badge::Amber);
     }
     animRow.seg.setOn (model.padAnimation);
     bgBtn.setTooltip ("Field colour #" + model.background.toDisplayString (false).toLowerCase() + ". Click to change it");
@@ -601,8 +637,19 @@ void InspectorContent::syncFromModel()
     repaint();
 }
 
+void InspectorContent::applyRelativeVolume (float shown)
+{
+    model.setCardVolume (shown);
+    syncFromModel();
+}
+
 void InspectorContent::mouseDoubleClick (const MouseEvent& e)
 {
+    if (e.eventComponent == &volSlider)
+    {
+        applyToTargets ([] (Pad& p) { p.volumeDb = -1.4f; });
+        return;
+    }
     if (e.eventComponent != &pitchRange) return;
     setParam ("pitchMin", -12.0f);
     setParam ("pitchMax", 12.0f);
@@ -674,7 +721,8 @@ void InspectorContent::tick()
         }
     }
 
-    Pad* pad = model.selectedPad();
+    const auto ct = model.cardTargets();
+    Pad* pad = ct.size() == 1 && ! model.cardActsOnAll() ? ct.front() : nullptr;   // state badges: one pad only
     const bool looping = pad != nullptr && model.isPadLooping (pad->id);
     const int state = pad == nullptr ? 0 : (looping ? 1 : (pad->loop ? 2 : 3)) + (pad->reverse ? 10 : 0)
                                               + (pad->muted ? 100 : 0) + (pad->locked ? 1000 : 0);
@@ -691,10 +739,13 @@ void InspectorContent::tick()
 
 void InspectorContent::paint (Graphics& g)
 {
-    for (auto& c : cards)
+    for (size_t i = 0; i < cards.size(); ++i)
     {
-        g.setColour (Colours::white); g.fillRoundedRectangle (c.toFloat(), 4.0f);
-        g.setColour (Pal::border); g.drawRoundedRectangle (c.toFloat().reduced (0.5f), 4.0f, 1.0f);
+        const auto c = cards[i].toFloat();
+        const bool amber = i == 0 && padCardAll;   // the Pad card acts on every pad: seen before touching anything
+        g.setColour (amber ? Colour (0xfffffbeb) : Colours::white); g.fillRoundedRectangle (c, 4.0f);
+        g.setColour (amber ? Colour (0xffd97706) : Pal::border);
+        g.drawRoundedRectangle (c.reduced (amber ? 1.0f : 0.5f), 4.0f, amber ? 2.0f : 1.0f);
     }
     g.setColour (Pal::sep);
     for (const int y : separators)   // the x comes from the card that contains the separator

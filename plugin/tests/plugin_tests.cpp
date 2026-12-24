@@ -682,6 +682,32 @@ struct Runner : private Timer
                     m.stopAll(); render (4, *proc);
 
                     const int i1 = m.pads[1].id, i2 = m.pads[2].id, i3 = m.pads[3].id, i5 = m.pads[5].id;
+                    // The Pad card acts on the selection, or on every pad when none is selected (guide §3)
+                    {
+                        m.setSelection ({}, -1);
+                        check (m.cardActsOnAll() && m.cardTargets().size() == m.pads.size(), "none selected: the card acts on ALL PADS");
+                        m.setSelection ({ i1, i2, i3 }, i2);
+                        check (! m.cardActsOnAll() && m.cardTargets().size() == 3, "3 selected: the card acts on 3 pads");
+                        m.pads[1].volumeDb = 0; m.pads[2].volumeDb = -6; m.pads[3].volumeDb = -12;
+                        m.padsChanged ({ i1, i2, i3 });
+                        m.setCardVolume (-3);
+                        const bool kept = m.pads[1].volumeDb == -3 && m.pads[2].volumeDb == -9 && m.pads[3].volumeDb == -15;
+                        m.setCardVolume (-55);   // pad 3 stops at -60...
+                        const bool floor = m.pads[3].volumeDb == -60;
+                        m.setCardVolume (0);     // ...and comes back to its place
+                        check (kept && floor && m.pads[1].volumeDb == 0 && m.pads[2].volumeDb == -6 && m.pads[3].volumeDb == -12,
+                               "relative volume keeps the mix, and pads that reached -60 dB come back");
+                        m.setSelection ({}, -1);
+                        toasts.last.clear(); m.addListener (&toasts);
+                        m.assignSampleToTargets (m.library[1]->id);
+                        bool allGot = true; for (auto& p : m.pads) allGot &= p.sampleId == m.library[1]->id;
+                        check (allGot && toasts.last.contains ("all "), "Sample menu with none selected: every pad: " + toasts.last);
+                        m.removeListener (&toasts);
+                        const auto n = m.pads.size();
+                        m.deleteSelectedPads();
+                        check (m.pads.size() == n, "Kill Pad with none selected deletes nothing");
+                        m.stopAll(); render (4, *proc);
+                    }
                     m.setSelection ({ i1, i2, i3 }, i2);
                     const auto t = m.soundTargets (i2);
                     check (t.size() == 3 && m.soundTargets (i5) == std::vector<int> { i5 }, "sound targets: the selection when the pad is in it, else the pad alone");
@@ -740,6 +766,17 @@ struct Runner : private Timer
                             if (c->isVisible()) { ++visibleIn; arenaFull += c->getBounds() == ed->getLocalBounds() ? 1 : 0; }
                         check (ed->isFullScreenMode() && visibleIn < visibleBefore && arenaFull >= 1, "V: full screen, only the arena (bar and panel hidden)");
                         snapshot ("editor_fullscreen.png");
+                        {   // the Pad card on ALL PADS (amber), then on 3 pads with mixed switches
+                            const auto selBefore = m.selectedIds; const int primBefore = m.selectedPadId;
+                            ed->keyPressed (KeyPress (KeyPress::escapeKey));
+                            m.setSelection ({}, -1);
+                            snapshot ("editor_allpads.png");
+                            m.pads[4].reverse = true; m.padsChanged ({ m.pads[4].id });
+                            m.setSelection ({ m.pads[4].id, m.pads[5].id, m.pads[6].id }, m.pads[4].id);
+                            snapshot ("editor_3pads.png");
+                            m.setSelection (selBefore, primBefore);
+                            ed->keyPressed (KeyPress ('v', ModifierKeys(), 'v'));
+                        }
                         ed->keyPressed (KeyPress (KeyPress::escapeKey));
                         check (! ed->isFullScreenMode() && m.isPadLooping (lp.id), "first Esc leaves full screen and the loop goes on");
                         ed->keyPressed (KeyPress (KeyPress::F11Key));
