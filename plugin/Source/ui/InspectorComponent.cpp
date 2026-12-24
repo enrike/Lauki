@@ -432,34 +432,14 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
 
     // Sessions and Settings cards
 
-    styleLabel (sessionLbl, 11, false, Pal::text2);
-    sessionLbl.setTooltip ("Everything: global settings, every pad and the samples used (found by their path, or next to the .json file)");
-    addAndMakeVisible (sessionLbl);
-    setBtnStyle (saveSessBtn, BtnStyle::SmallDark);
-    setBtnStyle (loadSessBtn, BtnStyle::Small);
-    saveSessBtn.setTooltip ("Save the session (settings and loaded samples) to a JSON file");
-    loadSessBtn.setTooltip ("Import Lauki JSON session(s): select one or several files");
-    saveSessBtn.onClick = [this] { if (onSaveSession) onSaveSession(); };
-    loadSessBtn.onClick = [this] { if (onLoadSession) onLoadSession(); };
-    addAndMakeVisible (saveSessBtn);
-    addAndMakeVisible (loadSessBtn);
-    sessionBox.setTextWhenNothingSelected ("No sessions");
-    sessionBox.setTooltip ("Pick a session to load it (pick the current one again to go back to it)");
-    sessionBox.onChange = [this]
-    {
-        removeSessBtn.setEnabled (sessionBox.getSelectedItemIndex() >= 0);   // applySession does not rebuild the menu
-        if (updating) return;
-        model.applySession (sessionBox.getSelectedId() - 1);
-    };
-    sessionBox.onReselect = sessionBox.onChange;
-    addAndMakeVisible (sessionBox);
-    setBtnStyle (removeSessBtn, BtnStyle::SmallDanger);
-    removeSessBtn.setTooltip ("Remove the selected session from the list (its file is not deleted)");
-    removeSessBtn.onClick = [this] { model.removeSession (sessionBox.getSelectedId() - 1); };
-    addAndMakeVisible (removeSessBtn);
-    newSessBtn.setTooltip ("Start from scratch: empty pads and the default settings (the loaded samples, saved sessions and the list are kept)");
-    newSessBtn.onConfirm = [this] { model.newSession(); };
-    addAndMakeVisible (newSessBtn);
+    // the Session rows: the common SessionRow (ixi-juce-guide §5), copied unchanged
+    sessionRow.onSelect = [this] (int index) { model.applySession (index); };
+    sessionRow.onRemove = [this] (int index) { model.removeSession (index); };
+    sessionRow.onSave   = [this] { if (onSaveSession) onSaveSession(); };
+    sessionRow.onImport = [this] { if (onLoadSession) onLoadSession(); };
+    sessionRow.onNew    = [this] { model.newSession(); };
+    sessionRow.setNewSessionTooltip ("Start from scratch: empty pads and the default settings (the loaded samples, saved sessions and the list are kept)");
+    addAndMakeVisible (sessionRow);
     resetDefaultBtn.setTooltip ("Back to the default settings and pad layout (keeps the samples and the session list)");
     resetDefaultBtn.onConfirm = [this] { model.resetToDefault(); };
     addAndMakeVisible (resetDefaultBtn);
@@ -604,12 +584,7 @@ void InspectorContent::updateSampleButtons()
 void InspectorContent::rebuildSessions()
 {
     const ScopedValueSetter<bool> svs (updating, true);
-    sessionBox.clear (dontSendNotification);
-    for (size_t i = 0; i < model.sessions.size(); ++i) sessionBox.addItem (model.sessions[i].name, (int) i + 1);
-    // nothing is picked for you: "None selected" until a session is chosen
-    sessionBox.setTextWhenNothingSelected (model.sessions.empty() ? "No sessions" : "None selected");
-    if (model.activeSession >= 0) sessionBox.setSelectedId (model.activeSession + 1, dontSendNotification);
-    removeSessBtn.setEnabled (sessionBox.getSelectedItemIndex() >= 0);
+    sessionRow.setSessions (model.sessionStore.displayNames(), model.activeSession());
     updateFoldTags();
 }
 
@@ -825,9 +800,9 @@ void InspectorContent::mouseMove (const MouseEvent& e)
 void InspectorContent::updateFoldTags()
 {
     // SESSIONS: the session's name (no .json); SETTINGS: the scale or the grid, none when Off. Only while closed.
-    String sess = model.sessions.empty() ? "No sessions"
-                : (model.activeSession >= 0 && model.activeSession < (int) model.sessions.size()
-                     ? model.sessions[(size_t) model.activeSession].name.upToLastOccurrenceOf (".json", false, true) : String ("None selected"));
+    const auto names = model.sessionStore.displayNames();
+    const int active = model.activeSession();
+    String sess = names.isEmpty() ? "No sessions" : (active >= 0 ? names[active] : String ("None selected"));
     if (sess.length() > 24) sess = sess.substring (0, 23) + String::fromUTF8 ("\xe2\x80\xa6");
     sessTag.set (sess, Badge::Grey);
     sessTag.setVisible (model.foldSessions);
@@ -1162,24 +1137,11 @@ void InspectorContent::resized()
     }
     y += 14 + 6;
     {
-        // same layout as Slicer: Session | menu | x | Save | Import, then new session / reset to default
-        auto sessRow = Rectangle<int> (ix, y, iw, 22);
-        const int lblW = GlyphArrangement::getStringWidthInt (sessionLbl.getFont(), sessionLbl.getText()) + 2;
-        sessionLbl.setBounds (sessRow.removeFromLeft (lblW));
-        loadSessBtn.setBounds (sessRow.removeFromRight (50));
-        sessRow.removeFromRight (6);
-        saveSessBtn.setBounds (sessRow.removeFromRight (40));
-        sessRow.removeFromRight (6);
-        removeSessBtn.setBounds (sessRow.removeFromRight (22));
-        sessRow.removeFromRight (6);
-        sessRow.removeFromLeft (6);
-        sessionBox.setBounds (sessRow);
-        y += 22 + 3;
-        newSessBtn.setBounds (ix, y, 84, 20);
-        y += 20;
+        sessionRow.setBounds (ix, y, iw, ixi::SessionRow::idealHeight);
+        y += ixi::SessionRow::idealHeight;
     }
     y += cardPad - 2;
-    foldCard (1, model.foldSessions, { &sessionLbl, &sessionBox, &removeSessBtn, &saveSessBtn, &loadSessBtn, &newSessBtn }, sepsAt, top);
+    foldCard (1, model.foldSessions, { &sessionRow }, sepsAt, top);
     cards.push_back ({ x0, top, cw, y - top });
     y += cardGap;
 

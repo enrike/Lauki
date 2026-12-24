@@ -1,5 +1,5 @@
 #include "PluginEditor.h"
-#include "FullScreen.h"
+#include "ixi/standalone/FullScreen.h"
 
 #if JUCE_LINUX || JUCE_BSD
  #include <dlfcn.h>
@@ -494,35 +494,26 @@ void LaukiEditor::chooseSamples()
 
 void LaukiEditor::saveSession()
 {
-    const String name = proc.model.suggestedSessionName();
-    chooser = std::make_unique<FileChooser> ("Save session", File::getSpecialLocation (File::userDocumentsDirectory).getChildFile (name), "*.json");
+    // the common SessionStore dialogs (ixi-juce-guide §5): same names, filters and texts in every app
+    auto& m = proc.model;
     SafePointer<LaukiEditor> safe (this);
-    chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting,
-                          [safe] (const FileChooser& fc)
-                          {
-                              if (safe == nullptr) return;
-                              auto f = fc.getResult();
-                              if (f == File()) return;
-                              f = f.withFileExtension ("json");
-                              auto& m = safe->proc.model;
-                              const var data = m.toSessionJson();
-                              if (f.replaceWithText (JSON::toString (data)))
-                              {
-                                  m.addSavedSession (f, data);
-                                  m.notifyToast ("Session saved: " + f.getFileName());
-                              }
-                              else
-                                  m.notifyToast ("Could not write " + f.getFullPathName());
-                          });
+    m.sessionStore.saveWithDialog (chooser, sessionDir, m.sessionSampleName(), [safe] (const String& msg)
+    {
+        if (safe == nullptr) return;
+        safe->proc.model.notifySessions();
+        safe->proc.model.notifyToast (msg);
+    });
 }
 
 void LaukiEditor::loadSession()
 {
-    chooser = std::make_unique<FileChooser> ("Load session(s)", File::getSpecialLocation (File::userDocumentsDirectory), "*.json;*.JSON");
     SafePointer<LaukiEditor> safe (this);
-    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::canSelectMultipleItems,
-                          [safe] (const FileChooser& fc)
-                          {
-                              if (safe != nullptr && ! fc.getResults().isEmpty()) safe->proc.model.loadSessionFiles (fc.getResults());
-                          });
+    proc.model.sessionStore.importWithDialog (chooser, sessionDir, [safe] (int index, const String& msg)
+    {
+        if (safe == nullptr) return;
+        auto& m = safe->proc.model;
+        if (index >= 0) m.applySession (index);   // the first imported one is applied (its own toast says what it loaded)
+        m.notifySessions();
+        if (index < 0 || ! msg.startsWith ("Imported 1 session.") || msg.contains ("Not Lauki")) m.notifyToast (msg);
+    });
 }

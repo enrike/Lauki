@@ -1,10 +1,10 @@
-// Lauki — ComboBox that also reports choosing the item that is already selected
+// ixi template (from Lauki) — ComboBox that also reports choosing the item that is already selected
 // (JUCE's ComboBox stays silent then, so a session could not be reloaded after changing things).
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-namespace lauki
+namespace ixi
 {
 
 class ReselectComboBox : public juce::ComboBox
@@ -53,4 +53,4 @@ public:
     }
 };
 
-} // namespace lauki
+} // namespace ixi

@@ -50,13 +50,15 @@ set(LAUKI_SOURCES
     plugin/Source/SampleRecorder.cpp
     plugin/Source/PluginProcessor.cpp
     plugin/Source/PluginEditor.cpp
-    plugin/Source/FullScreen.cpp
+    plugin/Source/ixi/standalone/FullScreen.cpp
     plugin/Source/ui/LaukiLookAndFeel.cpp
     plugin/Source/ui/ArenaComponent.cpp
     plugin/Source/ui/InspectorComponent.cpp
     plugin/Source/ui/TopBar.cpp)
 # own Standalone app (Options menu = Audio/MIDI Settings only); compiles to nothing outside the Standalone
 target_sources(Lauki PRIVATE ${LAUKI_SOURCES} plugin/Source/StandaloneApp.cpp)
+# JuceHeader.h: the files copied from ixi-juce-guide templates/ include it, and are kept identical to the guide
+juce_generate_juce_header(Lauki)
 
 juce_add_binary_data(LaukiAssets SOURCES plugin/Resources/ixi_logo.png)
 
@@ -101,6 +103,7 @@ if(LAUKI_BUILD_TESTS)
     target_sources(lauki_plugin_tests PRIVATE
         plugin/tests/plugin_tests.cpp
         ${LAUKI_SOURCES})
+    juce_generate_juce_header(lauki_plugin_tests)
     target_compile_definitions(lauki_plugin_tests PRIVATE ${LAUKI_DEFINITIONS} JUCE_STANDALONE_APPLICATION=1)
     target_link_libraries(lauki_plugin_tests PRIVATE LaukiAssets
         juce::juce_audio_utils juce::juce_audio_formats

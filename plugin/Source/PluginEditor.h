@@ -54,6 +54,7 @@ private:
     void chooseSamples();
     void saveSession();
     void loadSession();
+    juce::File sessionDir { juce::File::getSpecialLocation (juce::File::userDocumentsDirectory) };   // where Save / Import open
 
     LaukiProcessor& proc;
     lauki::LaukiLookAndFeel lnf;

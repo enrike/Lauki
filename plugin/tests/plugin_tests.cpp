@@ -5,7 +5,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
-#include "../Source/ui/ReselectComboBox.h"
+#include "../Source/ixi/ui/ReselectComboBox.h"
 #include "../Source/ui/ConfirmButton.h"
 
 using namespace juce;
@@ -325,7 +325,7 @@ struct Runner : private Timer
                            "sessions without \"app\" (or another case) are accepted");
                     String err;
                     check (! m.applySessionJson (obj (R"({"app":"Slicer","pads":[{"name":"x"}]})"), err), "applying a Slicer session fails: " + err);
-                    check (m.suggestedSessionName().startsWith ("lauki-"), "suggested session name " + m.suggestedSessionName());
+                    check (m.suggestedSessionName().startsWith ("lauki-") && m.suggestedSessionName().containsChar ('T'), "suggested session name (common format) " + m.suggestedSessionName());
                 }
                 // a session whose pad sample moved next to the .json, an unused library sample and a missing one
                 sessDir = dir.getChildFile ("sessions");
@@ -353,7 +353,7 @@ struct Runner : private Timer
                 for (auto& it : m.library) hasB |= File (it->path) == wavB;
                 check (hasB, "session: unused library sample loaded too");
                 check (m.pads[1].pending && m.pads[1].sampleId == 0, "session: missing sample stays pending");
-                check (m.sessions.size() == 1 && m.sessions[0].file == sessFile && m.activeSession == 0, "session listed in the menu with its file");
+                check (m.numSessions() == 1 && m.sessionStore.sessions.begin()->second.file == sessFile && m.activeSession() == 0, "session listed in the menu with its file");
                 // choosing it again: applied, nothing reloaded
                 toasts.last.clear();
                 check (m.applySession (0) && m.library.size() == 2, "re-applying the session does not reload its samples");
@@ -363,13 +363,38 @@ struct Runner : private Timer
                 proc->getStateInformation (st);
                 auto p3 = std::make_unique<LaukiProcessor>();
                 p3->setStateInformation (st.getData(), (int) st.getSize());
-                check (p3->model.sessions.size() == 1 && p3->model.sessions[0].file == sessFile && p3->model.activeSession == 0
-                           && p3->model.sessions[0].data["pads"].size() == 2,
+                check (p3->model.numSessions() == 1 && p3->model.sessionStore.sessions.begin()->second.file == sessFile && p3->model.activeSession() == 0
+                           && p3->model.sessionStore.sessions.begin()->second.data["pads"].size() == 2,
                        "session menu kept in the plugin state");
                 p3.reset();
+                {   // a state written by v0.3.2 (its own session code: a SESSIONS child) opens with the same list and selection
+                    ValueTree old ("MODEL");
+                    ValueTree ses ("SESSIONS");
+                    ses.setProperty ("active", 1, nullptr);
+                    const String js = JSON::toString (m.toSessionJson());
+                    for (auto nm : { "zeta", "alpha", "alpha" })   // in the order of loading; two with the same name
+                    {
+                        ValueTree t ("SESSION");
+                        t.setProperty ("name", nm, nullptr);
+                        t.setProperty ("file", sessDir.getChildFile (String (nm) + ".json").getFullPathName(), nullptr);
+                        t.setProperty ("json", js, nullptr);
+                        ses.appendChild (t, nullptr);
+                    }
+                    old.appendChild (ses, nullptr);
+                    LaukiProcessor p6;
+                    p6.model.fromValueTree (old);
+                    const auto names = p6.model.sessionStore.displayNames();
+                    check (names.size() == 3 && names.contains ("zeta") && names.contains ("alpha") && names.contains ("alpha (2)")
+                               && p6.model.activeSession() >= 0 && names[p6.model.activeSession()] == "alpha",
+                           "a v0.3.2 state opens with the same sessions and the same one selected: " + names.joinIntoString (", "));
+                    MemoryBlock mb6; p6.getStateInformation (mb6);
+                    LaukiProcessor p7; p7.setStateInformation (mb6.getData(), (int) mb6.getSize());
+                    check (p7.model.sessionStore.displayNames() == names && p7.model.activeSession() == p6.model.activeSession(),
+                           "written again in the common format, it reads back the same");
+                }
                 // saving adds it to the menu
                 m.addSavedSession (sessDir.getChildFile ("s2.json"), m.toSessionJson());
-                check (m.sessions.size() == 2 && m.activeSession == 1 && m.toSessionJson()["samples"].size() == 2,
+                check (m.numSessions() == 2 && m.activeSession() == 1 && m.toSessionJson()["samples"].size() == 2,
                        "saved session added to the menu, with the library samples");
                 // Reset to default
                 auto setP = [&] (const char* id, float v) { auto* prm = proc->apvts.getParameter (id); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
@@ -384,7 +409,7 @@ struct Runner : private Timer
                        "reset to default: parameters back to default");
                 check (m.background == Colours::white && m.pitchGrid() == lauki::PitchGrid::Off && m.scaleIndex() == lauki::kDefaultScale && std::abs (m.pads[0].x - slots[0].x) < 1e-5f,
                        "reset to default: settings and pad layout");
-                check (m.library.size() == 2 && m.sessions.size() == 2 && m.pads[0].sampleId > 0, "reset to default keeps samples, sessions and pad sounds");
+                check (m.library.size() == 2 && m.numSessions() == 2 && m.pads[0].sampleId > 0, "reset to default keeps samples, sessions and pad sounds");
                 // Pitch grid: sessions (native ids + the web version's snapToGrid), sounding pitch, plugin state
                 {
                     using lauki::PitchGrid;
@@ -417,7 +442,7 @@ struct Runner : private Timer
                     m.setPitchGrid (PitchGrid::Off); m.setScale (lauki::kDefaultScale);
                 }
                 // the session menu reloads the current entry when it is chosen again
-                lauki::ReselectComboBox combo;
+                ixi::ReselectComboBox combo;
                 combo.addItem ("a", 1); combo.addItem ("b", 2);
                 combo.setSelectedId (1, dontSendNotification);
                 int changed = 0, reselected = 0;
@@ -428,15 +453,15 @@ struct Runner : private Timer
                 // removing a session from the menu
                 m.applySession (1);
                 m.removeSession (0);
-                check (m.sessions.size() == 1 && m.activeSession == 0, "remove session: the active index follows");
+                check (m.numSessions() == 1 && m.activeSession() == 0, "remove session: the active index follows");
                 m.removeSession (0);
-                check (m.sessions.empty() && m.activeSession == -1 && sessFile.existsAsFile(), "remove session: active cleared, file kept");
+                check (m.numSessions() == 0 && m.activeSession() == -1 && sessFile.existsAsFile(), "remove session: active cleared, file kept");
                 m.addSavedSession (sessFile, m.toSessionJson());
                 // New session
                 setP ("masterVolume", -10.0f);
                 const auto libBefore = m.library.size();
                 m.newSession();
-                check (m.library.size() == libBefore && libBefore > 0 && ! m.pads.empty() && m.pads[0].sampleId == 0 && m.activeSession == -1 && m.sessions.size() == 1
+                check (m.library.size() == libBefore && libBefore > 0 && ! m.pads.empty() && m.pads[0].sampleId == 0 && m.activeSession() == -1 && m.numSessions() == 1
                            && std::abs (proc->apvts.getRawParameterValue ("masterVolume")->load()) < 1e-4f,
                        "new session: samples kept, empty pads, defaults, menu kept");
                 // ConfirmButton: first click arms, second click confirms
