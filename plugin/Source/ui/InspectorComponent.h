@@ -105,6 +105,12 @@ private:
               lockRow { juce::Colour (0xffbe123c) };
 
     // Pad Control card
+    Badge controlBadge;                          // PAD CONTROL acts on the same pads as the PADS card: PAD #N / 3 PADS / ALL PADS
+    double killAskAt = 0, lastKillClick = 0;     // Kill Pad with none selected: "Sure?" (3 s), clicks < 0.6 s apart do not count
+    void killPressed();
+    std::vector<juce::Colour> padCols;           // the colour of the selected pad(s), before the PADS title (one to three)
+    std::vector<juce::Colour> currentPadCols();
+    juce::Rectangle<int> padColsArea;
     juce::TextButton newBtn { "+ New Pad" }, killBtn { "Kill Pad" }, moveBtn { "Move (M)" }, stopAllBtn { "Stop All (Esc)" },
                      randBtn { "Scramble" }, resetBtn { "Reset Positions" };
 

@@ -705,7 +705,7 @@ struct Runner : private Timer
                         m.removeListener (&toasts);
                         const auto n = m.pads.size();
                         m.deleteSelectedPads();
-                        check (m.pads.size() == n, "Kill Pad with none selected deletes nothing");
+                        check (m.pads.size() == n, "Del (delete selected) with none selected deletes nothing");
                         m.stopAll(); render (4, *proc);
                     }
                     m.setSelection ({ i1, i2, i3 }, i2);
@@ -784,6 +784,7 @@ struct Runner : private Timer
                         ed->keyPressed (KeyPress (KeyPress::F11Key));
                         check (! ed->isFullScreenMode(), "F11 again: back");
                         if (! m.isPadLooping (lp.id)) m.triggerPadAction (lp.id, true);
+
                     }
                     m.setRecSource (lauki::RecSource::Output);
                     m.setRecThresholdDb (lauki::kRecThresholdOff);
@@ -827,6 +828,34 @@ struct Runner : private Timer
                 render (4, *proc);
                 recDir.deleteRecursively();
                 sessDir.deleteRecursively();
+                if (auto* ed = editor.get())
+                {
+                    // Kill Pad follows the badge: selected pads at once; with none selected all of them, after "Sure?"
+                    std::function<TextButton* (Component&)> findKill = [&] (Component& c) -> TextButton*
+                    {
+                        if (auto* b = dynamic_cast<TextButton*> (&c); b != nullptr && (b->getButtonText() == "Kill Pad" || b->getButtonText() == "Sure?")) return b;
+                        for (auto* ch : c.getChildren()) if (auto* r = findKill (*ch)) return r;
+                        return nullptr;
+                    };
+                    if (auto* kill = findKill (*ed))
+                    {
+                        const auto n = m.pads.size();
+                        const int victim = m.pads.back().id;
+                        m.setSelection ({ victim }, victim);
+                        kill->onClick();
+                        check (m.pads.size() == n - 1 && m.getPad (victim) == nullptr, "Kill Pad with one selected: deleted at once");
+                        m.setSelection ({}, -1);
+                        Thread::sleep (650);
+                        kill->onClick();
+                        check (m.pads.size() == n - 1 && kill->getButtonText() == "Sure?", "Kill Pad with none selected: asks first (Sure?)");
+                        kill->onClick();   // less than 0.6 s later: does not count
+                        check (m.pads.size() == n - 1, "a second click less than 0.6 s later does not delete all");
+                        Thread::sleep (650);
+                        kill->onClick();
+                        check (m.pads.empty(), "Sure? clicked again: all pads deleted");
+                    }
+                    else check (false, "Kill Pad button found");
+                }
                 editor.reset();
                 proc2.reset();
                 proc.reset();

@@ -1,5 +1,6 @@
 #include "InspectorComponent.h"
 #include "ArenaComponent.h"
+#include "ArenaComponent.h"
 
 namespace lauki
 {
@@ -278,13 +279,14 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     setBtnStyle (newBtn, BtnStyle::Dark);
     setBtnStyle (killBtn, BtnStyle::Danger);
     setBtnStyle (stopAllBtn, BtnStyle::Danger);
-    killBtn.setTooltip ("Kill selected pad(s) (Del). Also in the right-click menu");
+    killBtn.setTooltip ("Kill the selected pad(s), or all pads when none is selected (asks first). Del: only the selected ones. Also in the right-click menu");
+    addAndMakeVisible (controlBadge);
     moveBtn.setTooltip ("Toggle move mode (M or tap Space), then drag pads. Holding Space or middle-click also works");
     stopAllBtn.setTooltip ("Stop all active loops and sounds (Esc). Also in the right-click menu");
     randBtn.setTooltip ("Scramble the locations inside the selected pads' region, or across the whole arena if none are selected (locked pads stay in place)");
     resetBtn.setTooltip ("Put the selected pads (or all of them if none are selected) back on the initial grid (locked pads stay in place)");
     newBtn.onClick = [this] { model.addNewPad(); };
-    killBtn.onClick = [this] { model.deleteSelectedPads(); };
+    killBtn.onClick = [this] { killPressed(); };
     moveBtn.onClick = [this] { arena.toggleMoveMode(); };
     stopAllBtn.onClick = [this] { model.stopAll(); };
     randBtn.onClick = [this] { arena.randomise(); };
@@ -555,12 +557,59 @@ void InspectorContent::syncParams()
     scaleBox.setEnabled (grid == PitchGrid::Scale);
 }
 
+void InspectorContent::killPressed()
+{
+    const double now = Time::getMillisecondCounterHiRes();
+    const bool quick = now - lastKillClick < 600.0;   // a double click, or deleting one after another
+    lastKillClick = now;
+    if (! model.selectedIds.empty()) { killAskAt = 0; model.deleteSelectedPads(); return; }
+    if (model.pads.empty() || quick) return;
+    // none selected: all of them, but only after "Sure?"
+    if (killAskAt > 0 && now - killAskAt < 3000.0)
+    {
+        killAskAt = 0;
+        setBtnStyle (killBtn, BtnStyle::Danger); killBtn.setButtonText ("Kill Pad");
+        std::vector<int> ids;
+        for (auto& p : model.pads) ids.push_back (p.id);
+        model.removePads (ids);
+        model.notifyToast ("Deleted all " + String ((int) ids.size()) + " pads");
+        return;
+    }
+    killAskAt = now;
+    killBtn.setButtonText ("Sure?");
+    setBtnStyle (killBtn, BtnStyle::DangerArmed);
+    Timer::callAfterDelay (3000, [safe = Component::SafePointer<InspectorContent> (this), at = now]
+    {
+        if (safe != nullptr && safe->killAskAt == at)
+        {
+            safe->killAskAt = 0;
+            safe->killBtn.setButtonText ("Kill Pad");
+            setBtnStyle (safe->killBtn, BtnStyle::Danger);
+        }
+    });
+}
+
+std::vector<Colour> InspectorContent::currentPadCols()
+{
+    std::vector<Colour> out;
+    if (model.cardActsOnAll()) return out;
+    const auto t = model.cardTargets();
+    if (t.size() > 3) return out;
+    for (auto* p : t)
+    {
+        const auto c = padColourFromPosition (p->x, p->y);
+        if (std::find (out.begin(), out.end(), c) == out.end()) out.push_back (c);   // a colour that repeats, once
+    }
+    return out;
+}
+
 void InspectorContent::syncFromModel()
 {
     const ScopedValueSetter<bool> svs (updating, true);
     // The Pad card acts on the selected pads, or on all of them when none is selected (ixi-juce-guide §3)
     const auto targets = model.cardTargets();
     const bool all = model.cardActsOnAll();
+    padCols = currentPadCols();
     Pad* pad = targets.size() == 1 ? targets.front() : nullptr;   // one pad: its own values and state badges
     multiLabel.setText ({}, dontSendNotification);
     lastPadState = -1;
@@ -570,12 +619,13 @@ void InspectorContent::syncFromModel()
     // Region needs one waveform: off when none is selected; Kill Pad never acts on all because nothing is selected
     const bool hasSel = ! model.selectedIds.empty();
     for (auto* c : std::initializer_list<Component*> { &region, &fullBtn, &regionLbl }) c->setEnabled (hasSel);
-    killBtn.setEnabled (hasSel);
+    killBtn.setEnabled (! targets.empty());
     if (targets.empty())
     {
         padTitle.setText ("PAD", dontSendNotification);
         loopingTag.setVisible (false); reverseTag.setVisible (false); mutedTag.setVisible (false); lockedTag.setVisible (false);
         sourceBadge.set ("No pads", Badge::Grey);
+        controlBadge.set ({}, Badge::Grey);
         sampleBox.setSelectedId (1, dontSendNotification);
         region.setData (nullptr, 0, 1);
         updateTrimLabels (nullptr);
@@ -594,6 +644,9 @@ void InspectorContent::syncFromModel()
             padTitle.setText ("PADS", dontSendNotification);
             sourceBadge.set (all ? String ("ALL PADS") : String ((int) targets.size()) + " PADS", all ? Badge::AmberSolid : Badge::Blue);
         }
+        if (all) controlBadge.set ("ALL PADS", Badge::AmberSolid);
+        else if (pad != nullptr) controlBadge.set ("PAD #" + String (model.padIndex (pad->id)), Badge::Blue);
+        else controlBadge.set (String ((int) targets.size()) + " PADS", Badge::Blue);
         // the values: the same in every target, or "mixed"
         auto same = [&targets] (auto get) { for (auto* p : targets) if (get (*p) != get (*targets.front())) return false; return true; };
         const bool sameSample = same ([] (const Pad& p) { return p.sampleId; });
@@ -720,6 +773,7 @@ void InspectorContent::tick()
         }
     }
 
+    if (auto cols = currentPadCols(); cols != padCols) { padCols = std::move (cols); resized(); repaint(); }   // a pad was moved
     const auto ct = model.cardTargets();
     Pad* pad = ct.size() == 1 && ! model.cardActsOnAll() ? ct.front() : nullptr;   // state badges: one pad only
     const bool looping = pad != nullptr && model.isPadLooping (pad->id);
@@ -742,6 +796,12 @@ void InspectorContent::paint (Graphics& g)
     {
         g.setColour (Colours::white); g.fillRoundedRectangle (c.toFloat(), 4.0f);
         g.setColour (Pal::border); g.drawRoundedRectangle (c.toFloat().reduced (0.5f), 4.0f, 1.0f);
+    }
+    if (! padCols.empty())
+    {
+        auto r = padColsArea.toFloat().withHeight (14.0f).translated (0, 0.5f);
+        const float w = padCols.size() == 1 ? 14.0f : 9.0f;
+        for (auto& c : padCols) { g.setColour (c); g.fillRoundedRectangle (r.removeFromLeft (w), 3.0f); r.removeFromLeft (2.0f); }
     }
     g.setColour (Pal::sep);
     for (const int y : separators)   // the x comes from the card that contains the separator
@@ -778,8 +838,11 @@ void InspectorContent::resized()
     int top = y;
     y += cardPad;
     const int tw = (int) GlyphArrangement::getStringWidth (padTitle.getFont(), padTitle.getText()) + 4;
-    padTitle.setBounds (ix, y, tw, 15);
-    int bx = ix + tw;
+    // the colour of the selected pad(s) before the title: one 14 x 14 square, or 9 wide per colour (2 to 3), 2 apart
+    padColsArea = { ix, y, padCols.empty() ? 0 : (padCols.size() == 1 ? 14 : (int) padCols.size() * 11 - 2), 15 };
+    const int tx = ix + (padCols.empty() ? 0 : padColsArea.getWidth() + 6);
+    padTitle.setBounds (tx, y, tw, 15);
+    int bx = tx + tw;
     const int mw = multiLabel.getText().isEmpty() ? 0 : (int) GlyphArrangement::getStringWidth (multiLabel.getFont(), multiLabel.getText()) + 6;
     multiLabel.setBounds (bx, y, mw, 15); bx += mw + 4;
     const int sbw = std::min (iw / 2, sourceBadge.idealWidth());
@@ -849,6 +912,10 @@ void InspectorContent::resized()
 
     // ---- Pad Control
     top = y;
+    {
+        const int cbw = controlBadge.idealWidth();
+        controlBadge.setBounds (ix + iw - cbw, y + cardPad, cbw, 15);
+    }
     y += cardPad + 14 + 6;
     auto grid2 = [&] (Button& a, Button& b)
     {

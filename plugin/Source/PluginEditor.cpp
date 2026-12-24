@@ -76,8 +76,8 @@ MOVING PADS
 
 SELECTING
 - Click selects a pad. Shift / Ctrl / Cmd + click adds or removes pads; drag on empty space to box-select (with those keys it adds to the selection).
-- Selected pads have a blue frame around them. The PADS card in the right panel acts on the selected pads, or on ALL PADS when none is selected; its badge says PAD #N, 3 PADS or ALL PADS (amber when it is every pad, so you see it before touching anything). With several pads Vol. moves them all keeping their differences (the slider shows the loudest; double-click: all back to the default), a switch that differs between them lights neither side and a click sets them all, and Sample assigns the sound to all. Region needs a selected pad, and Kill Pad never deletes all because nothing is selected. Load Sample(s) and recording into a pad keep going to the pad you click next. In move mode, selected pads move together.
-- Del or Backspace removes the selected pads.
+- Selected pads have a blue frame around them. The PADS card in the right panel acts on the selected pads, or on ALL PADS when none is selected; its badge says PAD #N, 3 PADS or ALL PADS (amber when it is every pad, so you see it before touching anything). With several pads Vol. moves them all keeping their differences (the slider shows the loudest; double-click: all back to the default), a switch that differs between them lights neither side and a click sets them all, and Sample assigns the sound to all. Before the title, the colour of the selected pad (or of the two or three selected). Region needs a selected pad. PAD CONTROL has the same badge: Kill Pad deletes the selected pads at once, or, with none selected, all of them after a second click (Sure?); two quick clicks never delete all. Load Sample(s) and recording into a pad keep going to the pad you click next. In move mode, selected pads move together.
+- Del or Backspace removes the selected pads (never all of them when none is selected).
 
 PAD PANEL
 - Region: the part of the sample the pad plays. Drag the dark handles to set Start and End, drag the blue band to move it, and press Full or double-click to reset.
