@@ -761,6 +761,7 @@ struct Runner : private Timer
                         int visibleBefore = 0;
                         for (auto* c : ed->getChildren()) visibleBefore += c->isVisible() ? 1 : 0;
                         ed->keyPressed (KeyPress ('v', ModifierKeys(), 'v'));
+                        ed->keyStateChanged (false);
                         int visibleIn = 0, arenaFull = 0;
                         for (auto* c : ed->getChildren())
                             if (c->isVisible()) { ++visibleIn; arenaFull += c->getBounds() == ed->getLocalBounds() ? 1 : 0; }
@@ -776,11 +777,15 @@ struct Runner : private Timer
                             snapshot ("editor_3pads.png");
                             m.setSelection (selBefore, primBefore);
                             ed->keyPressed (KeyPress ('v', ModifierKeys(), 'v'));
+                            ed->keyStateChanged (false);
                         }
                         ed->keyPressed (KeyPress (KeyPress::escapeKey));
                         check (! ed->isFullScreenMode() && m.isPadLooping (lp.id), "first Esc leaves full screen and the loop goes on");
                         ed->keyPressed (KeyPress (KeyPress::F11Key));
                         check (ed->isFullScreenMode(), "F11: full screen");
+                        ed->keyPressed (KeyPress (KeyPress::F11Key));   // auto-repeat while held: ignored
+                        check (ed->isFullScreenMode(), "F11 held (key repeat): stays in full screen");
+                        ed->keyStateChanged (false);                    // released
                         ed->keyPressed (KeyPress (KeyPress::F11Key));
                         check (! ed->isFullScreenMode(), "F11 again: back");
                         if (! m.isPadLooping (lp.id)) m.triggerPadAction (lp.id, true);
