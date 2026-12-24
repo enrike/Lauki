@@ -101,14 +101,15 @@ SETTINGS & SESSIONS, TOP BAR
 - The plugin state saved by your DAW includes the pads and the paths of the samples, which are reloaded automatically.
 - Pitch Range sets the pitch at the bottom and top edges (-36 to +36 st; double-click to reset to +/-12). Grid sets what a dragged pad sticks to (pitch only, never pan): Off = free, Cents = the tick marks on the left, Scale = the notes of the chosen scale, Harmonic = the harmonic series (h1, h2, h3...) of the lowest pitch of the range. With Scale and Harmonic every pad also plays on the grid, wherever it is (the scale's root is each sample's own pitch, 0 st). Background changes the arena colour and Guides (G) shows or hides the grid, the ruler and the axis labels.
 - Loop crossfade smooths the jump at the loop point (5 ms). Pad animation off saves CPU on slow computers (looping pads keep their green border).
-- Top bar: the ixi logo opens www.ixi-audio.net; activity badge; L/R meters in dBFS with peak values (red above 0 dB, click to reset); master Vol; Rec WAV records the master output (24-bit stereo) to Music/Lauki until you press Stop Rec (if no audio arrived, nothing is saved).
+- Top bar: the ixi logo opens www.ixi-audio.net; activity badge; L/R meters in dBFS with peak values (red above 0 dB, click to reset); master Vol; Rec WAV records the master output (24-bit stereo) to Music/Lauki until you press Stop Rec (if no audio arrived, nothing is saved). Full Screen (V or F11) leaves only the arena, for playing live or projecting; Esc, V or F11 bring the bar and the panel back (the first Esc does not stop the sound), and an Exit Full Screen button appears when the pointer is near the top. In a plugin the arena fills the plugin window.
 
 SHORTCUTS
 M / tap Space ........ Move mode on / off
 Hold Space ........... Move pads while held
 Del / Backspace ...... Kill selected pad(s)
-Esc .................. Stop all sounds (closes this help when open)
+Esc .................. Stop all sounds (closes this help, cancels a right-button drag or leaves full screen first)
 G .................... Show / hide guides
+V / F11 .............. Full screen: only the arena (Esc, V or F11: back)
 R .................... Sampling on / off (SAMPLING card)
 H / ? ................ This help
 
@@ -169,6 +170,11 @@ LaukiEditor::LaukiEditor (LaukiProcessor& p)
 
     topBar.onHelp = [this] { help.setVisible (! help.isVisible()); if (help.isVisible()) help.toFront (false); };
     topBar.onToggleInspector = [this] { toggleInspector(); };
+    topBar.onFullScreen = [this] { setFullScreenMode (true); };
+    exitFullBtn.setTooltip ("Back to the top bar and the panel (Esc, V or F11)");
+    exitFullBtn.onClick = [this] { setFullScreenMode (false); };
+    exitFullBtn.setWantsKeyboardFocus (false);
+    addChildComponent (exitFullBtn);
     arena.onImportSound = [this] (std::vector<int> ids) { importSoundFor (std::move (ids)); };
     arena.onMoveModeChanged = [this] (bool on) { topBar.setMoveMode (on); inspector.content.setMoveMode (on); topBar.resized(); };
     auto& c = inspector.content;
@@ -247,6 +253,13 @@ void LaukiEditor::paintOverChildren (Graphics& g)
 void LaukiEditor::resized()
 {
     auto r = getLocalBounds();
+    exitFullBtn.setBounds (getWidth() - 12 - 124, 10, 124, 26);
+    if (fullScreen)
+    {
+        arena.setBounds (r);
+        help.setBounds (r);
+        return;
+    }
     topBar.setBounds (r.removeFromTop (44));
     if (inspectorVisible)
     {
@@ -266,6 +279,23 @@ void LaukiEditor::toggleInspector()
     resized();
 }
 
+void LaukiEditor::setFullScreenMode (bool on)
+{
+    if (on == fullScreen) return;
+    fullScreen = on;
+    topBar.setVisible (! on);
+    inspector.setVisible (! on && inspectorVisible);
+    if (! on) exitFullBtn.setVisible (false);
+    // Standalone: the real full screen (kiosk mode on its window). Plugin: the host owns the window, so the
+    // field only fills the plugin's window.
+    if (proc.wrapperType == AudioProcessor::wrapperType_Standalone)
+        if (auto* w = findParentComponentOfClass<DocumentWindow>())
+            Desktop::getInstance().setKioskModeComponent (on ? w : nullptr, false);
+    resized();
+    if (on) arena.showToast (String::fromUTF8 ("Full screen \xc2\xb7 Esc or V: back"));
+    grabKeyboardFocus();
+}
+
 void LaukiEditor::toggleGuides()
 {
     proc.model.guidesVisible = ! proc.model.guidesVisible;
@@ -278,11 +308,19 @@ void LaukiEditor::timerCallback()
     topBar.tick();
     arena.tick();
     // size to go back to when the Standalone window is un-maximised
-    if (! windowMaximised)
+    if (! windowMaximised && ! fullScreen)
         if (auto* w = findParentComponentOfClass<DocumentWindow>())
             if (! w->isFullScreen()) windowRestoreBounds = w->getBounds();
     // a missed Space key-up (focus change...) must not leave move mode stuck on
     if (spaceDown && ! isSpaceReallyDown()) releaseSpace (false);
+    // full screen: the way out shows while the pointer is near the top and nothing is being dragged
+    if (fullScreen)
+    {
+        const auto mp = getMouseXYRelative();
+        const bool near = mp.y >= 0 && mp.y < 60 && getLocalBounds().contains (mp)
+                          && ! ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown();
+        if (near != exitFullBtn.isVisible()) { exitFullBtn.setVisible (near); if (near) exitFullBtn.toFront (false); }
+    }
     inspector.content.tick();
     // parameters changed by the host (automation, state)
     const float pmin = proc.apvts.getRawParameterValue ("pitchMin")->load();
@@ -311,6 +349,7 @@ bool LaukiEditor::keyPressed (const KeyPress& k)
     {
         if (help.isVisible()) { help.setVisible (false); return true; }
         if (arena.cancelSoundDrag()) return true;   // a right-button drag: cancelled, nothing else
+        if (fullScreen) { setFullScreenMode (false); return true; }   // leaving full screen does not cut the sound
         unfocusAllComponents();
         model.stopAll();
         return true;
@@ -323,7 +362,9 @@ bool LaukiEditor::keyPressed (const KeyPress& k)
         if (ch == 'h' || ch == 'H' || ch == '?') { help.setVisible (false); return true; }
         return false;
     }
+    if (k.getKeyCode() == KeyPress::F11Key) { setFullScreenMode (! fullScreen); return true; }
     if (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown()) return false;
+    if (ch == 'v' || ch == 'V') { setFullScreenMode (! fullScreen); return true; }
     if (ch == 'h' || ch == 'H' || ch == '?') { help.setVisible (true); help.toFront (false); return true; }
     if (k == KeyPress::deleteKey || k == KeyPress::backspaceKey) { model.deleteSelectedPads(); return true; }
     if (ch == 'm' || ch == 'M') { arena.toggleMoveMode(); return true; }

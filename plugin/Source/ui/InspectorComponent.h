@@ -89,7 +89,7 @@ private:
 
     // Pad card
     juce::Label padTitle, multiLabel;
-    Badge loopingTag, reverseTag, sourceBadge;
+    Badge loopingTag, reverseTag, mutedTag, lockedTag, sourceBadge;   // MUTED / LOCKED: in the title row (Mute | Lock share one line)
     juce::Label sampleLbl { {}, "Sample" }, regionLbl { {}, "Region (Start / End)" };
     juce::ComboBox sampleBox;
     juce::TextButton fullBtn { "Full" };

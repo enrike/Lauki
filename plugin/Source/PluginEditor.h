@@ -40,10 +40,12 @@ public:
     void fileDragMove (const juce::StringArray& f, int x, int y) override { updateFileDropTargets (f, x, y); }
     void fileDragExit (const juce::StringArray&) override { dragging = false; dropTargets.clear(); arena.setDropTargets ({}, {}); repaint(); }
     void filesDropped (const juce::StringArray&, int, int) override;
+    bool isFullScreenMode() const { return fullScreen; }
 
 private:
     void timerCallback() override;
     void toggleInspector();
+    void setFullScreenMode (bool on);   // only the field (V, F11); not saved
     void toggleGuides();
     void openFiles (const juce::Array<juce::File>& files, std::vector<int> toPads = {});
     void updateFileDropTargets (const juce::StringArray& files, int x, int y);
@@ -66,6 +68,8 @@ private:
     void releaseSpace (bool mayBeTap);
     bool spaceDown = false, spaceUsedWithPointer = false;
     double spaceDownAt = 0;
+    bool fullScreen = false;
+    juce::TextButton exitFullBtn { "Exit Full Screen" };
     bool windowMaximised = false;              // Standalone window maximised with our button
     juce::Rectangle<int> windowRestoreBounds;
     float lastPitchMin = 1e9f, lastPitchMax = 1e9f, lastXfade = -1, lastGrid = -1, lastScale = -1;

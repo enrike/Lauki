@@ -115,7 +115,9 @@ TopBar::TopBar (LaukiProcessor& p) : proc (p)
     panelBtn.setTooltip ("Show or hide the right inspector panel");
     panelBtn.setIcon (ixi::ui::panelIcon);
     panelBtn.onClick = [this] { if (onToggleInspector) onToggleInspector(); };
-    for (auto* b : { (Component*) &recBtn, (Component*) &helpBtn, (Component*) &panelBtn }) addAndMakeVisible (*b);
+    fullBtn.setTooltip ("Only the field, without the top bar and the panel (V or F11). Esc comes back");
+    fullBtn.onClick = [this] { if (onFullScreen) onFullScreen(); };
+    for (auto* b : { (Component*) &recBtn, (Component*) &helpBtn, (Component*) &panelBtn, (Component*) &fullBtn }) addAndMakeVisible (*b);
     updatePeakButtons();
 }
 
@@ -209,6 +211,14 @@ void TopBar::resized()
 {
     auto r = getLocalBounds().reduced (14, 0).withTrimmedBottom (1);
     auto place = [&] (Component& c, int w, int ch = 26) { c.setBounds (r.removeFromRight (w).withSizeKeepingCentre (w, ch)); r.removeFromRight (8); };
+    // Full Screen only when the bar has room for it next to everything else
+    const int mwAll = 56 + 124 + 2 * 66 + 26 + 76 + 50 + 7 * 6;
+    const int leftW = 14 + (int) std::ceil (ixi::ui::textWidth (uiFont (14.0f, true), "Lauki")) + 6
+                    + (int) std::ceil (ixi::ui::textWidth (uiFont (11.0f), "v" + String (LAUKI_VERSION))) + 10 + logo->idealWidth() + 10;
+    const int fullW = 104;
+    const bool fullFits = getWidth() >= leftW + mwAll + 8 + moveBadge.idealWidth() + 12 + 128 + 52 + 104 + fullW + 5 * 8 + 28;
+    fullBtn.setVisible (fullFits);
+    if (fullFits) place (fullBtn, fullW);
     place (panelBtn, 104);
     place (helpBtn, 52);
     place (recBtn, 128);

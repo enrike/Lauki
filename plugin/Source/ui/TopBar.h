@@ -30,7 +30,7 @@ public:
     void tick();                       // ~15 Hz from the Editor
     void setMoveMode (bool on);
     void setInspectorVisible (bool on);
-    std::function<void()> onHelp, onToggleInspector;
+    std::function<void()> onHelp, onToggleInspector, onFullScreen;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -45,6 +45,7 @@ private:
     VuMeter vu;
     juce::TextButton peakL, peakR, recBtn { "Rec WAV" }, helpBtn { "Help" };
     ixi::ui::StyledButton panelBtn { "Hide Panel" };   // panel icon + text, 104 px, as in every ixi app
+    juce::TextButton fullBtn { "Full Screen" };        // after Hide Panel; hidden when the bar has no room
     juce::Label volLabel { {}, "Vol" }, volValue;
     juce::Slider masterVol { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> volAttach;
