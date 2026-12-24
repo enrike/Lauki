@@ -38,12 +38,12 @@ struct Rig
         dsp->samples[id].store (d.get());
         owned.push_back (std::move (d));
     }
-    struct PadCfg { float x = 0, y = 0, vol = 0; int loop = 0, rev = 0, retrig = 0; float ts = 0, te = 1; int smp = 1; };
+    struct PadCfg { float x = 0, y = 0, vol = 0; int loop = 0, rev = 0, retrig = 0; float ts = 0, te = 1; int smp = 1; float gap = 0; int hold = 0; float det = 0; };
     void pad (int s, PadCfg c)
     {
         auto& t = dsp->pads;
         t.x[s] = c.x; t.y[s] = c.y; t.gain[s] = dbToGain (c.vol); t.loop[s] = (uint8_t) c.loop; t.rev[s] = (uint8_t) c.rev;
-        t.retrig[s] = (uint8_t) c.retrig; t.ts[s] = c.ts; t.te[s] = c.te; t.smp[s] = c.smp; t.used[s] = 1;
+        t.retrig[s] = (uint8_t) c.retrig; t.ts[s] = c.ts; t.te[s] = c.te; t.smp[s] = c.smp; t.gap[s] = c.gap; t.hold[s] = (uint8_t) c.hold; t.detune[s] = c.det; t.used[s] = 1;
     }
     void trig (int s, int force = 1) { dsp->pushCommand ({ Command::Trig, s, force, ++cseq }); }
     void render (std::vector<float>& L, std::vector<float>& R, int frames, std::vector<MidiEvent> midi = {})
@@ -152,6 +152,77 @@ int main (int argc, char** argv)
       r.owned[0]->retired = true; r.dsp->samples[1] = nullptr; r.dsp->pushCommand ({ Command::StopAll, -1, 0, 9 });
       r.render (L, R, 256); const int during = r.dsp->status.retiredRefs; r.render (L, R, 4096);
       ok (during == 1 && r.dsp->status.retiredRefs == 0, "retired samples: references counted until the voice dies"); }
+    // Gap: silence after each repetition of a loop. Region 0.1 s + gap 0.2 s = a repetition every 0.3 s
+    for (int rev = 0; rev < 2; ++rev)
+    { Rig r; r.prm.loopXfade = true; r.sample (1, dc (0.5f, iSR), {}, SR);
+      Rig::PadCfg c; c.loop = 1; c.rev = rev; c.ts = 0.4f; c.te = 0.5f; c.gap = 0.2f; r.pad (0, c); r.trig (0); r.render (L, R, iSR * 2);
+      bool good = true;
+      for (int k = 0; k < 6; ++k)
+      {
+          auto at = [&] (double t) { return std::abs (L[(size_t) ((k * 0.3 + t) * SR)]); };
+          good &= at (0.01) > 0.3 && at (0.09) > 0.3 && at (0.105) == 0 && at (0.2) == 0 && at (0.295) == 0;
+      }
+      ok (good, std::string ("gap: 0.1 s of sound, 0.2 s of silence, always in time") + (rev ? " (reverse)" : ""));
+      ok (maxJump (L, 0, iSR * 2) < 0.02, "gap: fades at both sides, no clicks", std::to_string (maxJump (L, 0, iSR * 2))); }
+    { Rig r; r.sample (1, dc (0.5f, iSR), {}, SR); Rig::PadCfg c; c.loop = 1; c.te = 0.1f; c.gap = 0.3f; r.pad (0, c); r.trig (0);
+      r.render (L, R, (int) (0.05 * SR)); const float pr = r.dsp->status.loopPhase[0], fr = r.dsp->status.loopFrac[0];
+      r.render (L, R, (int) (0.2 * SR)); const float pg = r.dsp->status.loopPhase[0];
+      ok (approx (fr, 0.25, 0.01) && pr > 0 && pr < fr && pg > fr && pg < 1, "gap: the status tells region and gap apart");
+      r.trig (0, 0); r.render (L, R, 1024); ok (r.voicesOn() == 0, "gap: a click in the silence stops the loop");
+      r.trig (0); r.render (L, R, (int) (0.2 * SR)); r.dsp->pads.gap[0] = 0; r.render (L, R, 1024);
+      ok (L[1000] > 0.3f, "gap: set to 0 in the silence, the loop goes on at once");
+      r.dsp->pads.gap[0] = 4.0f; r.render (L, R, (int) (0.2 * SR)); r.render (L, R, 1024); ok (L[1000] == 0 && r.voicesOn() == 1, "gap: turned on while looping"); }
+    { // a region as short as it gets, at a high pitch: the gap still gets in and out
+      Rig r; r.prm.pitchMax = 36; r.sample (1, dc (0.5f, iSR), {}, SR); Rig::PadCfg c; c.loop = 1; c.y = 1; c.te = 0.01f; r.pad (0, c); r.trig (0);
+      r.render (L, R, 4096); r.dsp->pads.gap[0] = 0.5f; r.render (L, R, 8192); const float q = L[8000];
+      r.dsp->pads.gap[0] = 0; r.render (L, R, 8192); float mx = 0; for (float s : L) mx = std::max (mx, s);
+      ok (q == 0 && mx > 0.3f, "gap: tiny region at +36 st"); }
+    // Detune: a new pitch at every repetition and every start, around the pad's
+    for (int mode = 0; mode < 4; ++mode)   // free, Major scale, crossfade without gap, one-shots
+    {
+        // a ramp: its slope is the playback rate
+        std::vector<float> ramp ((size_t) (iSR * 2)); for (size_t i = 0; i < ramp.size(); ++i) ramp[i] = (float) ((double) i / (2 * SR));
+        Rig r; if (mode == 1) { r.prm.pitchGrid = PitchGrid::Scale; r.prm.scale = 1; }
+        r.prm.loopXfade = mode == 2;
+        r.sample (1, ramp, {}, SR); Rig::PadCfg c; c.loop = mode != 3; c.ts = 0.4f; c.te = 0.5f; c.det = 5; c.gap = mode < 2 ? 0.05f : 0; r.pad (0, c);
+        std::vector<double> st;
+        auto slopes = [&]   // semitones of every stretch of constant slope
+        {
+            const double unit = kSqrtHalf / (2 * SR);
+            int run = 0;
+            for (size_t i = 400; i + 400 < L.size(); i += 200)
+            {
+                const double a = (L[i + 200] - L[i]) / 200 / unit, b = (L[i + 100] - L[i]) / 100 / unit;
+                const bool flat = a > 0.3 && std::abs (a - b) < 0.02;
+                if (flat && ++run == 2) st.push_back (12 * std::log2 (a));
+                if (! flat) run = 0;
+            }
+        };
+        if (mode == 3) for (int k = 0; k < 40; ++k) { r.trig (0); r.render (L, R, iSR / 2); slopes(); }
+        else { r.trig (0); r.render (L, R, iSR * 12); slopes(); }
+        double lo = 99, hi = -99, sum = 0; bool inKey = true;
+        for (double x : st) { lo = std::min (lo, x); hi = std::max (hi, x); sum += x; inKey &= std::abs (x - snapToScale (x, 1, -12, 12)) < 0.2; }
+        const char* names[] = { "gap", "Major scale", "crossfade, no gap", "one-shots" };
+        ok (st.size() >= 30 && lo > -5.3 && hi < 5.3 && hi - lo > 6 && std::abs (sum / (double) st.size()) < 1.8 && (mode != 1 || inKey),
+            std::string ("detune +/-5 st: a new pitch each time (") + names[mode] + ")", std::to_string (st.size()) + " notes, " + std::to_string (lo) + " to " + std::to_string (hi));
+    }
+    { Rig r; r.sample (1, sine (441, SR, 2), {}, SR); Rig::PadCfg c; c.loop = 1; c.det = 12; r.pad (0, c); r.trig (0); r.render (L, R, iSR / 10);
+      r.dsp->pads.detune[0] = 0; r.render (L, R, iSR / 5); r.render (L, R, iSR);
+      ok (approx (zc (L, 0, iSR), 441, 2), "detune turned off while it loops: back to the pad's pitch", std::to_string (zc (L, 0, iSR)) + " Hz"); }
+    // Momentary: the note off stops it; other pads ignore the note off
+    { Rig r; r.sample (1, dc (0.5f, iSR), {}, SR); Rig::PadCfg c; c.loop = 1; r.pad (1, c); c.hold = 1; r.pad (0, c); c.loop = 0; r.pad (2, c);
+      for (int i = 0; i < 3; ++i) r.dsp->order[i] = i;
+      r.dsp->orderLen = 3;
+      const int n = 128 * 20; auto& st = r.dsp->status;
+      r.render (L, R, n, { { 0, 0x90, 36, 100 }, { 0, 0x90, 37, 100 }, { 0, 0x90, 38, 100 } });
+      const bool on = st.loopPhase[0] >= 0 && st.loopPhase[1] >= 0 && st.oneShot[2] == 1;
+      r.render (L, R, n, { { 0, 0x80, 36, 0 }, { 0, 0x90, 37, 0 }, { 0, 0x90, 38, 0 } });
+      ok (on && st.loopPhase[0] < 0 && st.loopPhase[1] >= 0 && st.oneShot[2] == 0, "momentary: note off (or velocity 0) stops it, not the other pads");
+      r.trig (0, 0); r.render (L, R, n); r.trig (0, 0); r.render (L, R, n);
+      ok (st.loopPhase[0] >= 0, "momentary: a second press starts it again, it does not toggle");
+      r.render (L, R, n, { { 0, 0x90, 36, 100 } }); r.dsp->pushCommand ({ Command::PadDel, 0, 0, ++r.cseq }); r.render (L, R, n);
+      c.loop = 1; r.pad (0, c); r.trig (0); r.render (L, R, n, { { 0, 0x80, 36, 0 } });
+      ok (st.loopPhase[0] >= 0, "momentary: the note off of a deleted pad does not stop the one that took its slot"); }
     // Pitch grid (dsp/PitchGrid.h): Scale / Harmonic quantise the sounding pitch, inside the range
     ok (snapToScale (1.4, 6, -12, 12) == 0 && snapToScale (11.6, 6, -12, 12) == 12 && snapToScale (11.6, 6, -12, 11) == 10
             && snapToScale (-13.0, 1, -12, 12) == -12 && snapToScale (1.0, 1, -12, 12) == 2,

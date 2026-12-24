@@ -81,7 +81,9 @@ LaukiDSP::LaukiDSP()
         pads.smp[s].store (-1, relaxed);
         order[s].store (-1, relaxed);
         status.loopPhase[s].store (-1.0f, relaxed);
+        status.loopFrac[s].store (1.0f, relaxed);
     }
+    noteSlot.fill (-1);
     for (auto& s : samples) s.store (nullptr, relaxed);
     prepare (44100.0);
 }
@@ -103,6 +105,7 @@ void LaukiDSP::reset() noexcept
 {
     for (int v = 0; v < MAX_VOICES; ++v) { vOn[v] = 0; vData[v] = nullptr; }
     actLen = 0;
+    noteSlot.fill (-1);
     statusDirty = true;
 }
 
@@ -115,7 +118,11 @@ void LaukiDSP::handle (const Command& m) noexcept
         case Command::Trig:    trigger (m.slot, m.arg != 0, false); break;
         case Command::Stop:    stopPad (m.slot, m.arg); break;
         case Command::StopAll: stopAll(); break;
-        case Command::PadDel:  stopPad (m.slot, 3); removeFromAct (m.slot); break;
+        case Command::PadDel:
+            stopPad (m.slot, 3);
+            removeFromAct (m.slot);
+            for (auto& s : noteSlot) if (s == m.slot) s = -1;   // the slot may be used again before the note off
+            break;
     }
 }
 
@@ -126,7 +133,17 @@ void LaukiDSP::midiEvent (uint8_t b0, uint8_t b1, uint8_t b2) noexcept
     {
         const int idx = b1 - MIDI_BASE_NOTE;
         if (idx >= 0 && idx < orderLen.load (relaxed))
-            trigger (order[idx].load (relaxed), false, true);
+        {
+            const int slot = order[idx].load (relaxed);
+            trigger (slot, false, true);
+            noteSlot[b1 & 127] = slot >= 0 && slot < MAX_PADS && pads.hold[slot].load (relaxed) ? slot : -1;
+        }
+    }
+    else if (st == 0x80 || st == 0x90)   // note off (or velocity 0): only momentary pads care
+    {
+        auto& slot = noteSlot[b1 & 127];
+        if (slot >= 0) stopPad (slot, 3);
+        slot = -1;
     }
     else if (st == 0xb0 && (b1 == 120 || b1 == 123))
     {
@@ -150,7 +167,8 @@ void LaukiDSP::trigger (int slot, bool force, bool fromMidi) noexcept
         if (lv >= 0)
         {
             release (lv);
-            if (! force) { removeFromActIfSilent (slot); return; }
+            // a click on a looping pad stops it; a momentary pad always starts (its release stops it)
+            if (! force && ! pads.hold[slot].load (relaxed)) { removeFromActIfSilent (slot); return; }
         }
     }
     else if (pads.retrig[slot].load (relaxed))
@@ -269,6 +287,12 @@ void LaukiDSP::region (int p, const SampleData& d, double& rs, double& re) const
     if (re - rs < minLen) { re = std::min (len, rs + minLen); rs = std::max (0.0, re - minLen); }
 }
 
+float LaukiDSP::nextRandom() noexcept   // xorshift32
+{
+    rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+    return (float) ((double) rng / 2147483648.0 - 1.0);
+}
+
 void LaukiDSP::startVoice (int slot, const SampleData* d, bool isLoop) noexcept
 {
     const int v = allocVoice();
@@ -280,6 +304,8 @@ void LaukiDSP::startVoice (int slot, const SampleData* d, bool isLoop) noexcept
     vFirst[v] = 1;
     vAtt[v] = 0; vRel[v] = 1; vRls[v] = 0;
     vDk[v] = 1; vDkDir[v] = 0;
+    vGapPos[v] = -1; vGapOn[v] = 0;
+    vRnd[v] = nextRandom();
 }
 
 // ------------------------------------------------------------------ voice render
@@ -309,12 +335,18 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
         const int dir = pads.rev[p].load (relaxed) ? -1 : 1;
         const double head0 = dir > 0 ? rs : re;
         const double end = dir > 0 ? re : rs;
-        const double X = (loop && xfadeOn) ? std::min (XFADE_S * d->sr, XFADE_MAX_FRAC * L) : 0.0;
+        const double gapN = loop ? std::clamp ((double) pads.gap[p].load (relaxed), 0.0, LOOP_GAP_MAX_S) * sr : 0.0;
 
         // Control targets (live)
-        const float st = (float) quantisePitch (prm.pitchGrid, prm.scale,
-                                                pmin + (pads.y[p].load (relaxed) + 1.0f) * 0.5f * span, pmin, pmax);
-        const float rateT = (float) (std::pow (2.0, st / 12.0) * d->sr / sr);
+        // The random detune goes in before the grid: free with Off / Cents, notes of the scale (or harmonics) with the others
+        const float baseSt = pmin + (pads.y[p].load (relaxed) + 1.0f) * 0.5f * span;
+        const float detune = std::clamp (pads.detune[p].load (relaxed), 0.0f, DETUNE_MAX_ST);
+        auto targetRate = [&]
+        {
+            const double st = quantisePitch (prm.pitchGrid, prm.scale, baseSt + vRnd[v] * detune, pmin, pmax);
+            return (float) (std::pow (2.0, st / 12.0) * d->sr / sr);
+        };
+        const float rateT = targetRate();
         const float gainT = pads.gain[p].load (relaxed);
         const float panT = clamp1 (pads.x[p].load (relaxed));
 
@@ -324,6 +356,7 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
             vRate[v] = rateT; vGain[v] = gainT; vPan[v] = panT;
             panMatrix (panT, stereo, m4);
             for (int k = 0; k < 4; ++k) vM[mi + k] = m4[k];
+            vGapOn[v] = gapN > 0;
         }
 
         // One-pole at the end of the chunk, linear interpolation inside
@@ -334,7 +367,8 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
         panMatrix (pan1, stereo, m4);
         const float a0 = vM[mi], b0 = vM[mi + 1], c0 = vM[mi + 2], d0 = vM[mi + 3];
         const float inv = 1.0f / (float) m;
-        const float dr = (r1 - r0) * inv, dg = (g1 - g0) * inv;
+        float dr = (r1 - r0) * inv;
+        const float dg = (g1 - g0) * inv;
         const float da = (m4[0] - a0) * inv, db = (m4[1] - b0) * inv, dc = (m4[2] - c0) * inv, dd = (m4[3] - d0) * inv;
         vRate[v] = r1; vGain[v] = g1; vPan[v] = pan1;
         for (int q = 0; q < 4; ++q) vM[mi + q] = m4[q];
@@ -345,9 +379,18 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
         const bool rls = vRls[v] == 1;
         const float relMul = vRelMul[v];
 
+        // Silence between repetitions. Whether this repetition ends in a gap (fade out) or wraps (crossfade)
+        // is not changed in its last milliseconds, where the switch would click.
+        double gapPos = vGapPos[v];
+        bool gapOn = vGapOn[v] != 0;
+        const double xfadeN = (loop && xfadeOn) ? std::min (XFADE_S * d->sr, XFADE_MAX_FRAC * L) : 0.0;
+        const double edge = std::max (xfadeN, r0 * endFadeN) + std::max (r0, r1) * m;
+        if (gapPos >= 0 || (end - pos) * dir > edge) gapOn = gapN > 0;
+        const double X = gapOn ? 0.0 : xfadeN;
+
         // Playhead outside the region (the region changed): 2 ms fade and
         // loop → jump to the start / one-shot → end.
-        if (dkDir == 0)
+        if (dkDir == 0 && gapPos < 0)
         {
             const double dist0 = (end - pos) * dir;
             if (dist0 <= 0 || dist0 > L + 1e-9) dkDir = -1;
@@ -355,9 +398,31 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
 
         float r = r0, g = g0, a = a0, b = b0, c = c0, e = d0;
         bool alive = true;
+        // a new repetition: new detune, at once (no glide from the last one)
+        auto newRepetition = [&]
+        {
+            if (detune <= 0) return;
+            vRnd[v] = nextRandom();
+            r = vRate[v] = targetRate();
+            dr = 0;
+        };
         for (int i = 0; i < m; ++i)
         {
             r += dr; g += dg; a += da; b += db; c += dc; e += dd;
+
+            if (gapPos >= 0)   // silent; then the next repetition starts with the usual fade-in
+            {
+                if (rls) { alive = false; break; }
+                gapPos += 1.0;
+                if (gapPos >= gapN)
+                {
+                    newRepetition();
+                    pos = head0 + dir * r * std::min (1.0, gapPos - gapN);
+                    gapPos = -1; att = 0; dk = 1; dkDir = 0;
+                    gapOn = gapN > 0;
+                }
+                continue;
+            }
 
             float env = att;
             if (att < 1.0f) { att += attStep; if (att > 1.0f) att = 1.0f; }
@@ -377,7 +442,7 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
             double dist = (end - pos) * dir;
             float sL = hermite (s0, len, pos);
             float sR = stereo ? hermite (s1, len, pos) : sL;
-            if (loop)
+            if (loop && ! gapOn)
             {
                 if (dist < X) // equal-power crossfade tail → head
                 {
@@ -389,7 +454,7 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
             }
             else if (dkDir == 0)
             {
-                const double fadeN = r * endFadeN;
+                const double fadeN = loop ? std::min (r * endFadeN, 0.25 * L) : r * endFadeN;
                 if (dist < fadeN) env *= (float) (dist / fadeN);
             }
 
@@ -401,18 +466,26 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
             dist = (end - pos) * dir;
             if (dist <= 0)
             {
-                if (loop)
+                if (loop && gapOn)
                 {
+                    gapPos = -dist / r;
+                    dk = 1; dkDir = 0;
+                }
+                else if (loop)
+                {
+                    gapOn = gapN > 0;   // from the next repetition on
                     const double L2 = L - X;
                     double over = -dist;
                     if (L2 > 0 && over >= L2) over = std::fmod (over, L2);
                     pos = head0 + dir * (X + over);
+                    newRepetition();
                 }
                 else if (dkDir == 0) { alive = false; break; }
             }
         }
         if (! alive) { kill (v); return; }
         vPos[v] = pos; vAtt[v] = att; vRel[v] = rel; vDk[v] = dk; vDkDir[v] = (int8_t) dkDir;
+        vGapPos[v] = gapPos; vGapOn[v] = gapOn ? 1 : 0;
     }
 }
 
@@ -478,6 +551,7 @@ void LaukiDSP::publishStatus() noexcept
 {
     std::fill (stPhase.begin(), stPhase.end(), -1.0f);
     std::fill (stDps.begin(), stDps.end(), 0.0f);
+    std::fill (stFrac.begin(), stFrac.end(), 1.0f);
     std::fill (stOne.begin(), stOne.end(), (uint8_t) 0);
     int retired = 0;
     for (int v = 0; v < MAX_VOICES; ++v)
@@ -492,8 +566,18 @@ void LaukiDSP::publishStatus() noexcept
             region (p, *vData[v], rs, re);
             const double L = re - rs;
             double ph = pads.rev[p].load (relaxed) ? (re - vPos[v]) / L : (vPos[v] - rs) / L;
-            stPhase[p] = (float) std::clamp (ph, 0.0, 1.0);
-            stDps[p] = (float) (vRate[v] * sr / L);
+            ph = std::clamp (ph, 0.0, 1.0);
+            // phase of the whole cycle: the region, then the gap
+            const double gap = std::clamp ((double) pads.gap[p].load (relaxed), 0.0, LOOP_GAP_MAX_S);
+            const double regionS = vRate[v] > 0 ? L / (vRate[v] * sr) : 0.0;
+            const double cycleS = regionS + gap;
+            if (regionS > 0 && gap > 0)
+            {
+                stFrac[p] = (float) (regionS / cycleS);
+                ph = vGapPos[v] >= 0 ? std::min (1.0, (regionS + vGapPos[v] / sr) / cycleS) : ph * regionS / cycleS;
+            }
+            stPhase[p] = (float) ph;
+            stDps[p] = regionS > 0 ? (float) (1.0 / cycleS) : 0.0f;
         }
         else stOne[p] = 1;
     }
@@ -501,6 +585,7 @@ void LaukiDSP::publishStatus() noexcept
     {
         status.loopPhase[p].store (stPhase[p], relaxed);
         status.loopDps[p].store (stDps[p], relaxed);
+        status.loopFrac[p].store (stFrac[p], relaxed);
         status.oneShot[p].store (stOne[p], relaxed);
     }
     // maximum since the last read: the UI does exchange(0)
