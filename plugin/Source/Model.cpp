@@ -170,8 +170,8 @@ void Model::setCardVolume (float shown)
     bool fresh = volBase.size() != targets.size();
     for (size_t i = 0; ! fresh && i < targets.size(); ++i)
     {
-        const float expect = std::round (jlimit (-60.0f, 6.0f, volBase[i].second + (volLastSet - volBaseMax)) * 10.0f) / 10.0f;
-        fresh = targets[i]->id != volBase[i].first || std::abs (targets[i]->volumeDb - expect) > 0.01f;
+        const float expect = jlimit (-60.0f, 6.0f, volBase[i].second + (volLastSet - volBaseMax));
+        fresh = targets[i]->id != volBase[i].first || std::abs (targets[i]->volumeDb - expect) > 0.001f;
     }
     if (fresh)
     {
@@ -183,7 +183,7 @@ void Model::setCardVolume (float shown)
     std::vector<int> ids;
     for (size_t i = 0; i < targets.size(); ++i)
     {
-        targets[i]->volumeDb = std::round (jlimit (-60.0f, 6.0f, volBase[i].second + (shown - volBaseMax)) * 10.0f) / 10.0f;
+        targets[i]->volumeDb = jlimit (-60.0f, 6.0f, volBase[i].second + (shown - volBaseMax));   // not rounded: pixel by pixel
         ids.push_back (targets[i]->id);
     }
     volLastSet = shown;
@@ -1099,7 +1099,7 @@ var Model::toSessionJson() const
     auto global = std::make_unique<DynamicObject>();
     global->setProperty ("pitchMin", (int) pitchMin());
     global->setProperty ("pitchMax", (int) apvts.getRawParameterValue ("pitchMax")->load());
-    global->setProperty ("masterVolumeDb", std::round (apvts.getRawParameterValue ("masterVolume")->load() * 10) / 10);
+    global->setProperty ("masterVolumeDb", std::round (apvts.getRawParameterValue ("masterVolume")->load() * 100) / 100);
     global->setProperty ("backgroundColor", colourToHex (background));
     global->setProperty ("snapToGrid", pitchGrid() == PitchGrid::Cents);           // the web version's snap
     global->setProperty ("pitchGrid", kPitchGridIds[(int) pitchGrid()]);             // native only
@@ -1131,7 +1131,7 @@ var Model::toSessionJson() const
         else o->setProperty ("sample", var());
         o->setProperty ("normX", r4 (p.x));
         o->setProperty ("normY", r4 (p.y));
-        o->setProperty ("volumeDb", std::round (p.volumeDb * 10) / 10);
+        o->setProperty ("volumeDb", std::round (p.volumeDb * 100) / 100);   // 0.01 dB: what the slider gives
         o->setProperty ("retrigger", p.retrigger);
         o->setProperty ("loop", p.loop);
         o->setProperty ("reverse", p.reverse);
@@ -1457,7 +1457,7 @@ void Model::setRecThresholdDb (float db)
 
 void Model::setRecGainDb (float db)
 {
-    recorder.gainDb[(int) recSource()] = jlimit (kRecGainMinDb, kRecGainMaxDb, std::round (db * 10.0f) / 10.0f);
+    recorder.gainDb[(int) recSource()] = jlimit (kRecGainMinDb, kRecGainMaxDb, db);   // not rounded (guide §3)
     notifyRecorder();
 }
 

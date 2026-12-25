@@ -259,7 +259,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     styleLabel (volLbl, 11, false, Pal::text2);
     styleLabel (volValue, 10, false, Pal::text2, true);
     volValue.setJustificationType (Justification::centredRight);
-    volSlider.setRange (-60.0, 6.0, 0.1);
+    volSlider.setRange (-60.0, 6.0, 0.0);   // pixel by pixel (guide §3): the value shown is rounded, the one applied is not
     // several pads: the slider shows the loudest and moves them all keeping their differences in dB;
     // double-click puts them all back to the default (mouseDoubleClick)
     volSlider.addMouseListener (this, false);
@@ -276,7 +276,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     gapLbl.setInterceptsMouseClicks (true, false);
     styleLabel (gapValue, 10, false, Pal::text2, true);
     gapValue.setJustificationType (Justification::centredRight);
-    gapSlider.setRange (0.0, LOOP_GAP_MAX_S, 0.01);
+    gapSlider.setRange (0.0, LOOP_GAP_MAX_S, 0.0);
     gapSlider.setSkewFactorFromMidPoint (0.5);
     gapSlider.setDoubleClickReturnValue (true, 0.0);
     gapSlider.setTooltip (gapLbl.getTooltip());
@@ -294,7 +294,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     detLbl.setInterceptsMouseClicks (true, false);
     styleLabel (detValue, 10, false, Pal::text2, true);
     detValue.setJustificationType (Justification::centredRight);
-    detSlider.setRange (0.0, DETUNE_MAX_ST, 0.01);
+    detSlider.setRange (0.0, DETUNE_MAX_ST, 0.0);
     detSlider.setSkewFactorFromMidPoint (1.0);   // half of it for the first semitone
     detSlider.setDoubleClickReturnValue (true, 0.0);
     detSlider.setTooltip (detLbl.getTooltip());
@@ -394,7 +394,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
                            "Lauki output starts at +1.4 dB, what a pad at its default volume takes off, so sampling the "
                            "output again and again keeps the level");
     addAndMakeVisible (recGainLbl);
-    recGain.setRange (kRecGainMinDb, kRecGainMaxDb, 0.1);
+    recGain.setRange (kRecGainMinDb, kRecGainMaxDb, 0.0);
     recGain.setTooltip (recGainLbl.getTooltip());
     recGain.onValueChange = [this]
     {
@@ -411,7 +411,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     recStartLbl.setTooltip ("Sample waits until the source reaches this level, so the sample starts with the sound. "
                             "All the way left: off, recording starts at once");
     addAndMakeVisible (recStartLbl);
-    recThreshold.setRange (kRecThresholdOff, 0.0, 1.0);
+    recThreshold.setRange (kRecThresholdOff, 0.0, 0.0);   // the first half dB (about a pixel) is off
     recThreshold.setDoubleClickReturnValue (true, kRecThresholdOff);
     recThreshold.setTooltip (recStartLbl.getTooltip());
     recThreshold.onValueChange = [this]
@@ -1101,13 +1101,13 @@ void InspectorContent::resized()
         auto r = Rectangle<int> (ix, y, iw, 22);
         recSourceLbl.setBounds (r.removeFromLeft (52));
         recSourceBox.setBounds (r);
-        y += 22 + 6;
+        y += 22 + 5;   // 5 between widgets (guide §3)
         r = Rectangle<int> (ix, y, iw, 20);
         recGainLbl.setBounds (r.removeFromLeft (52));
         recGainVal.setBounds (r.removeFromRight (56));
         r.removeFromRight (8);
         recGain.setBounds (r);
-        y += 20 + 6;
+        y += 20 + 1;   // sliders in a row: 1 apart, 21 from one to the next (guide §3)
         r = Rectangle<int> (ix, y, iw, 20);
         recStartLbl.setBounds (r.removeFromLeft (52));
         recStartVal.setBounds (r.removeFromRight (56));
