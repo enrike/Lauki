@@ -926,6 +926,29 @@ struct Runner : private Timer
                                 ic->toggleFold (0); ic->toggleFold (1);
                                 check (! m.foldSampling && ! m.foldSessions && ic->idealHeight() > closedH + 150, "a click on the title opens the card: the panel grows");
                                 snapshot ("editor_unfolded.png");
+                                {   // sliders (guide §3): pixel by pixel, and 1 apart when two slider rows follow each other
+                                    std::vector<Slider*> sl;
+                                    std::function<void (Component&)> collect = [&] (Component& c)
+                                    {
+                                        if (auto* x = dynamic_cast<Slider*> (&c); x != nullptr && x->isVisible() && ! x->getBounds().isEmpty() && x->getSliderStyle() == Slider::LinearHorizontal) sl.push_back (x);
+                                        for (auto* ch : c.getChildren()) collect (*ch);
+                                    };
+                                    collect (*ic);
+                                    bool fine = ! sl.empty(), pair21 = false;
+                                    String steps;
+                                    for (auto* x : sl)
+                                    {
+                                        fine &= x->getInterval() == 0.0;
+                                        steps << x->getInterval() << " ";
+                                    }
+                                    for (auto* a : sl) for (auto* b : sl)
+                                        if (a != b && a->getX() == b->getX() && b->getY() - a->getY() == 21) pair21 = true;
+                                    check (fine, "the panel's sliders move pixel by pixel (interval 0): " + steps);
+                                    check (pair21, "two slider rows in a row (Gain, Start at): 21 from one to the next");
+                                    m.setRecGainDb (3.37f);
+                                    check (std::abs (m.recGainDb() - 3.37f) < 1e-4f, "SAMPLING Gain is not rounded when applied");
+                                    m.setRecGainDb (lauki::kRecGainDefaultDb[(int) m.recSource()]);
+                                }
                                 MemoryBlock mb; proc->getStateInformation (mb);
                                 LaukiProcessor p5; p5.setStateInformation (mb.getData(), (int) mb.getSize());
                                 const String js = JSON::toString (m.toSessionJson());
