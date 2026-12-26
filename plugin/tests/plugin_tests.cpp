@@ -1341,6 +1341,46 @@ struct Runner : private Timer
                 m.stopAll();
                 pump (4);
 
+                {   // right-button drag: the sound, or all with Shift; the label at the pointer says which
+                    m.stopAll();
+                    auto &src = m.pads[0], &dst = m.pads[1], &none = m.pads[4];
+                    m.setSelection ({}, src.id);
+                    const int right = ModifierKeys::rightButtonModifier, shift = ModifierKeys::shiftModifier;
+                    auto prepare = [&]
+                    {
+                        src.sampleId = smp; src.volumeDb = -9; src.loop = true; src.loopGap = 0.7f; src.detune = 1.5f; src.retrigger = true; src.momentary = true; src.reverse = true; src.muted = true;
+                        dst.sampleId = 0; dst.volumeDb = -2; dst.loop = false; dst.loopGap = 0; dst.detune = 0; dst.retrigger = false; dst.momentary = false; dst.reverse = false; dst.muted = false;
+                        dst.lockPan = true; src.lockPan = false;
+                    };
+                    const auto from = centre (src.id), to = centre (dst.id);
+                    const float dx = dst.x, dy = dst.y;
+                    prepare();
+                    arena.mouseDown (ev (from, right)); arena.mouseDrag (ev (to, right));
+                    const String l1 = arena.soundLabel();
+                    arena.mouseUp (ev (to, right));
+                    check (l1 == "copy sound" && dst.sampleId == smp && dst.reverse && dst.volumeDb == -2 && ! dst.loop && ! dst.momentary, "right-drag: only the sound: " + toasts.last);
+                    prepare();
+                    arena.mouseDown (ev (from, right)); arena.mouseDrag (ev (to, right)); arena.mouseDrag (ev (to, right | shift));
+                    const String l2 = arena.soundLabel();
+                    snapshot ("editor_copy_all.png");
+                    arena.mouseUp (ev (to, right));   // what counts is the label at the release
+                    check (l2 == "copy all" && dst.sampleId == smp && dst.volumeDb == -9 && dst.loop && dst.loopGap == 0.7f && dst.detune == 1.5f && dst.retrigger && dst.momentary && dst.reverse,
+                           "right-drag with Shift: the sound and every setting");
+                    check (dst.x == dx && dst.y == dy && ! dst.muted && dst.lockPan && m.selectedIds.empty() && toasts.last == "Pad 1 copied to pad 2.", "...but not the place, the mute, the locks or the selection: " + toasts.last);
+                    none.sampleId = 0; none.pending.reset(); none.volumeDb = -5;
+                    arena.mouseDown (ev (centre (none.id), right)); arena.mouseDrag (ev (to, right));
+                    const String l3 = arena.soundLabel();
+                    arena.mouseUp (ev (to, right));
+                    check (l3 == "copy all" && dst.sampleId == 0 && dst.volumeDb == -5, "from a pad without a sample: always all");
+                    prepare(); src.momentary = false; src.muted = false; src.lockPan = dst.lockPan = false;
+                    dst.sampleId = smp; dst.loop = true;
+                    m.padsChanged ({ src.id, dst.id });
+                    m.triggerPadAction (dst.id, true);
+                    m.copyAll (src.id, { dst.id });
+                    check (m.isPadLooping (dst.id), "a pad that was looping goes on with the new sound");
+                    m.stopAll();
+                }
+
                 // the top bar: the two icons are the last, the numbers go first in a narrow window
                 auto *panelB = button ("Hide Panel"), *fullB = button ("Full Screen");
                 check (panelB != nullptr && fullB != nullptr && panelB->getButtonText().isEmpty() && fullB->getButtonText().isEmpty()

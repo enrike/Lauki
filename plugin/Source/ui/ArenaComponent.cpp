@@ -341,6 +341,15 @@ void ArenaComponent::paint (Graphics& g)
                 g.setColour (Colour (0xff2563eb));
                 g.drawDashedLine ({ start, mousePos }, dashes, 2, 1.5f);
             }
+            // what the release will do, next to the pointer
+            g.setFont (uiFont (11.0f));
+            const float w = ixi::ui::textWidth (g.getCurrentFont(), soundLabel()) + 14.0f, h = 20.0f;
+            const float x = mousePos.x + 16.0f + w <= (float) getWidth() ? mousePos.x + 16.0f : mousePos.x - 10.0f - w;
+            const Rectangle<float> pill (x, jlimit (0.0f, jmax (0.0f, (float) getHeight() - h), mousePos.y + 14.0f), w, h);
+            g.setColour (Pal::darker.withAlpha (0.9f));
+            g.fillRoundedRectangle (pill, 5.0f);
+            g.setColour (Colours::white);
+            g.drawText (soundLabel(), pill, Justification::centred, false);
         }
     // audio files dragged over a pad: the pads that will get the first file, and a label instead of the overlay
     if (! fileDropTargets.empty())
@@ -499,6 +508,8 @@ void ArenaComponent::tick()
     {
         if (buttonIsDown()) lostUpTicks = 0;
         else if (++lostUpTicks >= 3) cancelSoundDrag();
+        // Shift pressed or released with the pointer still
+        if (soundDragging && updateCopyAll (ModifierKeys::getCurrentModifiersRealtime().isShiftDown())) repaint();
     }
     // a momentary pad whose release never arrived does not go on sounding
     if (heldPad >= 0)
@@ -565,7 +576,7 @@ void ArenaComponent::mouseDown (const MouseEvent& e)
     {
         if (e.mods.isPopupMenu())
         {
-            // right button (Ctrl + click on a Mac): the menu opens at mouse up, a drag copies the sound.
+            // right button (Ctrl + click on a Mac): the menu opens at mouse up, a drag copies the sound (with Shift, all).
             // The press selects nothing: the selection may be the target.
             soundSrc = pad->id;
             soundPressPos = e.position;
@@ -617,6 +628,7 @@ void ArenaComponent::mouseDrag (const MouseEvent& e)
         if (! soundDragging && e.position.getDistanceFrom (soundPressPos) < 4.0f) return;   // still a click
         if (! soundDragging) { soundDragging = true; setMouseCursor (MouseCursor::CopyingCursor); }
         updateSoundTargets (e.position);
+        updateCopyAll (e.mods.isShiftDown());
         repaint();
         return;
     }
@@ -679,9 +691,10 @@ void ArenaComponent::mouseUp (const MouseEvent& e)
         const int src = soundSrc;
         const bool dragged = soundDragging;
         const auto targets = soundDropTargets;
+        const bool all = copyAll;            // what the label says at the release
         cancelSoundDrag();
         if (! dragged) { if (auto* p = model.getPad (src)) openContextMenu (*p, e.getScreenPosition()); }
-        else if (! targets.empty()) model.copySound (src, targets);
+        else if (! targets.empty()) { if (all) model.copyAll (src, targets); else model.copySound (src, targets); }
         return;
     }
     if (movePress >= 0)   // Ctrl / Cmd + click: in or out of the selection
@@ -807,6 +820,13 @@ bool ArenaComponent::cancelSoundDrag()
     return true;
 }
 
+bool ArenaComponent::updateCopyAll (bool shift)
+{
+    const auto* src = model.getPad (soundSrc);
+    const bool all = shift || (src != nullptr && ! Model::hasSound (*src));   // a pad without a sample has no sound to copy
+    return std::exchange (copyAll, all) != all;
+}
+
 void ArenaComponent::updateSoundTargets (Point<float> pt)
 {
     soundDropTargets.clear();
@@ -856,6 +876,7 @@ void ArenaComponent::openContextMenu (Pad& pad, Point<int> screenPos)
     const String what = multi ? String ((int) ids.size()) + " pads" : String ("pad");
 
     PopupMenu m;
+    m.setLookAndFeel (&getLookAndFeel());   // or it comes out in JUCE's dark colours
     const String header = multi ? what : model.padLabel (pad);
     m.addSectionHeader (header.substring (0, 1).toUpperCase() + header.substring (1));
     // the sound (the same words in every ixi app)
@@ -884,11 +905,12 @@ void ArenaComponent::openContextMenu (Pad& pad, Point<int> screenPos)
     m.addItem (PopupMenu::Item ("delete " + what).setID (8).setColour (Pal::rose));
     m.addSeparator();
     // the whole field
-    m.addItem (9, "stop all sounds");
+    const bool playing = model.isPlaying();
+    m.addItem (9, playing ? "stop" : "play");   // the same as the button in the top bar
 
     SafePointer<ArenaComponent> safe (this);
     m.showMenuAsync (PopupMenu::Options().withTargetScreenArea ({ screenPos.x, screenPos.y, 1, 1 }).withMinimumWidth (190),
-                     [safe, id, ids, allMuted, allRev, allLoop, allLocked, allLockPan, allLockPitch, allMomentary, multi] (int r)
+                     [safe, id, ids, allMuted, allRev, allLoop, allLocked, allLockPan, allLockPitch, allMomentary, multi, playing] (int r)
                      {
                          if (safe == nullptr || r == 0) return;
                          auto& md = safe->model;
@@ -935,7 +957,7 @@ void ArenaComponent::openContextMenu (Pad& pad, Point<int> screenPos)
                                  safe->showToast ("Deleted " + label);
                                  break;
                              }
-                             case 9: md.stopAll(); break;
+                             case 9: if (md.isPlaying() == playing) md.togglePlay(); break;   // it may have ended with the menu open
                              default: break;
                          }
                      });
@@ -944,17 +966,19 @@ void ArenaComponent::openContextMenu (Pad& pad, Point<int> screenPos)
 void ArenaComponent::openFieldMenu (Point<float> pt, Point<int> screenPos)
 {
     const auto n = pixelToNorm (pt.x, pt.y);
+    const bool playing = model.isPlaying();
     PopupMenu m;
+    m.setLookAndFeel (&getLookAndFeel());
     m.addItem (1, "new pad here", (int) model.pads.size() < MAX_PADS);
     m.addSeparator();
-    m.addItem (2, "stop all sounds");
+    m.addItem (2, playing ? "stop" : "play");
     SafePointer<ArenaComponent> safe (this);
     m.showMenuAsync (PopupMenu::Options().withTargetScreenArea ({ screenPos.x, screenPos.y, 1, 1 }).withMinimumWidth (150),
-                     [safe, n] (int r)
+                     [safe, n, playing] (int r)
                      {
                          if (safe == nullptr) return;
                          if (r == 1) safe->model.addNewPadAt (n.x, n.y);
-                         else if (r == 2) safe->model.stopAll();
+                         else if (r == 2 && safe->model.isPlaying() == playing) safe->model.togglePlay();
                      });
 }
 

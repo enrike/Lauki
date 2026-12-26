@@ -777,7 +777,10 @@ void Model::setPadsReverse (const std::vector<int>& ids, bool on)
     notifySelection();
 }
 
-void Model::copySound (int srcId, const std::vector<int>& targetIds)
+void Model::copySound (int srcId, const std::vector<int>& targetIds) { copyPad (srcId, targetIds, false); }
+void Model::copyAll (int srcId, const std::vector<int>& targetIds)   { copyPad (srcId, targetIds, true); }
+
+void Model::copyPad (int srcId, const std::vector<int>& targetIds, bool all)
 {
     const Pad* src = getPad (srcId);
     if (src == nullptr) return;
@@ -794,15 +797,23 @@ void Model::copySound (int srcId, const std::vector<int>& targetIds)
         p->pending = src->pending;
         p->trimStart = src->trimStart; p->trimEnd = src->trimEnd;
         p->reverse = src->reverse;
-        p->name = src->name;
+        if (hasSound (*src)) p->name = src->name;   // a pad is called as its sound
+        else p->name = "Pad " + String (padIndex (p->id));
+        if (all)   // the place, the mute, the locks and the selection stay
+        {
+            p->volumeDb = src->volumeDb;
+            p->retrigger = src->retrigger; p->loop = src->loop; p->momentary = src->momentary;
+            p->loopGap = src->loopGap; p->detune = src->detune;
+        }
         ids.push_back (p->id);
     }
     padsChanged (ids);
-    restartSounding (sounding);   // the ones that were sounding go on with the new sound
+    // the ones that were sounding go on with the new sound; not a momentary pad, that nothing would stop
+    if (hasSound (*src) && ! (all && src->momentary)) restartSounding (sounding);
     notifySelection();
     String srcName = "pad " + String (padIndex (srcId));
-    if (auto* item = getSample (src->sampleId)) srcName << " (" << item->name << ")";
-    notifyToast ("Sound of " + srcName + " copied to "
+    if (auto* item = all ? nullptr : getSample (src->sampleId)) srcName << " (" << item->name << ")";
+    notifyToast ((all ? "P" + srcName.substring (1) : "Sound of " + srcName) + " copied to "
                  + (targets.size() == 1 ? "pad " + String (padIndex (targets.front()->id)) : String ((int) targets.size()) + " pads") + ".");
 }
 

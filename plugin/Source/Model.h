@@ -220,6 +220,9 @@ public:
     void setPadsMuted (const std::vector<int>& ids, bool muted);
     void setPadsReverse (const std::vector<int>& ids, bool on);
     void copySound (int srcId, const std::vector<int>& targets);   // sample, region, reverse; not place, volume or pitch
+    /** The sound and every setting of the pad; the others keep their place, mute and locks (guide §3). */
+    void copyAll (int srcId, const std::vector<int>& targetIds);
+    static bool hasSound (const Pad& p) { return p.sampleId > 0 || p.pending.has_value(); }
     void clonePads (const std::vector<int>& ids, float dxNorm);
     std::vector<int> soundingOf (const std::vector<Pad*>& targets) const;
     void restartSounding (const std::vector<int>& ids);
@@ -308,6 +311,7 @@ private:
     SampleItem* findSampleForRef (const SampleRef& ref);
     void restorePads (const juce::var& padsVar, int selectedIndex, bool loadMissing = true,
                       const juce::File& sessionFile = {}, const juce::var& librarySamples = {});
+    void copyPad (int srcId, const std::vector<int>& targetIds, bool all);
     std::vector<int> stoppedLoops;                // pads whose loops Stop silenced: Play starts them again
     int imageJobs = 0, imageRequest = 0;
     void setImage (const ixi::BackImage::Picture&);

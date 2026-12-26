@@ -27,6 +27,7 @@ public:
     std::function<bool()> buttonIsDown = [] { return juce::ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown(); };
     void setDropTargets (std::vector<int> ids, juce::String label);   // audio files dragged over a pad
     std::function<void (std::vector<int>)> onImportSound;         // "import sound..." in the pad menu
+    juce::String soundLabel() const { return copyAll ? "copy all" : "copy sound"; }   // next to the pointer
     int padIdAt (juce::Point<float> pt) { auto* p = padAt (pt); return p != nullptr ? p->id : -1; }
 
     void randomise();                   // Scramble button
@@ -71,6 +72,7 @@ private:
     void drawGapBar (juce::Graphics&, const Pad&, juce::Rectangle<float> pad) const;
     void paintTargetRings (juce::Graphics&, const std::vector<int>& ids);
     void updateSoundTargets (juce::Point<float> pt);
+    bool updateCopyAll (bool shift);    // true when it changed
 
     Model& model;
     juce::Image gridImage;
@@ -97,7 +99,7 @@ private:
     juce::Point<float> fieldPressPos;
     // right button on a pad: a click opens its menu at mouse up, a drag copies its sound
     int soundSrc = -1, lostUpTicks = 0;
-    bool soundDragging = false;
+    bool soundDragging = false, copyAll = false;
     juce::Point<float> soundPressPos;
     std::vector<int> soundDropTargets;
     // audio files dragged from the file manager over a pad

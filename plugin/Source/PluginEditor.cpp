@@ -38,9 +38,9 @@ PLAYING
 - MIDI: note 36 plays pad 1, 37 pad 2... (like a click; a momentary pad sounds until the note ends); CC 120/123 stops everything.
 
 PAD MENU (RIGHT-CLICK) AND COPYING SOUNDS
-- Right-click a pad (Ctrl + click on a Mac) for its menu; it acts on all the selected pads when the pad is one of them. The sound: mute / unmute, reverse sound, import sound... (a file for these pads), sound (pick one from the library), loop. Then start / stop the pad, momentary, lock position (or only its pan or its pitch), clone (the copies appear next to the originals) and delete. Last, stop all sounds.
+- Right-click a pad (Ctrl + click on a Mac) for its menu; it acts on all the selected pads when the pad is one of them. The sound: mute / unmute, reverse sound, import sound... (a file for these pads), sound (pick one from the library), loop. Then start / stop the pad, momentary, lock position (or only its pan or its pitch), clone (the copies appear next to the originals) and delete. Last, stop / play, the same as the button in the top bar.
 - Right-click empty space for new pad here.
-- Copy a pad's sound to another: drag from it with the right button (Ctrl + drag on a Mac) and let go over the other pad. The sample, its region and reverse are copied, not the place or volume. Let go over a selected pad and every selected pad gets it; let go anywhere else (or press Esc) and nothing happens.
+- Copy a pad's sound to another: drag from it with the right button (Ctrl + drag on a Mac) and let go over the other pad. The sample, its region and reverse are copied. With Shift, all of it: also the volume, loop, gap, detune, retrigger and momentary. The other pad keeps its place, its mute and its locks. A label next to the pointer says copy sound or copy all; from a pad without a sample it is always copy all. Let go over a selected pad and every selected pad gets it; let go anywhere else (or press Esc) and nothing happens.
 - Drop audio files from the file manager on a pad: that pad gets the first file (or all the selected pads, when it is one of them); every file goes to the library.
 
 MOVING PADS
