@@ -7,3 +7,6 @@ Differences from ixi-juce-guide, each with the owner's yes and its reason (guide
   tooltip with `SessionRow::setNewSessionTooltip`.
 - Plugin states of v0.3.2 and earlier keep the Session menu in a `SESSIONS` child; `Model::convertOldSessions` turns it
   into the common properties (guide §5, "One session code"). Lauki code, not the template.
+- The pad menu has no `copy sound to` / `copy all to` (guide §3 has them where the items can be told apart by name or
+  number): a pad shows neither on the field, and there may be hundreds. Copying is the right-button drag, with Shift for
+  all. Owner's yes to the plan of 26 Dec 2026.

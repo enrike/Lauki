@@ -372,7 +372,7 @@ void ArenaComponent::paint (Graphics& g)
 
 void ArenaComponent::paintPad (Graphics& g, const Pad& p, double now)
 {
-    const bool sel = model.selectedIds.count (p.id) || p.id == model.selectedPadId;
+    const bool sel = model.selectedIds.count (p.id) > 0;   // as the panel: with none selected it acts on all, and no pad has the frame
     const bool looping = model.isPadLooping (p.id);
     auto r = Rectangle<float> ((float) FIXED_PAD_SIZE, (float) FIXED_PAD_SIZE).withCentre (normToPixel (p.x, p.y));
     const Colour target = padColourFromPosition (p.x, p.y);

@@ -1329,8 +1329,24 @@ struct Runner : private Timer
                 key (esc);
                 check (boxed && m.selectedIds.size() == 2, "Esc while box-selecting: the selection of before");
                 arena.mouseUp (ev ({ 2, 2 }, 0));
+                // a silent pad away from the others: the only thing that changes on it is the blue frame
+                const int alone = m.pads[100].id, other = m.pads[140].id;
+                const auto area = Rectangle<int> (44, 44).withCentre (centre (alone).toInt());
+                auto look = [&] { return arena.createComponentSnapshot (area, true, 1.0f); };
+                auto same = [] (const Image& i1, const Image& i2)
+                {
+                    for (int py = 0; py < i1.getHeight(); ++py) for (int px = 0; px < i1.getWidth(); ++px) if (i1.getPixelAt (px, py) != i2.getPixelAt (px, py)) return false;
+                    return true;
+                };
+                m.setSelection ({ alone }, alone);
+                const auto framed = look();
                 key (esc);
+                const auto cleared = look();
                 check (m.selectedIds.empty(), "Esc clears the selection");
+                m.setSelection ({ other }, other);
+                check (! same (framed, cleared) && same (cleared, look()), "...and no pad keeps the blue frame");
+                m.setSelection ({}, a);
+                m.triggerPadAction (a, true);
                 for (int i = 0; i < 5; ++i) key (esc);
                 check (m.isPadLooping (a) && render (10, *proc) > 0.01f, "Esc many times: it goes on sounding");
                 key (KeyPress ('m', ModifierKeys(), 'm'));
@@ -1379,6 +1395,17 @@ struct Runner : private Timer
                     m.copyAll (src.id, { dst.id });
                     check (m.isPadLooping (dst.id), "a pad that was looping goes on with the new sound");
                     m.stopAll();
+                }
+
+                {   // a click on the panel gives the keys to no menu (guide §10)
+                    String bad;
+                    std::function<void (Component&)> walk = [&] (Component& cc)
+                    {
+                        if (! cc.getWantsKeyboardFocus() && cc.getMouseClickGrabsKeyboardFocus() && dynamic_cast<ComboBox*> (cc.getParentComponent()) == nullptr) bad << typeid (cc).name() << " ";
+                        for (auto* ch : cc.getChildren()) walk (*ch);
+                    };
+                    walk (*findComp<lauki::InspectorContent> (*ed));   // (the text of a menu passes the click to the menu)
+                    check (bad.isEmpty(), "the parts of the panel that take no keys leave the focus where it was " + bad);
                 }
 
                 // the top bar: the two icons are the last, the numbers go first in a narrow window
