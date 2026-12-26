@@ -916,7 +916,7 @@ static std::unique_ptr<SampleItem> decodeSample (AudioFormatReader& reader, cons
 }
 
 // ---------------------------------------------------------------- the sound inside the app
-static const char* const BUILT_IN_NAME = "Test sound";      // written in the sessions: a released sound keeps its name
+static const char* const BUILT_IN_NAME = "brickslow";       // written in the sessions: do not change it after a release
 static const char* const BUILT_IN_PREFIX = "builtin:";
 
 bool Model::isBuiltIn (const String& path) { return path == String (BUILT_IN_PREFIX) + BUILT_IN_NAME; }
@@ -924,7 +924,7 @@ bool Model::isBuiltIn (const String& path) { return path == String (BUILT_IN_PRE
 SampleItem* Model::addBuiltInSound()
 {
     for (auto& it : library) if (isBuiltIn (it->path)) return it.get();
-    std::unique_ptr<AudioFormatReader> reader (formats.createReaderFor (std::make_unique<MemoryInputStream> (BinaryData::test_sound_wav, (size_t) BinaryData::test_sound_wavSize, false)));
+    std::unique_ptr<AudioFormatReader> reader (formats.createReaderFor (std::make_unique<MemoryInputStream> (BinaryData::brickslow_flac, (size_t) BinaryData::brickslow_flacSize, false)));
     if (reader == nullptr) return nullptr;
     auto item = decodeSample (*reader, [] { return false; });
     if (item == nullptr) return nullptr;

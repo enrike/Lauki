@@ -152,13 +152,10 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
   - Detune: up to +/-100 cents, added after the pitch grid. Sessions with more are limited.
   - Lock: only [PAN | PITCH], both = the old Lock (`locked` in the sessions, as before).
   - `new pad here` is newer than v0.3.2 (24 Dec), so the released app does not have it.
-  - **A sound inside the app** (guide §4): `Model::addBuiltInSound`, in the library and on every pad when there is no saved state (Play starts the selected pad then). Its path in the sessions is `builtin:<name>`; an older version, or one without that sound, takes it for a missing sample. Deleted, it does not come back. For several files loaded at once, a pad that still has it counts as empty.
+  - **A sound inside the app** (guide §4): `Model::addBuiltInSound`, in the library and on every pad when there is no saved state (Play starts the selected pad then). The sound: `plugin/Resources/brickslow.flac`, 1.93 s in stereo (260 KB) cut from a recording of the owner (from 1.50 s), peak at -6 dBFS, its last 60 ms mixed with what came before the cut, so that the loop has no seam. Its path in the sessions is `builtin:<name>`; an older version, or one without that sound, takes it for a missing sample. Deleted, it does not come back. For several files loaded at once, a pad that still has it counts as empty.
   - The four presets: `retrigger` out, `gate` in 4 Extreme, its detune 1 (100 cents).
 
 ## Pending
-- **The sound inside the app** is a generated one for tests (`plugin/Resources/test_sound.wav`, "Test sound"): **not to be released**. The owner
-  chooses the real one and confirms that it may be distributed; then change the file, `BUILT_IN_NAME` in `Model.cpp` and `CMakeLists.txt`, and take `docs/screenshot.png` again (it shows the name).
-  After the merge, propose the code for `templates/` (guide §4, SYNC.md).
 - v0.3.2 released (2026-12-22, https://github.com/enrike/Lauki/releases/tag/v0.3.2). The first tag was again created before the version bump was merged (deleted and recreated on main; CLAUDE.md now has the release rule). The macOS job of the tag build was cancelled once for lack of a GitHub macOS runner; re-running the failed jobs worked.
 - v0.3.1 released (2026-12-17, https://github.com/enrike/Lauki/releases/tag/v0.3.1): multi-pad sound changes, pad flash on every start, upper-case file patterns, Windows pluginval unzip fix, blue selection frame, shared ixi look. macOS unsigned. Other sessions told about the shared look.
 - v0.3.0 released (2026-12-09, https://github.com/enrike/Lauki/releases/tag/v0.3.0): SAMPLING card, input bus, compact panel, Background | Hide Guides row, Pad name/Trigger removed, JACK on Linux, Load Sample(s) | delete | delete all in the Pad card, SETTINGS & SESSIONS card. macOS unsigned. The help text in v0.3.0 still described delete all samples in Settings: fixed on branch `help-update`.

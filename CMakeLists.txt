@@ -62,7 +62,7 @@ juce_generate_juce_header(Lauki)
 
 # the four presets inside the app (ixi-juce-guide §5 "Presets"): BinaryData::_1_Calm_json ...
 juce_add_binary_data(LaukiAssets SOURCES plugin/Resources/ixi_logo.png
-    plugin/Resources/test_sound.wav   # the sound of the first start; a generated one for tests, not to be released
+    plugin/Resources/brickslow.flac   # the sound of the first start
     "presets/1 Calm.json" "presets/2 Rhythm.json" "presets/3 Melody.json" "presets/4 Extreme.json")
 
 set(LAUKI_DEFINITIONS

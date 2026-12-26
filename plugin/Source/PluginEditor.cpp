@@ -18,17 +18,17 @@ static const int escapeSym = KeyPress::escapeKey, f11Sym = KeyPress::F11Key;
 
 // ---------------------------------------------------------------- help
 static const char* HELP_TEXT = R"(THE IDEA
-Lauki is a sampler laid out on a 2D surface. Each square is a pad that plays a sample: its position sets how it sounds. Left <-> right = stereo pan (-1 to +1), bottom <-> top = pitch (from the minimum to the maximum of the Pitch Range, +/-12 semitones by default; the label in the centre shows the pitch there). The arena starts filled with empty pads.
+Lauki is a sampler laid out on a 2D surface. Each square is a pad that plays a sample: its position sets how it sounds. Left <-> right = stereo pan (-1 to +1), bottom <-> top = pitch (from the minimum to the maximum of the Pitch Range, +/-12 semitones by default; the label in the centre shows the pitch there). The arena starts filled with pads, and the first time all of them have a sound that comes with Lauki: click one to hear it.
 
 GET STARTED
-- Click Load Sample(s) or drop audio files onto the window. One file is assigned to the selected pad(s) and plays at once, and the next pad you click takes it too; several files are assigned in order to the pads that have no sample yet. Files longer than 30 minutes are not loaded.
+- Click Load Sample(s) or drop audio files onto the window. One file is assigned to the selected pad(s) and plays at once, and the next pad you click takes it too (also if it was sounding: it goes on with the new one); several files are assigned in order to the pads that have no sample yet, or still have the sound that comes with Lauki. Files longer than 30 minutes are not loaded.
 - Click a pad to play it. A pad without a sample takes the last sample you chose or loaded.
 - To give a pad another sample, select it and choose one in the Sample menu of the right panel (with several pads selected, all of them take it: the ones playing go on with the new sound, the stopped ones stay stopped).
 - Under the Sample menu: Load Sample(s); delete (click twice) removes the sample shown in the menu from the library, and the pads that use it stop and become empty; delete all (click twice) empties the library.
 
 PLAYING
 - GATE, LOOP and REVERSE say how a press plays the pad, as the three buttons of the Boss SP-303:
-- LOOP on (the default): a click starts the loop and another click stops it. LOOP off: the region plays once, and a click while it sounds cuts it and starts it again.
+- LOOP on (the default): a click starts the loop and another click stops it (also in the silence of its Gap). LOOP off: the region plays once, and a click while it sounds cuts it and starts it again.
 - GATE on: the pad sounds only while you press it, and stops when you let go or leave it (with LOOP it repeats meanwhile). These pads are round. GATE off: letting go does nothing.
 - REVERSE on: the same, played backwards.
 - A pad has one sound at a time. While it sounds, a red playhead crosses it (from right to left in reverse) and it fills with colour, which depends on where the pad is; a looping pad has a green border too.
@@ -36,7 +36,7 @@ PLAYING
 - Detune (up to +/- 100 cents) makes the pitch dance around the pad's place: a new random detune every time the pad starts and at every repetition of its loop. The pad does not move. With the Scale and Harmonic grids it stays around the note that sounds. It goes well with Gap.
 - Drag across pads to play them in a sweep. It only starts sounds: a loop that is on stays on. A pad with GATE sounds while the pointer is on it.
 - Up to 64 pads sound at the same time: the next one stops the oldest.
-- The first time, Lauki comes with a sound on every pad. It is a sample like any other: load yours over it, or delete it.
+- The sound that comes with Lauki is a sample like any other: load yours over it, or delete it, and it does not come back.
 - Stop (the button in the top bar, or Space) silences everything and remembers the loops that were on; Play goes on with them, each from where it was. A click on a pad always sounds, also after Stop. Esc never stops the sound.
 - MIDI: note 36 plays pad 1, 37 pad 2... (like a click; a pad with GATE sounds until the note ends); CC 120/123 stops everything.
 
@@ -72,7 +72,7 @@ SAMPLING
 - Into selected pad off: the recording goes to the next pad you click. On: it goes straight to the selected pad(s) (one pad starts playing it; with several, the ones playing go on with the new sound), and also to the next pad clicked.
 
 SESSIONS, SETTINGS, TOP BAR
-- Session: Save writes everything to a .json file (named lauki-<sample>-<date>.json, compatible with the web version): settings, every pad and the list of samples in the library. The audio itself is not copied: when a session is loaded its samples are found by their file path or, if they moved, next to the .json file; missing ones are listed and link automatically once you import them. Samples already loaded are not loaded again, so switching sessions is instant.
+- Session: Save writes everything to a .json file (named lauki-<sample>-<date>.json, compatible with the web version): settings, every pad and the list of samples in the library. The audio itself is not copied: when a session is loaded its samples are found by their file path or, if they moved, next to the .json file; missing ones are listed and link automatically once you import them. The sound that comes with Lauki needs no file. Sessions of older versions open too: Momentary is now GATE, Retrigger is gone (a pad always cuts its own sound) and Detune stays within 100 cents. Samples already loaded are not loaded again, so switching sessions is instant.
 - Saved and imported sessions go to the menu next to them (it is kept when you close Lauki). Pick one to load it; pick the current one again to go back to how it was saved. Import (or dropping .json files) accepts several files: only the ones you select are added and the first one is loaded. Sessions of other apps (e.g. Slicer) are refused.
 - Four presets come inside Lauki, first in the menu: 1 Calm (a few slow loops with silences between them), 2 Rhythm (short regions looping as pulses), 3 Melody (one-shot notes of the major pentatonic, low to high from left to right) and 4 Extreme (the widest pitch range, tiny grains, reversed and detuned loops; two pads sound only while held). They carry no samples: each pad keeps the sound it has, and a pad without one takes the last sample you chose; with nothing loaded, load a sample to hear them. The menu is sorted by name.
 - The x next to the menu removes the selected session from it (the .json file is not deleted). Nothing is selected until you pick a session.
@@ -82,7 +82,7 @@ SESSIONS, SETTINGS, TOP BAR
 - The plugin state saved by your DAW includes the pads and the paths of the samples, which are reloaded automatically.
 - Pitch Range sets the pitch at the bottom and top edges (-36 to +36 st; double-click to reset to +/-12). Grid sets what a dragged pad sticks to (pitch only, never pan): Off = free, Cents = the tick marks on the left, Scale = the notes of the chosen scale, Harmonic = the harmonic series (h1, h2, h3...) of the lowest pitch of the range. With Scale and Harmonic every pad also plays on the grid, wherever it is (the scale's root is each sample's own pitch, 0 st). Background changes the arena colour and Guides (G) shows or hides the grid, the ruler and the axis labels.
 - Image puts a picture of yours (PNG or JPG) behind the field: a score, a graphic score, a map or a photo to play over. Load Image chooses it, or drop the file on the window; the x removes it. It is only seen: it never changes the sound, and G does not hide it. Amount is how much of it is seen over the background colour (double-click: 35 %). Fit: Stretch shows the whole image, and each pad stays on the same point of it when the window changes size; Crop fills the field and keeps its proportions. Sessions link the image, like the samples: keep the file, or put it next to the .json.
-- Loop crossfade smooths the jump at the loop point (5 ms). Pad animation off saves CPU on slow computers (looping pads keep their green border).
+- Loop crossfade smooths the jump at the loop point (5 ms). Pad animation off saves CPU on slow computers: no playhead and no colour while a pad sounds (looping pads keep their green border).
 - Top bar: the ixi logo opens www.ixi-audio.net; Play / Stop; activity badge; L/R meters in dBFS with peak values (red above 0 dB, click to reset); master Vol; Rec WAV records the master output (24-bit stereo) to Music/Lauki until you press Stop Rec (if no audio arrived, nothing is saved). The panel button hides or shows the panel. The full screen button (V or F11) leaves only the arena, for playing live or projecting; Esc, V or F11 bring the bar and the panel back, and an Exit Full Screen button appears when the pointer is near the top. In a plugin the arena fills the plugin window.
 
 SHORTCUTS
