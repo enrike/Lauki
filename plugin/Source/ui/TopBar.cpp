@@ -82,8 +82,10 @@ TopBar::TopBar (LaukiProcessor& p) : proc (p)
 {
     logo = std::make_unique<ixi::ui::LogoLink> (ImageCache::getFromMemory (BinaryData::ixi_logo_png, BinaryData::ixi_logo_pngSize));
     addAndMakeVisible (*logo);
-    moveBadge.set (String::fromUTF8 ("\xe2\x97\x8f MOVE MODE ON"), Badge::Amber);
-    addChildComponent (moveBadge);
+    playBtn.setTooltip ("Play / Stop (Space)");
+    playBtn.onClick = [this] { proc.model.togglePlay(); updatePlay(); };
+    addAndMakeVisible (playBtn);
+    updatePlay();
     stateBadge.set ("idle", Badge::Grey);
     stateBadge.setTooltip ("Audio activity: active while pads are sounding");
     addAndMakeVisible (stateBadge);
@@ -112,17 +114,25 @@ TopBar::TopBar (LaukiProcessor& p) : proc (p)
     recBtn.onClick = [this] { toggleRecording(); };
     helpBtn.setTooltip ("Quick help (H or ?)");
     helpBtn.onClick = [this] { if (onHelp) onHelp(); };
-    panelBtn.setTooltip ("Show or hide the right inspector panel");
-    panelBtn.setIcon (ixi::ui::panelIcon);
+    ixi::ui::setPanelButton (panelBtn, true);
     panelBtn.onClick = [this] { if (onToggleInspector) onToggleInspector(); };
-    fullBtn.setTooltip ("Only the field, without the top bar and the panel (V or F11). Esc comes back");
+    ixi::ui::setFullScreenButton (fullBtn);
     fullBtn.onClick = [this] { if (onFullScreen) onFullScreen(); };
     for (auto* b : { (Component*) &recBtn, (Component*) &helpBtn, (Component*) &panelBtn, (Component*) &fullBtn }) addAndMakeVisible (*b);
     updatePeakButtons();
 }
 
-void TopBar::setMoveMode (bool on) { moveOn = on; moveBadge.setVisible (on); }
-void TopBar::setInspectorVisible (bool on) { panelBtn.setButtonText (on ? "Hide Panel" : "Show Panel"); }
+void TopBar::setInspectorVisible (bool on) { ixi::ui::setPanelButton (panelBtn, on); }
+
+void TopBar::updatePlay()
+{
+    const bool playing = proc.model.isPlaying();
+    if (playing == shownPlaying) return;
+    shownPlaying = playing;
+    playBtn.setButtonText (playing ? "Stop" : "Play");
+    playBtn.setStyle (playing ? ixi::ui::StyledButton::stop() : ixi::ui::StyledButton::play());
+    playBtn.setIcon (playing ? ixi::ui::stopIcon : ixi::ui::playIcon);
+}
 
 void TopBar::toggleRecording()
 {
@@ -140,7 +150,7 @@ void TopBar::toggleRecording()
     else
     {
         String err;
-        if (! proc.startRecording (lastRecFile, err)) { proc.model.notifyToast ("Recording failed: " + err); return; }
+        if (! proc.startRecording (lastRecFile, err)) { proc.model.notifyToast ("Recording failed: " + err, true); return; }
         proc.model.notifyToast ("Recording to " + lastRecFile.getFileName());
     }
     tick();
@@ -156,6 +166,7 @@ void TopBar::updatePeakButtons()
 
 void TopBar::tick()
 {
+    updatePlay();
     const double now = Time::getMillisecondCounterHiRes();
     const double dt = lastTick > 0 ? std::min (0.1, (now - lastTick) / 1000.0) : 0.066;
     lastTick = now;
@@ -202,7 +213,13 @@ void TopBar::paint (Graphics& g)
     {
         g.setColour (Pal::muted);
         g.setFont (uiFont (11.0f));
-        g.drawText (String::fromUTF8 ("Click Play/Stop \xc2\xb7 Right-click Pad menu \xc2\xb7 Space+Drag Move \xc2\xb7 M Move \xc2\xb7 Del Kill \xc2\xb7 Esc Stop all \xc2\xb7 G Guides \xc2\xb7 H Help"),
+       #if JUCE_MAC
+        const String moveKeys = "Cmd";
+       #else
+        const String moveKeys = "Ctrl";
+       #endif
+        g.drawText (String::fromUTF8 ("Click Play pad \xc2\xb7 Right-click Pad menu \xc2\xb7 ") + moveKeys
+                        + String::fromUTF8 ("+Drag Move \xc2\xb7 Del Kill \xc2\xb7 Space Play/Stop \xc2\xb7 G Guides \xc2\xb7 H Help"),
                     hintsArea, Justification::centredLeft, true);
     }
 }
@@ -211,23 +228,30 @@ void TopBar::resized()
 {
     auto r = getLocalBounds().reduced (14, 0).withTrimmedBottom (1);
     auto place = [&] (Component& c, int w, int ch = 26) { c.setBounds (r.removeFromRight (w).withSizeKeepingCentre (w, ch)); r.removeFromRight (8); };
-    // Full Screen only when the bar has room for it next to everything else
-    const int mwAll = 56 + 124 + 2 * 66 + 26 + 76 + 50 + 7 * 6;
-    const int leftW = 14 + (int) std::ceil (ixi::ui::textWidth (uiFont (14.0f, true), "Lauki")) + 6
-                    + (int) std::ceil (ixi::ui::textWidth (uiFont (11.0f), "v" + String (LAUKI_VERSION))) + 10 + logo->idealWidth() + 10;
-    const int fullW = 104;
-    const bool fullFits = getWidth() >= leftW + mwAll + 8 + moveBadge.idealWidth() + 12 + 128 + 52 + 104 + fullW + 5 * 8 + 28;
-    fullBtn.setVisible (fullFits);
-    if (fullFits) place (fullBtn, fullW);
-    place (panelBtn, 104);
+    // left: title + version, then the ixi logo
+    titleW = (int) std::ceil (ixi::ui::textWidth (uiFont (14.0f, true), "Lauki")) + 6;
+    versionW = (int) std::ceil (ixi::ui::textWidth (uiFont (11.0f), "v" + String (LAUKI_VERSION))) + 10;
+    // master box: [status][vu][L][R][Vol slider value]
+    int mw = 56 + 124 + 2 * 66 + 26 + 76 + 50 + 8 * 6;
+    // in a narrow window the buttons stay and the numbers go, one after the other: the peaks, the Vol value, the status
+    const int room = getWidth() - (14 + titleW + versionW + logo->idealWidth() + 8 + 78 + 128 + 52 + 2 * ixi::ui::kIconButtonWidth + 6 * 8 + 14);
+    auto showIfRoom = [&] (int w, std::initializer_list<Component*> cs)
+    {
+        const bool fits = mw <= room;
+        if (! fits) mw -= w;
+        for (auto* c : cs) c->setVisible (fits);
+    };
+    showIfRoom (2 * (66 + 6), { &peakL, &peakR });
+    showIfRoom (50 + 6, { &volValue });
+    showIfRoom (56 + 6, { &stateBadge });
+    place (fullBtn, ixi::ui::kIconButtonWidth);
+    place (panelBtn, ixi::ui::kIconButtonWidth);
     place (helpBtn, 52);
     place (recBtn, 128);
-    // master box: [status][vu][L][R][Vol slider value]
-    const int mw = 56 + 124 + 2 * 66 + 26 + 76 + 50 + 7 * 6;
     masterBox = r.removeFromRight (mw).withSizeKeepingCentre (mw, 32);
     r.removeFromRight (8);
     auto m = masterBox.reduced (6, 0);
-    auto put = [&] (Component& c, int w, int ch) { c.setBounds (m.removeFromLeft (w).withSizeKeepingCentre (w, ch)); m.removeFromLeft (6); };
+    auto put = [&] (Component& c, int w, int ch) { if (! c.isVisible()) return; c.setBounds (m.removeFromLeft (w).withSizeKeepingCentre (w, ch)); m.removeFromLeft (6); };
     put (stateBadge, 56, 16);
     put (vu, 124, 26);
     put (peakL, 66, 20);
@@ -235,10 +259,7 @@ void TopBar::resized()
     put (volLabel, 26, 20);
     put (masterVol, 76, 20);
     put (volValue, 50, 20);
-    if (moveOn || true) { const int bw = moveBadge.idealWidth() + 4; moveBadge.setBounds (r.removeFromRight (bw).withSizeKeepingCentre (bw, 18)); r.removeFromRight (8); }
-    // left: title + version + the ixi logo (the link to the site)
-    titleW = (int) std::ceil (ixi::ui::textWidth (uiFont (14.0f, true), "Lauki")) + 6;
-    versionW = (int) std::ceil (ixi::ui::textWidth (uiFont (11.0f), "v" + String (LAUKI_VERSION))) + 10;
+    place (playBtn, 78);
     auto left = getLocalBounds().withTrimmedLeft (14 + titleW + versionW);
     const int logoW = logo->idealWidth();
     logo->setBounds (left.removeFromLeft (logoW).withSizeKeepingCentre (logoW, ixi::ui::LogoLink::kHeight));

@@ -6,110 +6,6 @@ namespace lauki
 {
 using namespace juce;
 
-// ---------------------------------------------------------------- RegionEditor
-void RegionEditor::setData (const SampleItem* item, float s, float e)
-{
-    const int id = item != nullptr ? item->id : 0;
-    if (id != sampleId) { sampleId = id; cache = {}; }
-    hasPeaks = item != nullptr;
-    if (item != nullptr) peaks = item->peaks;
-    if (s != ts || e != te || cache.isNull()) { ts = s; te = e; repaint(); }
-}
-
-RegionEditor::Mode RegionEditor::hitTest (float x) const
-{
-    const float w = (float) getWidth();
-    const float xs = ts * w, xe = te * w;
-    if (std::abs (x - xs) <= 7 && x <= xe - 2) return Start;
-    if (std::abs (x - xe) <= 7) return End;
-    if (std::abs (x - xs) <= 7) return Start;
-    if (x > xs && x < xe) return Band;
-    return x < xs ? Start : End;
-}
-
-void RegionEditor::paint (Graphics& g)
-{
-    const int w = getWidth(), h = getHeight();
-    const int key = sampleId * 100000 + w * 100 + h;
-    if (cache.isNull() || cacheKey != key)
-    {
-        cacheKey = key;
-        const float sc = (float) Component::getApproximateScaleFactorForComponent (this);
-        cache = Image (Image::ARGB, std::max (1, roundToInt (w * sc)), std::max (1, roundToInt (h * sc)), true);
-        Graphics cg (cache);
-        cg.addTransform (AffineTransform::scale (sc));
-        cg.fillAll (Pal::slate100);
-        if (! hasPeaks)
-        {
-            cg.setColour (Colour (0xffcbd5e1));
-            cg.drawHorizontalLine (h / 2, 0.0f, (float) w);
-        }
-        else
-        {
-            ColourGradient grad (Colour (0xff7c3aed), 0, 0, Colour (0xfff97316), (float) w, 0, false);
-            grad.addColour (0.5, Colour (0xffec4899));
-            cg.setGradientFill (grad);
-            const float bw = (float) w / NUM_PEAKS, cy = h * 0.5f;
-            for (int i = 0; i < NUM_PEAKS; ++i)
-            {
-                const float amp = std::max (0.06f, peaks[(size_t) i]) * (h * 0.82f);
-                cg.fillRect (i * bw, cy - amp / 2, std::max (1.0f, bw - 0.5f), amp);
-            }
-        }
-    }
-    g.drawImage (cache, getLocalBounds().toFloat());
-    const float xs = ts * w, xe = te * w;
-    g.setColour (Colour (0xff0f172a).withAlpha (0.35f));
-    g.fillRect (0.0f, 0.0f, xs, (float) h);
-    g.fillRect (xe, 0.0f, w - xe, (float) h);
-    g.setColour (Pal::blueLt.withAlpha (mode == Band ? 0.16f : 0.1f));
-    g.fillRect (xs, 0.0f, xe - xs, (float) h);
-    for (float x : { xs, xe })
-    {
-        auto r = Rectangle<float> (12.0f, (float) h).withCentre ({ jlimit (6.0f, w - 6.0f, x), h * 0.5f });
-        g.setColour (Pal::darker); g.fillRect (r);
-        g.setColour (Colours::white); g.drawRect (r, 1.0f);
-    }
-    g.setColour (Colour (0xffcbd5e1));
-    g.drawRect (getLocalBounds(), 1);
-}
-
-void RegionEditor::mouseMove (const MouseEvent& e)
-{
-    const auto m = hitTest (e.position.x);
-    setMouseCursor (m == Band ? MouseCursor::DraggingHandCursor : MouseCursor::LeftRightResizeCursor);
-}
-
-void RegionEditor::mouseDown (const MouseEvent& e)
-{
-    mode = hitTest (e.position.x);
-    startTs = ts; startTe = te;
-    if (mode != Band) mouseDrag (e);
-}
-
-void RegionEditor::mouseDrag (const MouseEvent& e)
-{
-    const float w = (float) std::max (1, getWidth());
-    float s = ts, en = te;
-    if (mode == Start) s = jlimit (0.0f, en - MIN_TRIM_GAP, e.position.x / w);
-    else if (mode == End) en = jlimit (s + MIN_TRIM_GAP, 1.0f, e.position.x / w);
-    else if (mode == Band)
-    {
-        const float span = startTe - startTs, d = (float) e.getDistanceFromDragStartX() / w;
-        s = startTs + d; en = startTe + d;
-        if (s < 0) { s = 0; en = span; }
-        if (en > 1) { en = 1; s = 1 - span; }
-    }
-    else return;
-    if (s != ts || en != te) { ts = s; te = en; repaint(); if (onChange) onChange (ts, te); }
-}
-
-void RegionEditor::mouseDoubleClick (const MouseEvent&)
-{
-    ts = 0; te = 1; repaint();
-    if (onChange) onChange (0, 1);
-}
-
 // ---------------------------------------------------------------- RecMeter
 static constexpr float RM_MIN = -60, RM_MAX = 6, RM_FLOOR = -90, RM_FALL = 22;
 
@@ -173,29 +69,51 @@ void RecMeter::paint (Graphics& g)
     }
 }
 
-// ---------------------------------------------------------------- AxisToggle
-void AxisToggle::paint (Graphics& g)
+// ---------------------------------------------------------------- MultiToggle
+Rectangle<float> MultiToggle::part (int index) const
 {
-    auto r = getLocalBounds().toFloat().reduced (0.5f);
+    // each part as wide as its text asks for
+    std::vector<float> w;
+    float sum = 0;
+    for (auto& it : items) { w.push_back (ixi::ui::textWidth (monoFont (10.0f), it.text) + 8.0f); sum += w.back(); }
+    auto r = getLocalBounds().toFloat().reduced (2.5f);
+    const float extra = (r.getWidth() - sum) / (float) items.size();
+    for (int i = 0; i < index; ++i) r.removeFromLeft (w[(size_t) i] + extra);
+    return r.removeFromLeft (w[(size_t) index] + extra);
+}
+
+int MultiToggle::partAt (Point<float> p) const
+{
+    for (int i = 0; i < (int) items.size(); ++i) if (p.x < part (i).getRight()) return i;
+    return (int) items.size() - 1;
+}
+
+String MultiToggle::getTooltip() { return items[(size_t) partAt (getMouseXYRelative().toFloat())].tooltip; }
+
+void MultiToggle::paint (Graphics& g)
+{
+    const auto r = getLocalBounds().toFloat().reduced (0.5f);
     g.setColour (Pal::slate100); g.fillRoundedRectangle (r, 3.0f);
     g.setColour (Pal::borderLt); g.drawRoundedRectangle (r, 3.0f, 1.0f);
-    auto pitchR = r.reduced (2.0f);
-    const auto panR = pitchR.removeFromLeft (pitchR.getWidth() * 0.44f);
     g.setFont (monoFont (10.0f));
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < (int) items.size(); ++i)
     {
-        const auto c = i == 0 ? panR : pitchR;
-        if (st[i] == On) { g.setColour (Colour (0xffbe123c)); g.fillRoundedRectangle (c, 2.0f); }
-        g.setColour (st[i] == On ? Colours::white : Pal::muted);
-        g.drawText (i == 0 ? "PAN" : "PITCH", c, Justification::centred, false);
+        const auto c = part (i);
+        const auto s = st[(size_t) i];
+        const auto& it = items[(size_t) i];
+        if (s == On) { g.setColour (it.colour); g.fillRoundedRectangle (c.reduced (0.5f, 0), 2.0f); }
+        else if (i > 0 && st[(size_t) i - 1] != On) { g.setColour (Pal::borderLt); g.fillRect (c.getX() - 0.5f, c.getY() + 3.0f, 1.0f, c.getHeight() - 6.0f); }
+        g.setColour (s == On ? Colours::white : Pal::muted);
+        g.drawText (it.text, c, Justification::centred, false);
+        if (s == Mixed) { g.setColour (it.colour); g.fillRect (c.withSizeKeepingCentre (14.0f, 1.0f).withY (c.getBottom() - 2.0f)); }   // on in some of the pads
     }
 }
 
-void AxisToggle::mouseDown (const MouseEvent& e)
+void MultiToggle::mouseDown (const MouseEvent& e)
 {
     if (! isEnabled() || ! e.mods.isLeftButtonDown()) return;
-    const bool pan = e.position.x < (float) getWidth() * 0.45f;
-    if (onChange) onChange (pan, st[pan ? 0 : 1] != On);
+    const int i = partAt (e.position);
+    if (onChange) onChange (i, st[(size_t) i] != On);
 }
 
 // ---------------------------------------------------------------- InspectorContent
@@ -230,13 +148,6 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     };
     addAndMakeVisible (sampleBox);
 
-    styleLabel (regionLbl, 11, false, Pal::text2);
-    regionLbl.setTooltip ("Double-click the region to reset to 0-100%");
-    addAndMakeVisible (regionLbl);
-    setBtnStyle (fullBtn, BtnStyle::Small);
-    fullBtn.setTooltip ("Reset to full region (0% - 100%). Also: double-click the region");
-    fullBtn.onClick = [this] { applyToTargets ([] (Pad& p) { p.trimStart = 0; p.trimEnd = 1; }); };
-    addAndMakeVisible (fullBtn);
     // Load Sample(s) | delete | delete all, under the Sample menu
     setBtnStyle (loadBtn, BtnStyle::Dark);
     loadBtn.setTooltip ("Load one audio file, or select several to add them all");
@@ -248,13 +159,10 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     clearBtn.setTooltip ("Remove every sample from the library (click twice to confirm)");
     clearBtn.onConfirm = [this] { model.deleteAllSamples(); };
     addAndMakeVisible (clearBtn);
-    region.setTooltip ("Drag the handles to set Start/End, drag the band to move the region. Double-click: reset 0-100%");
-    region.onChange = [this] (float s, float e) { applyToTargets ([s, e] (Pad& p) { p.trimStart = s; p.trimEnd = e; }); };
+    // Region (Start / End): the common section (ixi-juce-guide §3)
+    region.editor.onChange = [this] (float s, float e) { applyToTargets ([s, e] (Pad& p) { p.trimStart = s; p.trimEnd = e; }); };
+    region.editor.onReset = [this] { model.notifyToast (String::fromUTF8 ("Region reset to the whole sample (0% \xe2\x80\x93 100%).")); };
     addAndMakeVisible (region);
-    for (auto* l : { &inLbl, &durLbl, &outLbl }) { styleLabel (*l, 9, false, Pal::text2, true); addAndMakeVisible (*l); }
-    durLbl.setColour (Label::textColourId, Colour (0xff1d4ed8));
-    durLbl.setJustificationType (Justification::centred);
-    outLbl.setJustificationType (Justification::centredRight);
 
     styleLabel (volLbl, 11, false, Pal::text2);
     styleLabel (volValue, 10, false, Pal::text2, true);
@@ -289,19 +197,18 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     for (auto* c : std::initializer_list<Component*> { &gapLbl, &gapValue, &gapSlider }) addAndMakeVisible (c);
 
     styleLabel (detLbl, 11, false, Pal::text2);
-    detLbl.setTooltip ("Random detune, up to +/- 12 st around the pad's pitch: a new one every time it starts and at every "
-                       "repetition of a loop. With the Scale and Harmonic grids it jumps between their notes. Double-click: off");
+    detLbl.setTooltip ("Random detune, up to +/- 100 cents around the pad's pitch: a new one every time it starts and at every "
+                       "repetition of a loop. With the Scale and Harmonic grids, around the note that sounds. Double-click: off");
     detLbl.setInterceptsMouseClicks (true, false);
     styleLabel (detValue, 10, false, Pal::text2, true);
     detValue.setJustificationType (Justification::centredRight);
-    detSlider.setRange (0.0, DETUNE_MAX_ST, 0.0);
-    detSlider.setSkewFactorFromMidPoint (1.0);   // half of it for the first semitone
+    detSlider.setRange (0.0, DETUNE_MAX_ST * 100.0, 0.0);   // cents
     detSlider.setDoubleClickReturnValue (true, 0.0);
     detSlider.setTooltip (detLbl.getTooltip());
     detSlider.onValueChange = [this]
     {
         if (updating) return;
-        const float st = (float) detSlider.getValue();
+        const float st = (float) detSlider.getValue() / 100.0f;
         applyToTargets ([st] (Pad& p) { p.detune = st; });
     };
     for (auto* c : std::initializer_list<Component*> { &detLbl, &detValue, &detSlider }) addAndMakeVisible (c);
@@ -317,23 +224,9 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
         addAndMakeVisible (r.seg);
     };
     initRow (muteRow, "Mute", "Silence the pad without changing its volume. Also in the right-click menu");
-    initRow (retrigRow, "Retrigger", "Cut the previous voice when triggered again");
-    initRow (revRow, "Reverse", "Reverse playback. Also in the right-click menu");
-    initRow (loopRow, "Loop", "Continuous loop. Also in the right-click menu");
-    initRow (lockRow, "Lock", "Lock the pad's position: it cannot be moved until unlocked. Also in the right-click menu");
-    initRow (momentRow, "Momentary", "On: the pad sounds only while you press it (or hold its MIDI note), and is drawn round. "
-                                     "Off: a click starts it. Also in the right-click menu");
-    styleLabel (axisLbl, 11, false, Pal::text2);
-    axisLbl.setTooltip ("Lock only the pan (the pad moves up and down) or only the pitch (it moves left and right); "
-                        "Scramble and Reset Positions respect it. Also in the right-click menu");
-    axisLbl.setInterceptsMouseClicks (true, false);
-    addAndMakeVisible (axisLbl);
-    addAndMakeVisible (axisToggle);
-    loopRow.pill.setVisible (false);   // their places are for the Gap and the Detune
-    revRow.pill.setVisible (false);
-    momentRow.pill.setVisible (false);
+    styleLabel (lockLbl, 11, false, Pal::text2);
+    for (auto* c : std::initializer_list<Component*> { &modeToggle, &lockLbl, &lockToggle }) addAndMakeVisible (c);
     muteRow.pill.setVisible (false);   // MUTED / LOCKED show in the title row instead
-    lockRow.pill.setVisible (false);
     muteRow.seg.onChange = [this] (bool on)
     {
         std::vector<int> ids;
@@ -341,39 +234,32 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
         model.setPadsMuted (ids, on);
         syncFromModel();
     };
-    retrigRow.seg.onChange = [this] (bool on) { applyToTargets ([on] (Pad& p) { p.retrigger = on; }); };
-    revRow.seg.onChange = [this] (bool on) { for (auto* p : model.cardTargets()) model.setPadReverse (*p, on); syncFromModel(); };
-    loopRow.seg.onChange = [this] (bool on) { for (auto* p : model.cardTargets()) model.setPadLoop (*p, on); syncFromModel(); };
-    lockRow.seg.onChange = [this] (bool on) { applyToTargets ([on] (Pad& p) { p.setLocked (on); }); };
-    axisToggle.onChange = [this] (bool pan, bool on) { applyToTargets ([pan, on] (Pad& p) { (pan ? p.lockPan : p.lockPitch) = on; }); };
-    momentRow.seg.onChange = [this] (bool on)
+    modeToggle.onChange = [this] (int which, bool on)
     {
         std::vector<int> ids;
         for (auto* p : model.cardTargets()) ids.push_back (p->id);
-        model.setPadsMomentary (ids, on);
+        if (which == 0) model.setPadsGate (ids, on);
+        else if (which == 2) model.setPadsReverse (ids, on);
+        else { for (auto* p : model.cardTargets()) model.setPadLoop (*p, on); syncFromModel(); }
     };
+    lockToggle.onChange = [this] (int which, bool on) { applyToTargets ([which, on] (Pad& p) { (which == 0 ? p.lockPan : p.lockPitch) = on; }); };
 
     // Pad Control
     setBtnStyle (newBtn, BtnStyle::Dark);
     setBtnStyle (killBtn, BtnStyle::Danger);
-    setBtnStyle (stopAllBtn, BtnStyle::Danger);
     killBtn.setTooltip ("Kill the selected pad(s), or all pads when none is selected (asks first). Del: only the selected ones. Also in the right-click menu");
     addAndMakeVisible (controlBadge);
     addChildComponent (sessTag);
     addChildComponent (settingsTag);
     for (auto* c : std::initializer_list<Component*> { &recMeter, &recBadge, &sessTag, &settingsTag })
         c->addMouseListener (this, false);   // a click anywhere on the title line folds the card
-    moveBtn.setTooltip ("Toggle move mode (M or tap Space), then drag pads. Holding Space or middle-click also works");
-    stopAllBtn.setTooltip ("Stop all active loops and sounds (Esc). Also in the right-click menu");
     randBtn.setTooltip ("Scramble the locations inside the selected pads' region, or across the whole arena if none are selected (locked pads stay in place)");
     resetBtn.setTooltip ("Put the selected pads (or all of them if none are selected) back on the initial grid (locked pads stay in place)");
     newBtn.onClick = [this] { model.addNewPad(); };
     killBtn.onClick = [this] { killPressed(); };
-    moveBtn.onClick = [this] { arena.toggleMoveMode(); };
-    stopAllBtn.onClick = [this] { model.stopAll(); };
     randBtn.onClick = [this] { arena.randomise(); };
     resetBtn.onClick = [this] { model.resetPadPositions(); };
-    for (auto* b : { &newBtn, &killBtn, &moveBtn, &stopAllBtn, &randBtn, &resetBtn }) addAndMakeVisible (b);
+    for (auto* b : { &newBtn, &killBtn, &randBtn, &resetBtn }) addAndMakeVisible (b);
 
     // Sampling
     addAndMakeVisible (recBadge);
@@ -515,6 +401,23 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     };
     addAndMakeVisible (bgBtn);
 
+    for (auto* l : { &imageLbl, &amountLbl, &fitLbl }) styleLabel (*l, 11, false, Pal::text2);
+    styleLabel (amountVal, 10, false, Pal::text2, true);
+    amountVal.setJustificationType (Justification::centredRight);
+    imageBtn.onClick = [this] { if (onLoadImage) onLoadImage(); };
+    setBtnStyle (imageXBtn, BtnStyle::Danger);
+    imageXBtn.setTooltip ("Remove the image");
+    imageXBtn.onClick = [this] { model.removeFieldImage(); };
+    imageAmount.setRange (0, 100, 0);              // pixel by pixel (guide §3); the text is rounded
+    imageAmount.setDoubleClickReturnValue (true, ixi::BackImage::kDefaultAmount * 100.0);
+    imageAmount.setTooltip ("How much of the image is seen over the background colour (double-click: 35 %)");
+    imageAmount.onValueChange = [this] { if (! updating) model.setImageAmount ((float) imageAmount.getValue() / 100.0f); };
+    fitLbl.setTooltip ("Stretch: the whole image, each pad stays on the same point of it when the window changes size. "
+                         "Crop: fills the field and keeps the proportions");
+    imageFit.onChange = [this] (bool crop) { if (! updating) model.setImageCrop (crop); };
+    for (auto* c : std::initializer_list<Component*> { &imageLbl, &imageBtn }) addAndMakeVisible (c);
+    for (auto* c : std::initializer_list<Component*> { &imageXBtn, &amountLbl, &imageAmount, &amountVal, &fitLbl, &imageFit }) addChildComponent (c);
+
     initRow (xfadeRow, "Loop crossfade", "5 ms equal-power crossfade at the loop point (max 10% of the region)");
     initRow (animRow, "Pad animation", "Colour fill and playhead on looping pads. Turn off to save CPU on slow computers");
     animRow.pill.setVisible (false);
@@ -533,6 +436,15 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     resized();
     syncFromModel();
     syncParams();
+
+    // the parts that take no keys (background, labels, switches): a click on them leaves the focus where it was. If not,
+    // JUCE gives it to the panel's first menu, which takes the arrows and Return (guide §10)
+    std::function<void (Component&)> keepFocus = [&] (Component& c)
+    {
+        if (! c.getWantsKeyboardFocus()) c.setMouseClickGrabsKeyboardFocus (false);
+        for (auto* child : c.getChildren()) keepFocus (*child);
+    };
+    keepFocus (*this);
 }
 
 InspectorContent::~InspectorContent() { model.removeListener (this); }
@@ -588,14 +500,11 @@ void InspectorContent::rebuildSessions()
     updateFoldTags();
 }
 
-void InspectorContent::updateTrimLabels (const Pad* p)
+void InspectorContent::showRegion (const Pad* p)
 {
     const SampleItem* s = p != nullptr ? model.getSample (p->sampleId) : nullptr;
-    const double dur = s != nullptr ? s->duration : 0.0;
-    const float ts = p ? p->trimStart : 0, te = p ? p->trimEnd : 1;
-    inLbl.setText ("In " + String (ts * dur, 2) + "s (" + String (roundToInt (ts * 100)) + "%)", dontSendNotification);
-    durLbl.setText ("Dur: " + String ((te - ts) * dur, 2) + "s", dontSendNotification);
-    outLbl.setText ("Out " + String (te * dur, 2) + "s (" + String (roundToInt (te * 100)) + "%)", dontSendNotification);
+    region.editor.setPeaks (s != nullptr ? s->id : 0, s != nullptr ? std::vector<float> (s->peaks.begin(), s->peaks.end()) : std::vector<float>());
+    region.setValues (p != nullptr ? p->trimStart : 0.0f, p != nullptr ? p->trimEnd : 1.0f, s != nullptr ? s->duration : 0.0);
 }
 
 void InspectorContent::syncParams()
@@ -673,12 +582,13 @@ void InspectorContent::syncFromModel()
     multiLabel.setText ({}, dontSendNotification);
     lastPadState = -1;
     for (auto* c : std::initializer_list<Component*> { &sampleLbl, &sampleBox, &volLbl, &volSlider, &volValue,
-                                                       &muteRow.seg, &retrigRow.seg, &revRow.seg, &loopRow.seg, &lockRow.seg,
-                                                       &momentRow.seg, &axisToggle, &gapLbl, &gapSlider, &gapValue, &detLbl, &detSlider, &detValue })
+                                                       &muteRow.seg, &modeToggle, &lockToggle, &detLbl, &detSlider, &detValue })
         c->setEnabled (! targets.empty());
-    // Region needs one waveform: off when none is selected; Kill Pad never acts on all because nothing is selected
+    const bool anyLoop = std::any_of (targets.begin(), targets.end(), [] (const Pad* p) { return p->loop; });
+    for (auto* c : std::initializer_list<Component*> { &gapLbl, &gapSlider, &gapValue }) c->setEnabled (anyLoop);   // the gap is of the loops
+    // Region needs one waveform: with none selected it says so (guide §3)
     const bool hasSel = ! model.selectedIds.empty();
-    for (auto* c : std::initializer_list<Component*> { &region, &fullBtn, &regionLbl }) c->setEnabled (hasSel);
+    region.setHint (targets.empty() ? "No pads" : hasSel ? "" : "Select a pad");
     killBtn.setEnabled (! targets.empty());
     if (targets.empty())
     {
@@ -687,8 +597,7 @@ void InspectorContent::syncFromModel()
         sourceBadge.set ("No pads", Badge::Grey);
         controlBadge.set ({}, Badge::Grey);
         sampleBox.setSelectedId (1, dontSendNotification);
-        region.setData (nullptr, 0, 1);
-        updateTrimLabels (nullptr);
+        showRegion (nullptr);
     }
     else
     {
@@ -714,8 +623,7 @@ void InspectorContent::syncFromModel()
         sampleBox.setSelectedId (sameSample && s != nullptr ? s->id + 1 : 1, dontSendNotification);
         // Region: the primary pad's waveform (one pad, or the selection's main one)
         Pad* regionPad = pad != nullptr ? pad : model.selectedPad();
-        if (! hasSel || regionPad == nullptr) { region.setData (nullptr, 0, 1); updateTrimLabels (nullptr); }
-        else { region.setData (model.getSample (regionPad->sampleId), regionPad->trimStart, regionPad->trimEnd); updateTrimLabels (regionPad); }
+        showRegion (hasSel ? regionPad : nullptr);
         float vmax = -60.0f;
         for (auto* p : targets) vmax = std::max (vmax, p->volumeDb);
         volSlider.setValue (vmax, dontSendNotification);
@@ -725,37 +633,50 @@ void InspectorContent::syncFromModel()
             if (same (get)) r.seg.setOn (get (*targets.front())); else r.seg.setMixed();
         };
         setSeg (muteRow, [] (const Pad& p) { return p.muted; });
-        setSeg (retrigRow, [] (const Pad& p) { return p.retrigger; });
-        setSeg (revRow, [] (const Pad& p) { return p.reverse; });
-        setSeg (loopRow, [] (const Pad& p) { return p.loop; });
-        setSeg (lockRow, [] (const Pad& p) { return p.locked(); });
-        auto axis = [&] (auto get) { return ! same (get) ? AxisToggle::Mixed : get (*targets.front()) ? AxisToggle::On : AxisToggle::Off; };
-        axisToggle.set (axis ([] (const Pad& p) { return p.lockPan; }), axis ([] (const Pad& p) { return p.lockPitch; }));
-        setSeg (momentRow, [] (const Pad& p) { return p.momentary; });
+        using MT = MultiToggle;
+        auto state = [&] (auto get) { return ! same (get) ? MT::Mixed : get (*targets.front()) ? MT::On : MT::Off; };
+        modeToggle.set ({ state ([] (const Pad& p) { return p.gate; }), state ([] (const Pad& p) { return p.loop; }), state ([] (const Pad& p) { return p.reverse; }) });
+        lockToggle.set ({ state ([] (const Pad& p) { return p.lockPan; }), state ([] (const Pad& p) { return p.lockPitch; }) });
         const float det = targets.front()->detune;
-        detSlider.setValue (det, dontSendNotification);
+        detSlider.setValue (det * 100.0f, dontSendNotification);
         detValue.setText (! same ([] (const Pad& p) { return p.detune; }) ? String ("mixed")
-                          : det <= 0 ? String ("off") : String::fromUTF8 ("\xc2\xb1") + String (det, det < 9.995f ? 2 : 1), dontSendNotification);
+                          : det <= 0 ? String ("off") : String::fromUTF8 ("\xc2\xb1") + String (roundToInt (det * 100.0f)) + " ct", dontSendNotification);
         const float gap = targets.front()->loopGap;
         gapSlider.setValue (gap, dontSendNotification);
         gapValue.setText (! same ([] (const Pad& p) { return p.loopGap; }) ? String ("mixed")
                           : gap <= 0 ? String ("off") : String (gap, 2) + " s", dontSendNotification);
-        // the pills say the state of one pad, or "MIXED"
-        auto pill = [&] (ToggleRow& r, auto get, const String& onT, const String& offT, Badge::Kind onK)
-        {
-            if (! same (get)) { r.pill.set ("MIXED", Badge::Grey); return; }
-            const bool v = get (*targets.front());
-            r.pill.set (v ? onT : offT, v ? onK : Badge::Grey);
-        };
-        pill (retrigRow, [] (const Pad& p) { return p.retrigger; }, "RETRIGGER ON", "RETRIGGER OFF", Badge::Blue);
     }
     animRow.seg.setOn (model.padAnimation);
     bgBtn.setTooltip ("Field colour #" + model.background.toDisplayString (false).toLowerCase() + ". Click to change it");
     bgBtn.setColour (TextButton::buttonColourId, model.background);
     setGuidesText (model.guidesVisible);
+    syncImage();
     updateSampleButtons();
     tick();
     repaint();
+}
+
+void InspectorContent::syncImage()
+{
+    const ScopedValueSetter<bool> svs (updating, true);
+    if (shownImage != model.hasFieldImage())
+    {
+        shownImage = model.hasFieldImage();
+        for (auto* c : std::initializer_list<Component*> { &imageXBtn, &amountLbl, &imageAmount, &amountVal, &fitLbl, &imageFit }) c->setVisible (shownImage);
+        resized();
+        if (auto* panel = findParentComponentOfClass<InspectorComponent>()) panel->resized();   // two rows more, or less
+    }
+    const auto& im = model.fieldImage;
+    String t = shownImage ? im.name : String ("Load Image");
+    for (int n = im.name.length() - 1; shownImage && n > 0 && ixi::ui::textWidth (uiFont (12.0f), t) > (float) imageBtn.getWidth() - 14.0f; --n)
+        t = im.name.substring (0, n).trimEnd() + String::fromUTF8 ("\xe2\x80\xa6");
+    imageBtn.setButtonText (t);
+    imageBtn.setTooltip (shownImage ? im.name + ". Click to choose another image"
+                                    : String ("A picture of yours behind the field (PNG or JPG): a score, a graphic score, a map, a photo to play over. "
+                                              "You can also drop it on the window"));
+    imageAmount.setValue (im.amount * 100.0f, dontSendNotification);
+    amountVal.setText (String (roundToInt (im.amount * 100.0f)) + " %", dontSendNotification);
+    imageFit.setState (im.crop);
 }
 
 void InspectorContent::applyRelativeVolume (float shown)
@@ -822,11 +743,6 @@ void InspectorContent::mouseDoubleClick (const MouseEvent& e)
     setParam ("pitchMin", -12.0f);
     setParam ("pitchMax", 12.0f);
     syncParams();
-}
-
-void InspectorContent::setMoveMode (bool on)
-{
-    setBtnStyle (moveBtn, on ? BtnStyle::Active : BtnStyle::Normal);
 }
 
 void InspectorContent::syncRecorder()
@@ -956,7 +872,7 @@ void InspectorContent::resized()
     cards.clear();
     separators.clear();
     // compact metrics (owner request: as much as possible fits without scrolling)
-    constexpr int cardGap = 6, cardPad = 8, btnH = 24, btnGap = 5, bigBtnH = 26, rowH = 24, regionH = 26;
+    constexpr int cardGap = 6, cardPad = 8, btnH = 24, btnGap = 5, bigBtnH = 26, rowH = 24;
     int y = cardGap;
     const int x0 = 8, cw = W - 16, ix = x0 + 10, iw = cw - 20;
     auto sep = [&] { y += 6; separators.push_back (y); y += 5; };
@@ -972,11 +888,12 @@ void InspectorContent::resized()
     int bx = tx + tw;
     const int mw = multiLabel.getText().isEmpty() ? 0 : (int) GlyphArrangement::getStringWidth (multiLabel.getFont(), multiLabel.getText()) + 6;
     multiLabel.setBounds (bx, y, mw, 15); bx += mw + 4;
-    const int sbw = std::min (iw / 2, sourceBadge.idealWidth());
-    sourceBadge.setBounds (ix + iw - sbw, y, sbw, 15);
     if (loopingTag.isVisible()) { loopingTag.setBounds (bx, y, loopingTag.idealWidth(), 15); bx += loopingTag.idealWidth() + 4; }
     for (auto* t : { &loopingTag, &reverseTag, &mutedTag, &lockedTag })
         if (t != &loopingTag && t->isVisible()) { t->setBounds (bx, y, t->idealWidth(), 15); bx += t->idealWidth() + 4; }
+    // the name of the sample takes what the states leave (it is in the Sample menu too), and goes when that is too little
+    const int sbw = std::min ({ iw / 2, sourceBadge.idealWidth(), ix + iw - bx });
+    sourceBadge.setBounds (ix + iw - std::max (0, sbw), y, sbw < 40 ? 0 : sbw, 15);
     y += 15 + 6;
     sampleLbl.setBounds (ix, y, 46, 24);
     sampleBox.setBounds (ix + 52, y, iw - 52, 24);
@@ -993,15 +910,8 @@ void InspectorContent::resized()
         y += btnH;
     }
     sep();
-    regionLbl.setBounds (ix, y, iw - 50, 18);
-    fullBtn.setBounds (ix + iw - 40, y, 40, 18);
-    y += 21;
-    region.setBounds (ix, y, iw, regionH);
-    y += regionH + 3;
-    inLbl.setBounds (ix, y, iw / 3 + 10, 12);
-    durLbl.setBounds (ix + iw / 3, y, iw / 3, 12);
-    outLbl.setBounds (ix + iw - iw / 3 - 10, y, iw / 3 + 10, 12);
-    y += 12;
+    region.setBounds (ix, y, iw, ixi::ui::RegionSection::kHeight);
+    y += ixi::ui::RegionSection::kHeight;
     sep();
     volLbl.setBounds (ix, y, 32, 20);
     volValue.setBounds (ix + iw - 56, y, 56, 20);
@@ -1017,36 +927,25 @@ void InspectorContent::resized()
         r.seg.setBounds (ix + iw - 76, y + 2, 76, 20);
         y += rowH;
     };
-    y -= 2;
-    // Reverse | Detune | switch, Loop | Gap (only for loops) | switch
-    auto sliderInRow = [&] (ToggleRow& tr, Label& name, int nameW, Label& value, Slider& slider)
+    // GATE | LOOP | REVERSE, over the whole width; then what depends on them, and the detune
+    modeToggle.setBounds (ix, y, iw, 22);
+    y += 22 + 4;
+    for (auto& [name, slider, value] : { std::tuple<Label&, Slider&, Label&> { gapLbl, gapSlider, gapValue }, { detLbl, detSlider, detValue } })
     {
-        auto r = Rectangle<int> (tr.name.getRight() + 8, tr.seg.getY(), 0, 20).withRight (tr.seg.getX() - 6);
-        name.setBounds (r.removeFromLeft (nameW));
-        value.setBounds (r.removeFromRight (42));
-        slider.setBounds (r);
-    };
-    row (retrigRow, false); row (revRow, true); row (loopRow, true);
-    sliderInRow (revRow, detLbl, 36, detValue, detSlider);
-    sliderInRow (loopRow, gapLbl, 25, gapValue, gapSlider);
+        name.setBounds (ix, y, 44, 20);
+        value.setBounds (ix + iw - 56, y, 56, 20);
+        slider.setBounds (ix + 44, y, iw - 44 - 64, 20);
+        y += 21;   // two slider rows in a row: 1 px between them (guide §3)
+    }
+    y += 4;
     {
         // Mute | Lock share one line (ixi-juce-guide §3): two halves, 18 apart, label left and switch right, no pill
         separators.push_back (y);
         const int half = (iw - 18) / 2;
-        int hx = ix;
-        for (auto* r : { &muteRow, &lockRow })
-        {
-            const int nw = (int) GlyphArrangement::getStringWidth (r->name.getFont(), r->name.getText()) + 6;
-            r->name.setBounds (hx, y + 2, nw, 20);
-            r->seg.setBounds (hx + half - 76, y + 2, 76, 20);
-            hx += half + 18;
-        }
-        y += rowH;
-        // Momentary | Lock axis, the same way (Lock axis under Lock)
-        momentRow.name.setBounds (ix, y + 2, half - 60, 20);
-        momentRow.seg.setBounds (ix + half - 58, y + 2, 58, 20);
-        axisLbl.setBounds (ix + half + 18, y + 2, half - 76, 20);
-        axisToggle.setBounds (ix + iw - 76, y + 2, 76, 20);
+        muteRow.name.setBounds (ix, y + 2, 40, 20);
+        muteRow.seg.setBounds (ix + half - 76, y + 2, 76, 20);
+        lockLbl.setBounds (ix + half + 18, y + 2, 34, 20);
+        lockToggle.setBounds (ix + iw - 84, y + 2, 84, 20);
         y += rowH;
     }
     y += 4;
@@ -1068,7 +967,6 @@ void InspectorContent::resized()
         y += btnH + btnGap;
     };
     grid2 (newBtn, killBtn);
-    grid2 (moveBtn, stopAllBtn);
     grid2 (randBtn, resetBtn);
     y += cardPad - btnGap;
     cards.push_back ({ x0, top, cw, y - top });
@@ -1180,7 +1078,26 @@ void InspectorContent::resized()
         bgLbl.setBounds (ix, y, lw, btnH);
         bgBtn.setBounds (ix + lw + 2, y + 2, 26, btnH - 4);
         guidesBtn.setBounds (ix + iw - half, y, half, btnH);
+        y += btnH + btnGap;
+        // Image: Load Image, or its name and x; with an image, Amount and Fit
+        auto r = Rectangle<int> (ix, y, iw, btnH);
+        imageLbl.setBounds (r.removeFromLeft (52));
+        if (shownImage) { imageXBtn.setBounds (r.removeFromRight (22)); r.removeFromRight (6); }
+        imageBtn.setBounds (r);
         y += btnH;
+        if (shownImage)
+        {
+            y += btnGap;
+            r = Rectangle<int> (ix, y, iw, 20);
+            amountLbl.setBounds (r.removeFromLeft (52));
+            amountVal.setBounds (r.removeFromRight (56));
+            r.removeFromRight (8);
+            imageAmount.setBounds (r);
+            y += 20 + btnGap;
+            fitLbl.setBounds (ix, y, 52, 20);
+            imageFit.setBounds (ix + iw - 120, y, 120, 20);
+            y += 20;
+        }
     }
     sep();
     y -= 2;
@@ -1191,6 +1108,7 @@ void InspectorContent::resized()
     y += 20;
     y += cardPad - 2;
     foldCard (2, model.foldSettings, { &pitchLbl, &pitchVal, &pitchRange, &pitchScale, &gridLbl, &gridBox, &scaleBox, &bgLbl, &bgBtn, &guidesBtn,
+                                       &imageLbl, &imageBtn, &imageXBtn, &amountLbl, &imageAmount, &amountVal, &fitLbl, &imageFit,
                                        &xfadeRow.name, &xfadeRow.pill, &xfadeRow.seg, &animRow.name, &animRow.pill, &animRow.seg, &resetDefaultBtn },
               sepsAt, top);
     cards.push_back ({ x0, top, cw, y - top });

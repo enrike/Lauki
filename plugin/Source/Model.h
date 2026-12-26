@@ -12,6 +12,7 @@
 
 #include "dsp/LaukiDSP.h"
 #include "SampleRecorder.h"
+#include "ixi/look/BackImage.h"
 #include "ixi/session/SessionStore.h"   // the common session code (ixi-juce-guide §5), copied unchanged
 
 namespace lauki
@@ -49,7 +50,6 @@ constexpr int PERIMETER_MARGIN = 20;
 constexpr int LEFT_SCALE_CLEARANCE = 56;
 constexpr int VERTICAL_LABEL_CLEARANCE = 44;
 constexpr float MIN_TRIM_GAP = 0.01f;
-constexpr int SWEEP_TRAIL_LIMIT = 24;
 constexpr int REFERENCE_ARENA_W = 860;   // deterministic initial grid
 constexpr int REFERENCE_ARENA_H = 620;
 constexpr int NUM_PEAKS = 120;
@@ -73,11 +73,11 @@ struct Pad
     float x = 0, y = 0;             // −1..1  (x = pan, y → pitch)
     float homeX = 0, homeY = 0;
     float volumeDb = -1.4f;
-    bool retrigger = false, loop = true, reverse = false, muted = false;
-    bool lockPan = false, lockPitch = false;   // Lock = both
-    bool momentary = false;         // sounds only while pressed (or while its MIDI note is held)
+    // Gate, Loop and Reverse, as the buttons of the Boss SP-303. Gate: sounds only while pressed (or while its MIDI note is held)
+    bool gate = false, loop = true, reverse = false, muted = false;
+    bool lockPan = false, lockPitch = false;
     float loopGap = 0;              // seconds of silence after each repetition of a loop
-    float detune = 0;               // random detune, +/- semitones, new at every start and every repetition
+    float detune = 0;               // random detune, +/- semitones (up to 1: 100 cents), new at every start and every repetition
     bool locked() const { return lockPan && lockPitch; }
     void setLocked (bool on) { lockPan = lockPitch = on; }
     float trimStart = 0, trimEnd = 1;
@@ -112,7 +112,7 @@ public:
         virtual void selectionChanged() {}
         virtual void settingsChanged() {}
         virtual void sessionsChanged() {}
-        virtual void toast (const juce::String&) {}
+        virtual void toast (const juce::String&, bool /*isError*/) {}
         virtual void padFlash (int /*padId*/) {}
         virtual void recorderChanged() {}                              // started, waiting, stopped, settings
     };
@@ -130,6 +130,27 @@ public:
     // Cards that fold (ixi-juce-guide §3): SAMPLING, SESSIONS, SETTINGS. Plugin state only, not the session files.
     bool foldSampling = true, foldSessions = true, foldSettings = false;
     juce::Colour background { 0xffffffff };
+
+    // The user's image behind the field (guide §3, as SpinDrum): linked in the session, never copied; it does not touch the sound
+    struct FieldImage
+    {
+        juce::String name, path;             // linked, like the samples; the path stays when the file is not there
+        juce::String data;                   // a copy inside the session (data URL; the web apps write it): no path
+        juce::String id;                     // which picture it is (link and date of the file, or hash of the copy); empty = no image
+        float amount = ixi::BackImage::kDefaultAmount;
+        bool crop = false;                   // false: Stretch
+        juce::Image image;                   // invalid while it is read, or not found
+        float brightness = 1.0f, cover = 1.0f;
+    };
+    FieldImage fieldImage;
+    bool hasFieldImage() const { return fieldImage.id.isNotEmpty(); }
+    bool isLoadingImage() const { return imageJobs > 0; }
+    void loadFieldImage (const juce::File&);
+    void removeFieldImage();
+    void setImageAmount (float amount)       { fieldImage.amount = juce::jlimit (0.0f, 1.0f, amount); notifySettings(); }
+    void setImageCrop (bool crop)            { fieldImage.crop = crop; notifySettings(); }
+    /** The field reads as dark (colour and image together): white ink on it. */
+    bool isFieldDark() const;
 
     Pad* getPad (int id);
     int padIndex (int id) const;          // 1-based (as in the UI), 0 = does not exist
@@ -164,16 +185,24 @@ public:
     bool isPadLooping (int id) const { return activeLoops.count (id) > 0; }
     bool isPadSounding (int id) const { return activeLoops.count (id) > 0 || activeVoices.count (id) > 0; }
     float getLoopPhase (int id) const;       // in the region, 0..1 (0 during the gap); <0 = not looping
+    float getShotPhase (int id) const;       // a one-shot in its region, 0..1; <0 = none sounding
     float getLoopGapPhase (int id) const;    // in the silence between repetitions, 0..1; <0 = not in it
     const std::unordered_map<int, LoopInfo>& loops() const { return activeLoops; }
+    const std::unordered_map<int, LoopInfo>& oneShots() const { return activeVoices; }
     bool hasActivity() const { return ! activeLoops.empty() || ! activeVoices.empty(); }
     void takePeaks (float& l, float& r);
+    /** Puts the playhead of a sounding pad somewhere and leaves it still, for the tests of the drawing. */
+    void setPlayPhaseForTest (int id, float phase, float frac = 1.0f);
 
     // ---- actions (== the HTML's functions) ----
-    void triggerPadAction (int id, bool forceStart = false);
+    void triggerPadAction (int id, bool forceStart = false, float loopPhase = 0.0f);   // loopPhase: where in its cycle a loop starts
     void stopLoop (int id);
     void stopVoice (int id);
     void stopAll();
+    /** The Play / Stop button and Space (guide §3): Stop silences everything and remembers the loops that were on,
+        Play starts them again. A click on a pad always sounds, whatever this says. */
+    bool isPlaying() const { return hasActivity(); }
+    void togglePlay();
     void selectPad (int id);
     void togglePadSelection (int id);
     void setSelection (std::set<int> ids, int primary);
@@ -186,7 +215,7 @@ public:
     void resetPadPositions();
     void setPadReverse (Pad& p, bool on);
     void setPadLoop (Pad& p, bool on);
-    void setPadsMomentary (const std::vector<int>& ids, bool on);
+    void setPadsGate (const std::vector<int>& ids, bool on);
     void assignSampleToTargets (int sampleId);
     // ---- item gestures shared by the ixi apps (guide §3: context menu, right-button drag, files dropped on an item) ----
     std::vector<int> soundTargets (int id) const;     // the selection when the pad is part of it, else that pad alone
@@ -194,6 +223,9 @@ public:
     void setPadsMuted (const std::vector<int>& ids, bool muted);
     void setPadsReverse (const std::vector<int>& ids, bool on);
     void copySound (int srcId, const std::vector<int>& targets);   // sample, region, reverse; not place, volume or pitch
+    /** The sound and every setting of the pad; the others keep their place, mute and locks (guide §3). */
+    void copyAll (int srcId, const std::vector<int>& targetIds);
+    static bool hasSound (const Pad& p) { return p.sampleId > 0 || p.pending.has_value(); }
     void clonePads (const std::vector<int>& ids, float dxNorm);
     std::vector<int> soundingOf (const std::vector<Pad*>& targets) const;
     void restartSounding (const std::vector<int>& ids);
@@ -202,7 +234,8 @@ public:
 
     // ---- library ----
     void importAudioFiles (const juce::Array<juce::File>& files, std::vector<int> toPads = {});   // toPads: those pads get the first file
-    void deleteSample (int sampleId);    // pads that use it become empty
+    void deleteSample (int sampleId);
+    juce::String removeSample (int sampleId);   // the same, with no toast: gives its name    // pads that use it become empty
     void deleteAllSamples();
     int relinkPendingPads();
 
@@ -253,12 +286,14 @@ public:
     void notifySettings() { listeners.call ([] (Listener& l) { l.settingsChanged(); }); }
     void notifyRecorder() { listeners.call ([] (Listener& l) { l.recorderChanged(); }); }
     void notifySelection() { listeners.call ([] (Listener& l) { l.selectionChanged(); }); }
-    void notifyToast (const juce::String& s)
+    /** isError: something could not be done or found; red and 5 s (guide §3). */
+    void notifyToast (const juce::String& s, bool isError = false)
     {
         // a load note (files refused as too long) rides on the next toast of that load
         const auto text = loadNote.isEmpty() ? s : s + juce::String::fromUTF8 (" \xc2\xb7 ") + loadNote;
+        const bool red = isError || loadNote.isNotEmpty();
         loadNote.clear();
-        listeners.call ([&text] (Listener& l) { l.toast (text); });
+        listeners.call ([&text, red] (Listener& l) { l.toast (text, red); });
     }
     juce::String loadNote;
     std::vector<std::pair<int, float>> volBase;   // setCardVolume: volumes when the move started
@@ -272,14 +307,29 @@ private:
     Pad& createPad (const juce::String& name, float x, float y);
     int allocSlot();
     void freeSlot (int s);
-    void sendCmd (Command::Type t, int slot, int arg);
+    void sendCmd (Command::Type t, int slot, int arg, float phase = 0.0f);
     enum class LoadKind { Restore, User, Recording, RecordingIntoPad };
     void loadFilesAsync (juce::Array<juce::File> files, LoadKind kind, std::vector<int> toPads = {});
+    // The sound inside the app (guide §4): in the library and on the pads the first time, a sample like any other after that.
+    // It has no file: its path is "builtin:<name>", which an older version takes for a missing file.
+    SampleItem* addBuiltInSound();
+    static bool isBuiltIn (const juce::String& path);
+    bool builtInOnly (const Pad&) const;        // still with the sound of the first start: free for a file, as an empty pad
+    SampleItem* addToLibrary (std::unique_ptr<SampleItem>);
     void onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles, juce::StringArray refused, std::vector<int> toPads);
     void addLoadedFiles (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles, const std::vector<int>& toPads);
     SampleItem* findSampleForRef (const SampleRef& ref);
     void restorePads (const juce::var& padsVar, int selectedIndex, bool loadMissing = true,
                       const juce::File& sessionFile = {}, const juce::var& librarySamples = {});
+    void copyPad (int srcId, const std::vector<int>& targetIds, bool all);
+    struct StoppedLoop { int id; float phase; };
+    std::vector<StoppedLoop> stoppedLoops;        // loops that Stop silenced, and where they were: Play goes on from there
+    int imageJobs = 0, imageRequest = 0;
+    void setImage (const ixi::BackImage::Picture&);
+    juce::var imageToJson() const;
+    void imageFromJson (const juce::var&, const juce::File& sessionFile);
+    juce::String missingImage;                    // the last session's image was not found: its name
+    void readImage (std::function<ixi::BackImage::Picture()> read, std::function<void (ixi::BackImage::Picture)> done);
     static juce::File resolveSampleFile (const SampleRef& ref, const juce::File& sessionFile);
 
     LaukiDSP& dsp;
@@ -291,7 +341,7 @@ private:
     int32_t cseqSent = 0;
     uint32_t lastSerial = 0;
     std::unordered_map<int, LoopInfo> activeLoops;
-    std::set<int> activeVoices;
+    std::unordered_map<int, LoopInfo> activeVoices;   // one-shots (they do not come round)
 
     // Retired samples: freed once the DSP confirms no voice uses them
     std::vector<std::unique_ptr<SampleItem>> graveyard;

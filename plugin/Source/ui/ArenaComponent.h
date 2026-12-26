@@ -3,23 +3,10 @@
 
 #include "../Model.h"
 #include "LaukiLookAndFeel.h"
+#include "../ixi/ui/Toast.h"
 
 namespace lauki
 {
-
-class Toast : public juce::Component, private juce::Timer
-{
-public:
-    Toast() { setInterceptsMouseClicks (false, false); }
-    void show (const juce::String& msg);
-    void paint (juce::Graphics&) override;
-    std::function<void()> relayout;
-    juce::String text;
-private:
-    void timerCallback() override;
-    double shownAt = 0;
-    float alpha = 1;
-};
 
 class ArenaComponent : public juce::Component,
                        public juce::TooltipClient,
@@ -30,23 +17,24 @@ public:
     ~ArenaComponent() override;
 
     void tick();                        // animations (~15 Hz from the Editor)
-    void showToast (const juce::String& s);
-
-    // move mode (M, Space, Move button)
-    bool isMoveMode() const { return spaceHeld || moveToggle; }
-    void toggleMoveMode() { moveToggle = ! moveToggle; moveModeChanged(); }
-    void setSpaceHeld (bool held);
-    std::function<void (bool)> onMoveModeChanged;
+    void showToast (const juce::String& s, bool isError = false);
+    const ixi::Toast& getToast() const { return toastComp; }
 
     // item gestures shared by the ixi apps (guide §3)
-    bool cancelSoundDrag();                                       // Esc: true when a right-button drag was cancelled
+    bool cancelDrag();                                            // Esc: true when something was being dragged; it goes back
+    bool cancelSoundDrag();                                       // the right-button drag
+    /** A mouse button is really down. On Linux the release may get lost, so the system is asked (the tests replace it). */
+    std::function<bool()> buttonIsDown = [] { return juce::ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown(); };
     void setDropTargets (std::vector<int> ids, juce::String label);   // audio files dragged over a pad
     std::function<void (std::vector<int>)> onImportSound;         // "import sound..." in the pad menu
+    juce::Point<float> padCentre (int id) const { auto* p = model.getPad (id); return p != nullptr ? normToPixel (p->x, p->y) : juce::Point<float>(); }
+    juce::String soundLabel() const { return copyAll ? "copy all" : "copy sound"; }   // next to the pointer
     int padIdAt (juce::Point<float> pt) { auto* p = padAt (pt); return p != nullptr ? p->id : -1; }
 
     void randomise();                   // Scramble button
     void cloneSelected (int id);
-    void releaseHeld();                 // the momentary pad under the button stops
+    void endMove();                     // a move ends where it is
+    void releaseHeld();                 // the gate pad under the button stops
     void invalidateGrid() { gridImage = {}; repaint(); }
 
     void paint (juce::Graphics&) override;
@@ -63,7 +51,7 @@ private:
     void padsChanged (const std::vector<int>& ids) override;
     void selectionChanged() override { repaint(); }
     void settingsChanged() override { invalidateGrid(); }
-    void toast (const juce::String& s) override { showToast (s); }
+    void toast (const juce::String& s, bool isError) override { showToast (s, isError); }
     void padFlash (int id) override;
 
     struct Bounds { float w, h, left, right, top, bottom, cx, cy, halfW, halfH; };
@@ -77,15 +65,14 @@ private:
     void buildGrid();
     void paintPad (juce::Graphics&, const Pad&, double now);
     void repaintPad (const Pad& p);
-    void moveModeChanged();
 
-    void startDrag (const juce::MouseEvent&, Pad& p);
-    void activateInSweep (Pad& p, bool forceStart);
+    void startDrag (juce::Point<float> from, Pad& p);
+    void activateInSweep (Pad& p, bool entering);
     void openContextMenu (Pad& p, juce::Point<int> screenPos);
     void openFieldMenu (juce::Point<float> pt, juce::Point<int> screenPos);
-    void drawGapBar (juce::Graphics&, const Pad&, juce::Rectangle<float> pad) const;
     void paintTargetRings (juce::Graphics&, const std::vector<int>& ids);
     void updateSoundTargets (juce::Point<float> pt);
+    bool updateCopyAll (bool shift);    // true when it changed
 
     Model& model;
     juce::Image gridImage;
@@ -93,22 +80,26 @@ private:
     PitchGrid gridMode = PitchGrid::Off;
     int gridScale = -1;
     juce::Colour gridBg;
+    ixi::BackImage::Scaled scaledImage;   // the user's image at the field's size
     bool gridGuides = true;
 
     // interaction
-    bool spaceHeld = false, moveToggle = false;
+    // Ctrl (Cmd on a Mac) or the middle button pressed on a pad: a drag moves it, a click without moving selects at mouse up
+    int movePress = -1;
+    bool movePressToggles = false;
+    juce::Point<float> movePressPos;
     bool sweeping = false, marquee = false;
     int draggingId = -1;
     juce::Point<float> dragOffset, marqueeStart, marqueeEnd, mousePos;
-    std::set<int> marqueeBase;
-    std::unordered_map<int, juce::Point<float>> groupStart;
-    std::vector<int> sweepTrail;
-    int heldPad = -1, heldUpTicks = 0;                  // momentary pad pressed with the mouse
+    std::set<int> marqueeBase, marqueeBefore;           // what the box adds to; what was selected before it (Esc)
+    std::unordered_map<int, juce::Point<float>> groupStart, groupBefore;   // pixels where the drag starts; x, y before it (Esc)
+    int sweepPad = -1;                                  // the last pad the sweep went into
+    int heldPad = -1, heldUpTicks = 0;                  // gate pad pressed with the mouse
     bool fieldMenuArmed = false;                        // right button pressed on empty space: its menu opens at mouse up
     juce::Point<float> fieldPressPos;
     // right button on a pad: a click opens its menu at mouse up, a drag copies its sound
     int soundSrc = -1, lostUpTicks = 0;
-    bool soundDragging = false;
+    bool soundDragging = false, copyAll = false;
     juce::Point<float> soundPressPos;
     std::vector<int> soundDropTargets;
     // audio files dragged from the file manager over a pad
@@ -121,7 +112,7 @@ private:
     std::unordered_map<int, double> flashes;            // id → time of the flash
     std::unordered_map<int, juce::Rectangle<int>> lastRects;
 
-    Toast toastComp;
+    ixi::Toast toastComp;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ArenaComponent)
 };

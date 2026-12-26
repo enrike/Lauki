@@ -42,6 +42,21 @@ static int sessIdx (lauki::Model& m, const String& key)   // index in the Sessio
     return -1;
 }
 
+template <typename T> static T* findComp (Component& c)   // the first component of a type, in depth
+{
+    if (auto* x = dynamic_cast<T*> (&c)) return x;
+    for (auto* ch : c.getChildren()) if (auto* r = findComp<T> (*ch)) return r;
+    return nullptr;
+}
+
+template <typename T> static std::vector<T*> findAll (Component& c)
+{
+    std::vector<T*> out;
+    if (auto* x = dynamic_cast<T*> (&c)) out.push_back (x);
+    for (auto* ch : c.getChildren()) for (auto* r : findAll<T> (*ch)) out.push_back (r);
+    return out;
+}
+
 struct Runner : private Timer
 {
     File dir, shots;
@@ -53,10 +68,10 @@ struct Runner : private Timer
     File wavA, wavB, rec, recDir;
     MemoryBlock state;
     std::function<void()> onDone;
-    File sessDir, sessFile, longWav;
+    File sessDir, sessFile, longWav, imageFile;
     int libBefore = 0, dropPad = -1, loopPad = -1, rounds = 0;
     Array<float> levels;
-    struct ToastCatcher : lauki::Model::Listener { String last; void toast (const String& t) override { last = t; } } toasts;
+    struct ToastCatcher : lauki::Model::Listener { String last; bool error = false; void toast (const String& t, bool e) override { last = t; error = e; } } toasts;
 
     float render (int blocks, LaukiProcessor& p)
     {
@@ -94,6 +109,45 @@ struct Runner : private Timer
         wavB = writeSine (dir, "toneB.wav", 48000, 0.5, 660);
         proc = std::make_unique<LaukiProcessor>();
         proc->prepareToPlay (48000, 512);
+        {   // the first start: the sound inside the app, on every pad, and nothing sounding
+            auto& m = proc->model;
+            check (m.library.size() == 1 && m.library.front()->name == "Test sound" && m.library.front()->duration > 0.5, "first start: a sound in the library");
+            bool all = ! m.pads.empty();
+            for (auto& p : m.pads) all &= p.sampleId == m.library.front()->id;
+            const float before = render (20, *proc);
+            m.triggerPadAction (m.pads.front().id);
+            const float after = render (40, *proc);
+            check (all && before == 0.0f && after > 0.05f && after < 0.5f, "first start: silent, and a click on any pad sounds, at a moderate level (" + String (after, 3) + ")");
+            m.stopAll(); render (10, *proc);
+            m.togglePlay();
+            check (render (40, *proc) > 0.05f, "first start: Play sounds too");
+            m.stopAll(); render (10, *proc);
+
+            // kept as built in, with no file
+            const auto js = m.toSessionJson();
+            const auto path = js["samples"][0]["path"].toString();
+            check (path == "builtin:Test sound" && js["pads"][0]["sample"]["path"].toString() == path, "a session writes it as built in: " + path);
+            check (! File::isAbsolutePath (path) && ! File::isAbsolutePath ("builtin:Some later sound"), "an older version does not take its path for a file");
+            MemoryBlock withIt; proc->getStateInformation (withIt);
+            struct T : lauki::Model::Listener { String last; void toast (const String& t, bool) override { last = t; } } t;
+            {
+                LaukiProcessor p; p.setStateInformation (withIt.getData(), (int) withIt.getSize());
+                check (p.model.library.size() == 1 && p.model.pads[5].sampleId == p.model.library.front()->id && ! p.model.pads[5].pending, "a state with it finds it in the app");
+                p.model.addListener (&t);
+                p.model.deleteAllSamples();
+                MemoryBlock without; p.getStateInformation (without);
+                LaukiProcessor q; q.model.addListener (&t); t.last.clear(); q.setStateInformation (without.getData(), (int) without.getSize());
+                check (q.model.library.empty() && q.model.pads[5].sampleId == 0 && ! t.last.contains ("Deleted"), "deleted: it does not come back at the next start");
+                String err;
+                check (q.model.applySessionJson (js, err) && q.model.library.size() == 1 && q.model.pads[5].sampleId > 0 && ! t.last.contains ("issing"), "...only with a session that uses it: " + t.last);
+                // one that this version does not have: missing, and it says so
+                auto later = JSON::parse (JSON::toString (js).replace ("Test sound", "Some later sound"));
+                q.model.deleteAllSamples();
+                check (q.model.applySessionJson (later, err) && q.model.library.empty() && q.model.pads[5].pending && t.last.contains ("Some later sound"), "a sound of another version is a missing sample, by name: " + t.last);
+                q.model.removeListener (&t); p.model.removeListener (&t);
+            }
+            m.deleteAllSamples();   // the tests from here start with an empty library
+        }
         check (proc->model.pads.size() > 100, "initial grid: " + String ((int) proc->model.pads.size()) + " pads");
         editor.reset (proc->createEditor());
         editor->setSize (1200, 760);
@@ -268,8 +322,9 @@ struct Runner : private Timer
                 const int imported = m.library.back()->id;
                 check (m.pads[5].sampleId == imported, "single import -> selected pad");
                 m.triggerPadAction (m.pads[5].id);   // its own pad again: does not use up the armed sound
-                m.triggerPadAction (m.pads[10].id);  // next pad clicked (had another sample)
-                check (m.pads[10].sampleId == imported, "imported sound goes to the next pad clicked");
+                m.triggerPadAction (m.pads[10].id, true);   // it was sounding with another sample
+                m.triggerPadAction (m.pads[10].id);  // next pad clicked
+                check (m.pads[10].sampleId == imported && m.isPadLooping (m.pads[10].id), "imported sound goes to the next pad clicked, and starts, also if the pad was sounding");
                 m.setSelection ({ m.pads[12].id }, m.pads[12].id);
                 m.assignSampleToTargets (m.library.front()->id);
                 m.triggerPadAction (m.pads[12].id);
@@ -799,22 +854,22 @@ struct Runner : private Timer
                     };
                     auto down = [&] { arena->mouseDown (ev (on, ModifierKeys::leftButtonModifier)); };
                     auto up = [&] { arena->mouseUp (ev (on, 0)); };
-                    m.setPadsMomentary ({ id }, true);
+                    m.setPadsGate ({ id }, true);
                     down(); const bool d1 = m.isPadLooping (id); const float loud = render (10, *proc);
                     up(); render (10, *proc); const float quiet = render (4, *proc);
-                    check (d1 && loud > 0.01f && ! m.isPadLooping (id) && quiet < 1e-5f, "momentary pad: sounds while pressed, stops at release");
+                    check (d1 && loud > 0.01f && ! m.isPadLooping (id) && quiet < 1e-5f, "gate pad: sounds while pressed, stops at release");
                     m.assignSampleToTargets (m.library.front()->id);
                     m.selectPad (id); m.assignSampleToTargets (m.library.front()->id);
-                    check (! m.isPadSounding (id), "momentary pad: a new sound does not leave it sounding");
+                    check (! m.isPadSounding (id), "gate pad: a new sound does not leave it sounding");
                     m.stopAll();
                     a.loop = false; m.padsChanged ({ id });
                     down(); const float shot = render (6, *proc); up(); render (10, *proc);
-                    check (shot > 0.01f && render (4, *proc) < 1e-5f, "momentary one-shot: cut at release");
-                    a.loop = true; m.setPadsMomentary ({ id }, false);
+                    check (shot > 0.01f && render (4, *proc) < 1e-5f, "gate one-shot: cut at release");
+                    a.loop = true; m.setPadsGate ({ id }, false);
                     down(); up(); render (4, *proc);
                     check (m.isPadLooping (id), "normal pad: goes on after the release");
-                    m.setPadsMomentary ({ id }, true);
-                    check (! m.isPadLooping (id), "momentary turned on while it loops: it stops");
+                    m.setPadsGate ({ id }, true);
+                    check (! m.isPadLooping (id), "Gate turned on while it loops: it stops");
                     m.stopAll();
 
                     // lock per axis: Scramble and Reset Positions move the other one
@@ -829,20 +884,20 @@ struct Runner : private Timer
                     const auto slots = lauki::Model::initialGridSlots();
                     check (p1.x == 0.123f && p1.y == slots[1].y && p2.y == 0.456f && p2.x == slots[2].x, "Reset Positions respects the lock of each axis");
 
-                    a.loopGap = 0.5f; a.detune = 2.5f; m.padsChanged ({ id });
+                    a.loopGap = 0.5f; a.detune = 0.25f; m.padsChanged ({ id });
                     {
                         MemoryBlock mb; proc->getStateInformation (mb);
                         LaukiProcessor p4; p4.setStateInformation (mb.getData(), (int) mb.getSize());
                         const auto& q = p4.model.pads;
-                        check (q.size() == m.pads.size() && q[0].momentary && std::abs (q[0].loopGap - 0.5f) < 1e-4f && q[0].detune == 2.5f && q[3].detune == 0 && q[1].lockPan && ! q[1].lockPitch
-                                   && ! q[2].lockPan && q[2].lockPitch && ! q[3].momentary && q[3].loopGap == 0,
-                               "momentary, gap, detune and axis locks kept in the state");
+                        check (q.size() == m.pads.size() && q[0].gate && std::abs (q[0].loopGap - 0.5f) < 1e-4f && std::abs (q[0].detune - 0.25f) < 1e-4f && q[3].detune == 0 && q[1].lockPan && ! q[1].lockPitch
+                                   && ! q[2].lockPan && q[2].lockPitch && ! q[3].gate && q[3].loopGap == 0,
+                               "gate, gap, detune and axis locks kept in the state");
                         const auto js = m.toSessionJson();
                         check (! (bool) js["pads"][1]["locked"], "a pad locked on one axis is not \"locked\" for the web version");
                     }
 
                     // left looping with its gap, for the screenshot below
-                    m.setPadsMomentary ({ id }, false);
+                    m.setPadsGate ({ id }, false);
                     m.triggerPadAction (id, true);
 
                     const auto n = m.pads.size();
@@ -864,7 +919,7 @@ struct Runner : private Timer
                         {
                             auto& p = m.pads[(size_t) (40 + i)];
                             p.x = -0.6f + 0.11f * (float) i; p.y = 0.9f;
-                            p.loopGap = i < 5 ? gaps[i] : 0; p.detune = i == 1 ? 0.35f : 0; p.momentary = i >= 5 && i < 9; p.reverse = i == 6 || i == 8;
+                            p.loopGap = i < 5 ? gaps[i] : 0; p.detune = i == 1 ? 0.35f : 0; p.gate = i >= 5 && i < 9; p.reverse = i == 6 || i == 8;
                             p.lockPan = i == 7 || i == 8 || i == 9 || i == 11; p.lockPitch = i == 8 || i == 10 || i == 11;
                         }
                         m.syncPads();
@@ -909,6 +964,7 @@ struct Runner : private Timer
                         check (ed->isFullScreenMode() && visibleIn < visibleBefore && arenaFull >= 1, "V: full screen, only the arena (bar and panel hidden)");
                         snapshot ("editor_fullscreen.png");
                         ed->keyPressed (KeyPress (KeyPress::escapeKey));
+                        ed->keyStateChanged (false);
                         {   // Cards that fold: SAMPLING and SESSIONS closed the first time, SETTINGS open; plugin state, not sessions
                             std::function<lauki::InspectorContent* (Component&)> findIc = [&] (Component& c) -> lauki::InspectorContent*
                             {
@@ -949,6 +1005,31 @@ struct Runner : private Timer
                                     check (std::abs (m.recGainDb() - 3.37f) < 1e-4f, "SAMPLING Gain is not rounded when applied");
                                     m.setRecGainDb (lauki::kRecGainDefaultDb[(int) m.recSource()]);
                                 }
+                                {   // Region says why it is off (guide §3)
+                                    auto* rs = findComp<ixi::ui::RegionSection> (*ic);
+                                    const auto sel = m.selectedIds; const int prim = m.selectedPadId;
+                                    m.setSelection ({}, -1);
+                                    const bool none = rs != nullptr && rs->editor.getHint() == "Select a pad";
+                                    snapshot ("editor_region_hint.png");
+                                    m.setSelection ({ m.pads[7].id }, m.pads[7].id);
+                                    check (none && rs->editor.getHint().isEmpty(), "Region says \"Select a pad\" when none is selected");
+                                    m.pads[7].trimStart = 0.3f; m.padsChanged ({ m.pads[7].id });
+                                    rs->editor.reset();
+                                    check (m.pads[7].trimStart == 0.0f && m.pads[7].trimEnd == 1.0f, "Region reset: the whole sample again");
+                                    m.setSelection (sel, prim);
+                                }
+                                {   // errors in red (guide §3), and a normal message does not cover one at once
+                                    m.addListener (&toasts);
+                                    auto& toast = findComp<lauki::ArenaComponent> (*ed)->getToast();
+                                    m.importAudioFiles ({ dir.getChildFile ("not there.wav") });
+                                    const bool red = toasts.error && toast.isError();
+                                    m.notifyToast ("Something normal.");
+                                    check (red && ! toasts.error && toast.isError() && toast.text.startsWith ("No valid audio"),
+                                           "an error is red and stays when a normal message comes");
+                                    m.loadSessionFiles ({ wavA });
+                                    check (toasts.error && toasts.last.contains ("Not Lauki sessions"), "a file that is not a session: an error (" + toasts.last + ")");
+                                    m.removeListener (&toasts);
+                                }
                                 MemoryBlock mb; proc->getStateInformation (mb);
                                 LaukiProcessor p5; p5.setStateInformation (mb.getData(), (int) mb.getSize());
                                 const String js = JSON::toString (m.toSessionJson());
@@ -967,6 +1048,7 @@ struct Runner : private Timer
                         {   // the Pad card on ALL PADS (amber), then on 3 pads with mixed switches
                             const auto selBefore = m.selectedIds; const int primBefore = m.selectedPadId;
                             ed->keyPressed (KeyPress (KeyPress::escapeKey));
+                        ed->keyStateChanged (false);
                             m.setSelection ({}, -1);
                             snapshot ("editor_allpads.png");
                             m.pads[4].reverse = true; m.padsChanged ({ m.pads[4].id });
@@ -977,6 +1059,7 @@ struct Runner : private Timer
                             ed->keyStateChanged (false);
                         }
                         ed->keyPressed (KeyPress (KeyPress::escapeKey));
+                        ed->keyStateChanged (false);
                         check (! ed->isFullScreenMode() && m.isPadLooping (lp.id), "first Esc leaves full screen and the loop goes on");
                         ed->keyPressed (KeyPress (KeyPress::F11Key));
                         check (ed->isFullScreenMode(), "F11: full screen");
@@ -1028,6 +1111,11 @@ struct Runner : private Timer
                 m.stopAll();
                 {   // Presets (guide §5): four sessions inside the app, without samples
                     LaukiProcessor fresh;
+                    fresh.prepareToPlay (48000, 512);
+                    check (fresh.model.applySession (2), "first start: a preset");
+                    fresh.model.triggerPadAction (fresh.model.pads[2].id, true);
+                    check (render (20, fresh) > 0.01f, "...sounds with the sound of the app");
+                    fresh.model.sessionStore.selected = {};
                     const auto names = fresh.model.sessionStore.displayNames();
                     check (names.size() >= 4 && names[0] == "1 Calm" && names[1] == "2 Rhythm" && names[2] == "3 Melody" && names[3] == "4 Extreme"
                                && fresh.model.activeSession() == -1,
@@ -1077,8 +1165,8 @@ struct Runner : private Timer
                     check (! p8.model.sessionStore.displayNames().contains ("1 Calm") && p8.model.sessionStore.displayNames().contains ("2 Rhythm"),
                            "a removed preset stays removed after save / restore");
                     // with nothing loaded, the toast says so
-                    LaukiProcessor empty;
-                    struct T : lauki::Model::Listener { String last; void toast (const String& t) override { last = t; } } t2;
+                    LaukiProcessor empty; empty.model.deleteAllSamples();
+                    struct T : lauki::Model::Listener { String last; bool error = false; void toast (const String& t, bool e) override { last = t; error = e; } } t2;
                     empty.model.addListener (&t2);
                     empty.model.applySession (0);
                     check (t2.last.contains ("Load a sample to hear it"), "a preset with no samples loaded says so: " + t2.last);
@@ -1117,6 +1205,441 @@ struct Runner : private Timer
                     }
                     else check (false, "Kill Pad button found");
                 }
+                {   // Background image (guide §3): dropped on the window, also over a pad
+                    Image im (Image::RGB, 400, 200, true, SoftwareImageType());   // left half red, right half blue
+                    { Graphics g (im); g.fillAll (Colours::red); g.setColour (Colours::blue); g.fillRect (200, 0, 200, 200); }
+                    imageFile = dir.getChildFile ("Score.PNG");
+                    { FileOutputStream os (imageFile); os.setPosition (0); os.truncate(); PNGImageFormat().writeImageToStream (im, os); }
+                    if (m.pads.empty()) m.addNewPad();
+                    m.removeFieldImage();
+                    libBefore = (int) m.library.size();
+                    m.addListener (&toasts);
+                    auto* ed = dynamic_cast<LaukiEditor*> (editor.get());
+                    ed->setSize (1280, 950);
+                    check (ed->isInterestedInFileDrag ({ imageFile.getFullPathName() }), "an image can be dropped");
+                    ed->filesDropped ({ imageFile.getFullPathName() }, 400, 400);
+                }
+                ++step; return;
+            }
+            case 24:
+            {
+                if (! waitFor (m.fieldImage.image.isValid(), "image read")) return;
+                auto& ic = *findComp<lauki::InspectorContent> (*editor);
+                auto& arena = *findComp<lauki::ArenaComponent> (*editor);
+                check (m.fieldImage.name == "Score.PNG" && (int) m.library.size() == libBefore, "a dropped image is the background, not a sound");
+                check (std::abs (m.fieldImage.amount - 0.35f) < 0.001f && ! m.fieldImage.crop, "35 %, Stretch");
+                check (ic.idealHeight() <= ic.getParentHeight() + 60, "the panel with an image: " + String (ic.idealHeight()) + " px");
+                snapshot ("editor_image.png");
+                m.setImageAmount (1.0f);
+                check (m.isFieldDark(), "a dark image: white guides");
+                snapshot ("editor_image_dark.png");
+                m.guidesVisible = false; m.notifySettings();
+                auto at = [&arena] (float x, float y)
+                {
+                    const auto shot = arena.createComponentSnapshot (arena.getLocalBounds(), true, 1.0f);
+                    return shot.getPixelAt ((int) (x * (float) shot.getWidth()), (int) (y * (float) shot.getHeight()));
+                };
+                auto isRed = [] (Colour c) { return c.getRed() > 200 && c.getBlue() < 60; };
+                auto isBlue = [] (Colour c) { return c.getBlue() > 200 && c.getRed() < 60; };
+                check (isRed (at (0.004f, 0.004f)) && isRed (at (0.49f, 0.996f)) && isBlue (at (0.51f, 0.004f)), "Stretch: the whole image, corner to corner; G does not hide it");
+                m.setImageCrop (true);
+                check (isRed (at (0.004f, 0.004f)) && isBlue (at (0.996f, 0.996f)), "Crop: fills the field");
+                m.setImageAmount (0.0f);
+                check (at (0.004f, 0.004f) == m.background, "Amount 0: only the colour");
+                m.setImageAmount (0.5f);
+                m.guidesVisible = true; m.notifySettings();
+                // sessions and the plugin state link it, like the samples: no image data
+                const auto js = m.toSessionJson();
+                check (js["global"]["image"]["path"].toString() == imageFile.getFullPathName() && ! js["global"]["image"].hasProperty ("data"), "the session links the image");
+                sessFile = dir.getChildFile ("with image.json");
+                sessFile.replaceWithText (JSON::toString (js));
+                proc->getStateInformation (state);
+                proc2 = std::make_unique<LaukiProcessor>();
+                proc2->setStateInformation (state.getData(), (int) state.getSize());
+                auto bad = dir.getChildFile ("bad.jpg");
+                bad.replaceWithText ("this is not a picture");
+                m.loadFieldImage (bad);
+                ++step; return;
+            }
+            case 25:
+            {
+                auto& m2 = proc2->model;
+                if (! waitFor (! m.isLoadingImage() && m2.fieldImage.image.isValid(), "image back from the plugin state")) return;
+                check (toasts.last.contains ("Could not read \"bad.jpg\"") && toasts.error && m.fieldImage.name == "Score.PNG", "a bad image file: an error, and the image stays");
+                check (m2.fieldImage.crop && std::abs (m2.fieldImage.amount - 0.5f) < 0.001f, "plugin state: the image, Amount and Fit");
+                m2.applySession (sessIdx (m2, "1 Calm.json"));
+                check (m2.hasFieldImage(), "a preset keeps the user's image");
+                m2.resetToDefault();
+                check (! m2.hasFieldImage(), "reset to default removes it");
+                // the file is gone: the plain colour, an error, and the link stays in the session
+                imageFile.deleteFile();
+                m.removeFieldImage();
+                m.loadSessionFiles ({ sessFile });
+                check (toasts.error && toasts.last.contains ("background image not found: Score.PNG") && m.hasFieldImage() && ! m.fieldImage.image.isValid()
+                           && m.toSessionJson()["global"]["image"]["path"].toString() == imageFile.getFullPathName(), "image not found: an error, and the link stays: " + toasts.last);
+                m.newSession();
+                check (! m.hasFieldImage(), "new session removes it");
+                m.importAudioFiles ({ wavA });
+                ++step; return;
+            }
+            case 26:
+            {
+                if (! waitFor (! m.library.empty(), "a sound for the next tests")) return;
+                m.stopAll();
+                // ---- Play / Stop, moving pads and Esc (guide §3)
+                auto* ed = dynamic_cast<LaukiEditor*> (editor.get());
+                auto& arena = *findComp<lauki::ArenaComponent> (*ed);
+                auto& bar = *findComp<lauki::TopBar> (*ed);
+                arena.buttonIsDown = [] { return true; };   // there is no real mouse here
+                auto key = [&] (KeyPress k) { ed->keyPressed (k); ed->keyStateChanged (false); };
+                const KeyPress esc (KeyPress::escapeKey), space (KeyPress::spaceKey, ModifierKeys(), ' ');
+                auto button = [&] (const String& title) -> Button*
+                {
+                    for (auto* c : bar.getChildren()) if (auto* b = dynamic_cast<Button*> (c)) if (b->getTitle() == title || b->getButtonText() == title) return b;
+                    return nullptr;
+                };
+                const int smp = m.library.front()->id;
+                for (int i = 0; i < 6; ++i) { auto& p = m.pads[(size_t) i]; p.sampleId = smp; p.loop = i != 2; p.muted = false; p.gate = false; p.setLocked (false); m.padsChanged ({ p.id }); }
+                const int a = m.pads[0].id, b = m.pads[1].id, shot = m.pads[2].id, c = m.pads[3].id;
+                auto pump = [&] (int n) { render (n, *proc); ed->createComponentSnapshot ({ 0, 0, 8, 8 }); };
+
+                check (button ("Play") != nullptr && button ("Stop") == nullptr, "in silence the button says Play");
+                m.triggerPadAction (a); m.triggerPadAction (b); m.triggerPadAction (shot);
+                key (space);
+                check (! m.isPlaying() && render (30, *proc) >= 0 && render (6, *proc) < 1.0e-4f, "Space stops everything");
+                key (space);
+                check (m.isPadLooping (a) && m.isPadLooping (b) && ! m.isPadSounding (shot) && render (10, *proc) > 0.01f, "Space again: the loops that were on, not the one-shot");
+                check (button ("Stop") != nullptr, "while something sounds the button says Stop");
+                snapshot ("editor_playstop.png");
+                ed->keyPressed (space); ed->keyPressed (space); ed->keyPressed (space); ed->keyStateChanged (false);
+                check (! m.isPlaying(), "Space held (key repeat): only once");
+                m.triggerPadAction (c);
+                check (m.isPadLooping (c), "a click on a pad sounds after Stop");
+                if (auto* pb = button ("Play")) pb->onClick(); else { bar.tick(); if (auto* sb = button ("Stop")) sb->onClick(); }
+                check (! m.isPlaying(), "the button stops too");
+                key (space);
+                check (m.isPadLooping (c) && ! m.isPadLooping (a), "Play starts the loops of the last Stop, not the earlier ones");
+                key (space);
+                m.setSelection ({ c }, c); m.deleteSelectedPads();
+                toasts.last.clear();
+                key (space);
+                check (! m.isPlaying() && toasts.last.startsWith ("Nothing to play again"), "the remembered pad was deleted: a message, no sound");
+
+                // Ctrl / Cmd + drag moves; without moving it selects
+                m.resetPadPositions();
+                m.setSelection ({}, a);
+                auto centre = [&] (int id)
+                {
+                    for (float py = 0; py < (float) arena.getHeight(); py += 4)
+                        for (float px = 0; px < (float) arena.getWidth(); px += 4)
+                            if (arena.padIdAt ({ px, py }) == id) return Point<float> (px + 8, py + 8);
+                    return Point<float>();
+                };
+                auto ev = [&] (Point<float> pt, int flags)
+                {
+                    return MouseEvent (Desktop::getInstance().getMainMouseSource(), pt, ModifierKeys (flags), 0, 0, 0, 0, 0, &arena, &arena, Time::getCurrentTime(), pt, Time::getCurrentTime(), 1, false);
+                };
+                const int ctrl = ModifierKeys::commandModifier | ModifierKeys::leftButtonModifier, left = ModifierKeys::leftButtonModifier;
+                const auto pa = centre (a), pb = centre (b);
+                auto x = [&] (int id) { return m.getPad (id)->x; };
+                arena.mouseDown (ev (pa, ctrl));
+                const bool notYet = m.selectedIds.empty();
+                arena.mouseDrag (ev (pa.translated (2, 0), ctrl)); arena.mouseUp (ev (pa.translated (2, 0), ctrl));
+                check (notYet && m.selectedIds == std::set<int> { a } && ! m.isPlaying(), "Ctrl + click selects at mouse up, without sound");
+                arena.mouseDown (ev (pb, ctrl)); arena.mouseUp (ev (pb, ctrl));
+                check (m.selectedIds == std::set<int> ({ a, b }), "Ctrl + click adds");
+                const float xa = x (a), xb = x (b), xs = x (shot);
+                arena.mouseDown (ev (pa, ctrl)); arena.mouseDrag (ev (pa.translated (30, 12), ctrl)); arena.mouseUp (ev (pa.translated (30, 12), ctrl));
+                check (x (a) > xa && std::abs ((x (a) - xa) - (x (b) - xb)) < 1e-4f && x (shot) == xs && m.selectedIds.size() == 2 && ! m.isPlaying(),
+                       "Ctrl + drag on a selected pad moves the whole selection, without sound");
+                const float xa2 = x (a);
+                arena.mouseDown (ev (centre (a), ctrl)); arena.mouseDrag (ev (centre (a).translated (60, 0), ctrl));
+                const bool moving = x (a) > xa2;
+                key (esc);
+                check (moving && std::abs (x (a) - xa2) < 1e-6f && m.selectedIds.size() == 2, "Esc while moving: back where they were, still selected");
+                arena.mouseUp (ev (pa, ctrl));
+                const float xs2 = x (shot);
+                const auto ps = centre (shot);
+                arena.mouseDown (ev (ps, ctrl)); arena.mouseDrag (ev (ps.translated (0, 20), ctrl)); arena.mouseUp (ev (ps, ctrl));
+                check (m.selectedIds == std::set<int> { shot } && std::abs (x (shot) - xs2) < 1e-4f, "Ctrl + drag on a pad that is not selected moves only that one");
+                m.getPad (shot)->setLocked (true); toasts.last.clear();
+                const float ys = m.getPad (shot)->y;
+                arena.mouseDown (ev (centre (shot), ctrl)); arena.mouseDrag (ev (centre (shot).translated (0, 40), ctrl)); arena.mouseUp (ev (ps, ctrl));
+                check (m.getPad (shot)->y == ys && toasts.last.isEmpty(), "a locked pad does not move");
+                m.getPad (shot)->setLocked (false);
+
+                // Esc: one thing at a time, and it never stops the sound
+                m.stopAll(); m.triggerPadAction (a, true);
+                m.setSelection ({ a, b }, a);
+                ed->keyPressed (KeyPress ('h', ModifierKeys(), 'h')); key (KeyPress ('v', ModifierKeys(), 'v'));   // V does nothing under Help
+                if (! ed->isFullScreenMode()) { key (esc); key (KeyPress ('v', ModifierKeys(), 'v')); }
+                check (ed->isFullScreenMode() && m.selectedIds.size() == 2, "Esc closes Help and keeps the selection");
+                ed->keyPressed (esc); ed->keyPressed (esc); ed->keyPressed (esc);
+                check (! ed->isFullScreenMode() && m.selectedIds.size() == 2, "Esc held leaves full screen, and nothing else");
+                ed->keyStateChanged (false);
+                arena.mouseDown (ev ({ 2, 2 }, left)); arena.mouseDrag (ev ({ (float) arena.getWidth(), (float) arena.getHeight() }, left));
+                const bool boxed = m.selectedIds.size() > 2;
+                key (esc);
+                check (boxed && m.selectedIds.size() == 2, "Esc while box-selecting: the selection of before");
+                arena.mouseUp (ev ({ 2, 2 }, 0));
+                // a silent pad away from the others: the only thing that changes on it is the blue frame
+                const int alone = m.pads[100].id, other = m.pads[140].id;
+                const auto area = Rectangle<int> (44, 44).withCentre (centre (alone).toInt());
+                auto look = [&] { return arena.createComponentSnapshot (area, true, 1.0f); };
+                auto same = [] (const Image& i1, const Image& i2)
+                {
+                    for (int py = 0; py < i1.getHeight(); ++py) for (int px = 0; px < i1.getWidth(); ++px) if (i1.getPixelAt (px, py) != i2.getPixelAt (px, py)) return false;
+                    return true;
+                };
+                m.setSelection ({ alone }, alone);
+                const auto framed = look();
+                key (esc);
+                const auto cleared = look();
+                check (m.selectedIds.empty(), "Esc clears the selection");
+                m.setSelection ({ other }, other);
+                check (! same (framed, cleared) && same (cleared, look()), "...and no pad keeps the blue frame");
+                m.setSelection ({}, a);
+                m.triggerPadAction (a, true);
+                for (int i = 0; i < 5; ++i) key (esc);
+                check (m.isPadLooping (a) && render (10, *proc) > 0.01f, "Esc many times: it goes on sounding");
+                key (KeyPress ('m', ModifierKeys(), 'm'));
+                arena.mouseDown (ev (centre (b), left));
+                const float xb2 = x (b);
+                arena.mouseDrag (ev (centre (b).translated (40, 0), left)); arena.mouseUp (ev (pb, 0));
+                check (x (b) == xb2, "there is no move mode any more");
+                m.stopAll();
+                pump (4);
+
+                {   // right-button drag: the sound, or all with Shift; the label at the pointer says which
+                    m.stopAll();
+                    auto &src = m.pads[0], &dst = m.pads[1], &none = m.pads[4];
+                    m.setSelection ({}, src.id);
+                    const int right = ModifierKeys::rightButtonModifier, shift = ModifierKeys::shiftModifier;
+                    auto prepare = [&]
+                    {
+                        src.sampleId = smp; src.volumeDb = -9; src.loop = true; src.loopGap = 0.7f; src.detune = 0.5f; src.gate = true; src.reverse = true; src.muted = true;
+                        dst.sampleId = 0; dst.volumeDb = -2; dst.loop = false; dst.loopGap = 0; dst.detune = 0; dst.gate = false; dst.reverse = false; dst.muted = false;
+                        dst.lockPan = true; src.lockPan = false;
+                    };
+                    const auto from = centre (src.id), to = centre (dst.id);
+                    const float dx = dst.x, dy = dst.y;
+                    prepare();
+                    arena.mouseDown (ev (from, right)); arena.mouseDrag (ev (to, right));
+                    const String l1 = arena.soundLabel();
+                    arena.mouseUp (ev (to, right));
+                    check (l1 == "copy sound" && dst.sampleId == smp && dst.reverse && dst.volumeDb == -2 && ! dst.loop && ! dst.gate, "right-drag: only the sound: " + toasts.last);
+                    prepare();
+                    arena.mouseDown (ev (from, right)); arena.mouseDrag (ev (to, right)); arena.mouseDrag (ev (to, right | shift));
+                    const String l2 = arena.soundLabel();
+                    snapshot ("editor_copy_all.png");
+                    arena.mouseUp (ev (to, right));   // what counts is the label at the release
+                    check (l2 == "copy all" && dst.sampleId == smp && dst.volumeDb == -9 && dst.loop && dst.loopGap == 0.7f && dst.detune == 0.5f && dst.gate && dst.reverse,
+                           "right-drag with Shift: the sound and every setting");
+                    check (dst.x == dx && dst.y == dy && ! dst.muted && dst.lockPan && m.selectedIds.empty() && toasts.last == "Pad 1 copied to pad 2.", "...but not the place, the mute, the locks or the selection: " + toasts.last);
+                    none.sampleId = 0; none.pending.reset(); none.volumeDb = -5;
+                    arena.mouseDown (ev (centre (none.id), right)); arena.mouseDrag (ev (to, right));
+                    const String l3 = arena.soundLabel();
+                    arena.mouseUp (ev (to, right));
+                    check (l3 == "copy all" && dst.sampleId == 0 && dst.volumeDb == -5, "from a pad without a sample: always all");
+                    prepare(); src.gate = false; src.muted = false; src.lockPan = dst.lockPan = false;
+                    dst.sampleId = smp; dst.loop = true;
+                    m.padsChanged ({ src.id, dst.id });
+                    m.triggerPadAction (dst.id, true);
+                    m.copyAll (src.id, { dst.id });
+                    check (m.isPadLooping (dst.id), "a pad that was looping goes on with the new sound");
+                    m.stopAll();
+                }
+
+                {   // a click on the panel gives the keys to no menu (guide §10)
+                    String bad;
+                    std::function<void (Component&)> walk = [&] (Component& cc)
+                    {
+                        if (! cc.getWantsKeyboardFocus() && cc.getMouseClickGrabsKeyboardFocus() && dynamic_cast<ComboBox*> (cc.getParentComponent()) == nullptr) bad << typeid (cc).name() << " ";
+                        for (auto* ch : cc.getChildren()) walk (*ch);
+                    };
+                    walk (*findComp<lauki::InspectorContent> (*ed));   // (the text of a menu passes the click to the menu)
+                    check (bad.isEmpty(), "the parts of the panel that take no keys leave the focus where it was " + bad);
+                }
+
+                {   // Gate, Loop, Reverse (as the SP-303), sweep, playhead and gap
+                    m.stopAll(); m.resetPadPositions(); render (4, *proc);
+                    auto &p1 = m.pads[60], &p2 = m.pads[61], &p3 = m.pads[62], &far = m.pads[200];
+                    for (auto* p : { &p1, &p2, &p3, &far }) { p->sampleId = smp; p->gate = false; p->loop = true; p->reverse = false; p->loopGap = 0; p->detune = 0; p->muted = false; }
+                    p2.loop = false;
+                    m.padsChanged ({ p1.id, p2.id, p3.id });
+                    const auto c1 = centre (p1.id), c2 = centre (p2.id), c3 = centre (p3.id);
+                    const auto away = centre (far.id);
+                    // a sweep only starts sounds
+                    m.triggerPadAction (p3.id, true);
+                    arena.mouseDown (ev (c1, left)); arena.mouseDrag (ev (c2, left)); arena.mouseDrag (ev (c3, left)); arena.mouseDrag (ev (c1, left));
+                    check (m.isPadLooping (p1.id) && m.isPadSounding (p2.id) && m.isPadLooping (p3.id), "a sweep over loops that sound does not stop them, back over the first one either");
+                    arena.mouseUp (ev (c1, 0));
+                    arena.mouseDown (ev (c1, left)); arena.mouseUp (ev (c1, 0));
+                    check (! m.isPadLooping (p1.id) && m.isPadLooping (p3.id), "a click on a loop stops that one");
+                    m.stopAll();
+                    // many pads at once
+                    std::vector<int> many;
+                    for (int i = 0; i < 40; ++i) { auto& p = m.pads[(size_t) (100 + i)]; p.sampleId = smp; p.loop = true; p.gate = false; p.volumeDb = -30; many.push_back (p.id); }
+                    m.padsChanged (many);
+                    for (int id : many) m.triggerPadAction (id, true);
+                    render (10, *proc);
+                    int on = 0; for (int i = 0; i < 40; ++i) on += proc->dsp.status.loopPhase[(size_t) m.getPad (many[(size_t) i])->slot].load() >= 0 ? 1 : 0;
+                    check (on == 40, "40 pads loop at once (before, 12): " + String (on));
+                    m.stopAll(); render (10, *proc);
+
+                    // 40 loops started one after another; Stop and Play: as spread as they were, not all on the same instant
+                    {
+                        const auto before = m.pads;
+                        for (int id : many) { auto* p = m.getPad (id); p->x = 0; p->y = 0; p->trimStart = 0; p->trimEnd = 1; }
+                        m.padsChanged (many);
+                        auto peak = [&] { float mx = 0; for (int b = 0; b < 20; ++b) { proc->processBlock (buf, midi); mx = std::max (mx, buf.getMagnitude (0, buf.getNumSamples())); } return mx; };
+                        for (int id : many) m.triggerPadAction (id, true);
+                        const float together = peak();
+                        for (size_t i = 0; i < many.size(); ++i) m.setPlayPhaseForTest (many[i], std::fmod ((float) i * 0.618034f, 1.0f));
+                        m.togglePlay(); render (10, *proc);
+                        const bool stopped = ! m.isPlaying();
+                        m.togglePlay();
+                        const float spread = peak();
+                        bool places = true;
+                        for (size_t i = 0; i < many.size(); ++i)
+                        {
+                            const float want = std::fmod ((float) i * 0.618034f + 20.0f * 512.0f / 48000.0f, 1.0f);
+                            const float d = std::abs (proc->dsp.status.loopPhase[(size_t) m.getPad (many[i])->slot].load() - want);
+                            places &= std::min (d, 1.0f - d) < 0.05f;
+                        }
+                        check (stopped && places, "Play after Stop: each of the 40 loops goes on from where it was");
+                        check (spread < together * 0.6f, "...so they do not add up on the same instant: peak " + String (spread, 3) + ", all together " + String (together, 3));
+                        m.stopAll(); render (10, *proc);
+                        for (int id : many) for (auto& b : before) if (b.id == id) { auto* p = m.getPad (id); p->x = b.x; p->y = b.y; p->trimStart = b.trimStart; p->trimEnd = b.trimEnd; }
+                        m.padsChanged (many);
+                    }
+                    // the playhead, in every mode: x of the red line over the pad
+                    auto redAt = [&] (const lauki::Pad& p, int w) -> int
+                    {
+                        const auto c = arena.padCentre (p.id);
+                        const auto img = arena.createComponentSnapshot (Rectangle<int> ((int) c.x - 14, (int) c.y + 6, w, 1), true, 1.0f);
+                        for (int px = 0; px < img.getWidth(); ++px) { const auto q = img.getPixelAt (px, 0); if (q.getRed() > 200 && q.getGreen() < 70 && q.getBlue() < 100) return px; }
+                        return -1;
+                    };
+                    struct Case { bool loop, rev, gate; };
+                    for (auto k : { Case { false, false, false }, { false, true, false }, { true, false, false }, { true, true, false }, { false, false, true }, { true, true, true } })
+                    {
+                        p1.loop = k.loop; p1.reverse = k.rev; p1.gate = k.gate; m.padsChanged ({ p1.id });
+                        m.triggerPadAction (p1.id, true);
+                        m.setPlayPhaseForTest (p1.id, 0.25f);
+                        const int x1 = redAt (p1, 28);
+                        m.setPlayPhaseForTest (p1.id, 0.75f);
+                        const int x2 = redAt (p1, 28);
+                        check (x1 >= 0 && x2 >= 0 && (k.rev ? x1 > x2 + 8 : x2 > x1 + 8), String ("playhead: ") + (k.loop ? "loop" : "one-shot") + (k.rev ? ", reverse" : "") + (k.gate ? ", gate" : "") + " (" + String (x1) + ", " + String (x2) + ")");
+                        m.stopAll();
+                    }
+                    m.triggerPadAction (p1.id, true); m.padAnimation = false; m.setPlayPhaseForTest (p1.id, 0.5f);
+                    check (redAt (p1, 28) < 0, "no playhead with Pad animation off");
+                    m.padAnimation = true; m.stopAll();
+                    // the gap: a piece as high as the pad; in reverse the line runs from right to left there too
+                    p1.gate = false; p1.loop = true; p1.loopGap = 4.0f;
+                    for (bool rev : { false, true })
+                    {
+                        p1.reverse = rev; m.padsChanged ({ p1.id });
+                        m.triggerPadAction (p1.id, true);
+                        m.setPlayPhaseForTest (p1.id, 0.6f, 0.5f);
+                        const int x1 = redAt (p1, 60);
+                        m.setPlayPhaseForTest (p1.id, 0.9f, 0.5f);
+                        const int x2 = redAt (p1, 60);
+                        check (x1 >= 27 && x2 >= 27 && (rev ? x1 > x2 + 6 : x2 > x1 + 6), String ("the gap") + (rev ? " in reverse" : "") + " (" + String (x1) + ", " + String (x2) + ")");
+                        m.stopAll();
+                    }
+                    const auto pc = arena.padCentre (p1.id);
+                    check (arena.padIdAt (pc.translated (13.0f + 8.0f, 12.0f)) == p1.id && arena.padIdAt (pc.translated (13.0f + 8.0f, 16.0f)) != p1.id, "the piece of the gap is part of the pad, as high as it");
+
+                    // the panel: three switches, and PAN | PITCH
+                    auto& ic = *findComp<lauki::InspectorContent> (*ed);
+                    auto toggles = findAll<lauki::MultiToggle> (ic);
+                    check (toggles.size() == 2, "GATE | LOOP | REVERSE and PAN | PITCH");
+                    auto press = [&] (lauki::MultiToggle& t, int part)
+                    {
+                        const auto at = t.part (part).getCentre();
+                        t.mouseDown (MouseEvent (Desktop::getInstance().getMainMouseSource(), at, ModifierKeys (left), 0, 0, 0, 0, 0, &t, &t, Time::getCurrentTime(), at, Time::getCurrentTime(), 1, false));
+                    };
+                    using MT = lauki::MultiToggle;
+                    auto &mode = *toggles[0], &lock = *toggles[1];
+                    p1.reverse = false; p1.loopGap = 0; p1.setLocked (false); p2.setLocked (false); p2.gate = false; p2.reverse = false;
+                    m.setSelection ({ p1.id, p2.id }, p1.id);   // p1 loops, p2 does not
+                    check (mode.get (0) == MT::Off && mode.get (1) == MT::Mixed && mode.get (2) == MT::Off, "two pads: Loop is mixed");
+                    press (mode, 0); press (mode, 1); press (mode, 2); press (lock, 0);
+                    check (p1.gate && p2.gate && p1.loop && p2.loop && p1.reverse && p2.reverse && p1.lockPan && p2.lockPan && ! p1.lockPitch, "a click sets both pads: gate, loop, reverse, pan lock");
+                    press (lock, 1);
+                    check (p1.locked() && lock.get (0) == MT::On && lock.get (1) == MT::On, "PAN and PITCH: the old Lock");
+                    press (mode, 0); press (mode, 1); press (lock, 0); press (lock, 1);
+                    check (! p1.gate && ! p2.loop && ! p1.lockPan && ! p1.lockPitch, "and off again");
+
+                    // the title row: the states of the pad and the name of its sample never overlap
+                    p1.loop = p1.reverse = p1.muted = true; p1.gate = false; p1.lockPan = true;
+                    for (int states = 4; states >= 1; --states)
+                    {
+                        if (states == 3) p1.lockPan = false;
+                        if (states == 2) p1.muted = false;
+                        if (states == 1) p1.reverse = false;
+                        m.setSelection ({ p1.id }, p1.id); m.triggerPadAction (p1.id, true); m.padsChanged ({ p1.id }); ic.tick();
+                        auto badges = findAll<lauki::Badge> (ic);
+                        int overlaps = 0, inRow = 0;
+                        for (auto* a : badges) for (auto* b : badges)
+                            if (a != b && a->isVisible() && b->isVisible() && a->getY() == b->getY() && a->getY() < 30) { ++inRow; overlaps += a->getBounds().intersects (b->getBounds()) ? 1 : 0; }
+                        check (inRow > 0 && overlaps == 0, "title row of a pad with " + String (states) + " states: no overlap");
+                        if (states == 4) snapshot ("editor_badges4.png");
+                        if (states == 2) snapshot ("editor_badges2.png");
+                    }
+                    m.stopAll(); p1.reverse = false;
+
+                    // sessions of before: momentary is Gate, retrigger goes, the detune stays inside +/-100 cents
+                    auto js = JSON::parse (JSON::toString (m.toSessionJson()));
+                    auto* o = js["pads"][0].getDynamicObject();
+                    check (! o->hasProperty ("retrigger") && ! o->hasProperty ("momentary"), "sessions do not write the old names");
+                    o->setProperty ("retrigger", true); o->setProperty ("momentary", true); o->setProperty ("detune", 7.0); o->setProperty ("locked", true); o->setProperty ("loop", true); o->removeProperty ("gate");
+                    LaukiProcessor old; String err;
+                    check (old.model.applySessionJson (js, err) && old.model.pads[0].gate && old.model.pads[0].loop && old.model.pads[0].detune == 1.0f && old.model.pads[0].locked(),
+                           "a session of v0.3.2 opens: momentary -> Gate, detune limited, locked " + err);
+                    const auto back = old.model.toSessionJson();
+                    check ((bool) back["pads"][0]["gate"], "and is written with gate");
+
+                    // a picture of every mode
+                    m.setSelection ({}, p1.id);
+                    for (int i = 0; i < 12; ++i)
+                    {
+                        auto& p = m.pads[(size_t) (32 + i)];
+                        p.sampleId = smp; p.volumeDb = -20; p.x = -0.8f + 0.14f * (float) i; p.y = 0.75f;
+                        p.gate = (i & 1) != 0; p.loop = i >= 4; p.reverse = (i & 2) != 0; p.loopGap = i >= 8 ? (i < 10 ? 0.3f : 4.0f) : 0; p.setLocked (false); p.lockPan = i == 5; p.lockPitch = i == 6;
+                        m.padsChanged ({ p.id }); m.triggerPadAction (p.id, true); m.setPlayPhaseForTest (p.id, i == 9 || i == 11 ? 0.8f : 0.3f, i >= 8 ? 0.5f : 1.0f);
+                    }
+                    m.setSelection ({ m.pads[42].id, m.pads[43].id }, m.pads[43].id);
+                    snapshot ("editor_modes.png");
+                    m.stopAll(); m.setSelection ({}, p1.id);
+                    toasts.last.clear();
+                }
+
+                // the top bar: the two icons are the last, the numbers go first in a narrow window
+                auto *panelB = button ("Hide Panel"), *fullB = button ("Full Screen");
+                check (panelB != nullptr && fullB != nullptr && panelB->getButtonText().isEmpty() && fullB->getButtonText().isEmpty()
+                           && fullB->getRight() == bar.getWidth() - 14 && panelB->getRight() == fullB->getX() - 8 && panelB->getWidth() == 32, "Panel and Full Screen: icons, the last two of the bar");
+                for (int w : { 760, 900, 1000, 1200 })
+                {
+                    ed->setSize (w, 700);
+                    bool ok = true; int left_ = 0;
+                    for (auto* ch : bar.getChildren()) if (ch->isVisible())
+                    {
+                        ok &= bar.getLocalBounds().contains (ch->getBounds()) && ! ch->getBounds().isEmpty();
+                        for (auto* o : bar.getChildren()) if (o != ch && o->isVisible()) ok &= ! o->getBounds().intersects (ch->getBounds());
+                        ++left_;
+                    }
+                    check (ok && fullB->isVisible() && panelB->isVisible() && (button ("Play") != nullptr || button ("Stop") != nullptr), "top bar at " + String (w) + ": nothing overlaps (" + String (left_) + " parts)");
+                    snapshot ("bar_" + String (w) + ".png");
+                }
+                ed->setSize (1280, 950);
+                m.removeListener (&toasts);
+                step = 40; return;
+            }
+            case 40:
+            {
                 editor.reset();
                 proc2.reset();
                 proc.reset();
