@@ -154,8 +154,8 @@ private:
 };
 
 //==============================================================================
-/** Top-bar icons for StyledButton::setIcon (the same in every app): Play, Stop and Hide / Show Panel.
-    The Panel button keeps its text ("Hide Panel" / "Show Panel") next to the icon. */
+/** Top-bar icons for StyledButton::setIcon (the same in every app): Play, Stop, Panel and Full Screen.
+    Panel and Full Screen are icons without text (owner, 26 Dec 2026): setPanelButton, setFullScreenButton. */
 inline void playIcon (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c)
 {
     juce::Path p;
@@ -168,12 +168,58 @@ inline void stopIcon (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour 
     g.setColour (c); g.fillRect (r.reduced (2.0f));
 }
 
-inline void panelIcon (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c)
+/** The side panel: a frame with its right part split off; that part is filled while the panel is shown. */
+inline void drawPanelIcon (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c, bool shown)
 {
     const float s = r.getWidth() / 24.0f;
     g.setColour (c);
     g.drawRoundedRectangle (r.getX() + 3 * s, r.getY() + 4 * s, 18 * s, 16 * s, 2 * s, 2 * s);
-    g.drawLine (r.getX() + 15 * s, r.getY() + 4 * s, r.getX() + 15 * s, r.getY() + 20 * s, 2 * s);
+    if (shown) g.fillRect (r.getX() + 14 * s, r.getY() + 5 * s, 6 * s, 14 * s);
+    else       g.drawLine (r.getX() + 15 * s, r.getY() + 4 * s, r.getX() + 15 * s, r.getY() + 20 * s, 2 * s);
+}
+inline void panelIcon      (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { drawPanelIcon (g, r, c, false); }
+inline void panelShownIcon (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c) { drawPanelIcon (g, r, c, true); }
+
+/** Full screen: the four corners of a frame. */
+inline void fullScreenIcon (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c)
+{
+    const float s = r.getWidth() / 24.0f, a = 4 * s, b = 20 * s, l = 5 * s;
+    juce::Path p;
+    for (const float x : { a, b })
+        for (const float y : { a, b })
+        {
+            const float dx = x < 12 * s ? l : -l, dy = y < 12 * s ? l : -l;
+            p.startNewSubPath (r.getX() + x + dx, r.getY() + y);
+            p.lineTo (r.getX() + x, r.getY() + y);
+            p.lineTo (r.getX() + x, r.getY() + y + dy);
+        }
+    g.setColour (c);
+    g.strokePath (p, juce::PathStrokeType (2 * s));
+}
+
+static constexpr int kIconButtonWidth = 32;   // Panel and Full Screen in the top bar
+
+/** A button with an icon and no text: the tooltip says what it does, and the title is what a screen reader says. */
+inline void setIconOnly (StyledButton& b, std::function<void (juce::Graphics&, juce::Rectangle<float>, juce::Colour)> icon,
+                         const juce::String& title, const juce::String& tooltip)
+{
+    b.setButtonText ({});
+    b.setFontPx (14.0f);   // the icon is 2 px more: 16
+    b.setIcon (std::move (icon));
+    b.setTitle (title);
+    b.setTooltip (tooltip);
+}
+
+/** Call it at the start and whenever the panel is shown or hidden (not from a timer: it repaints). */
+inline void setPanelButton (StyledButton& b, bool panelShown)
+{
+    setIconOnly (b, panelShown ? panelShownIcon : panelIcon, panelShown ? "Hide Panel" : "Show Panel",
+                 panelShown ? "Hide the panel" : "Show the panel");
+}
+
+inline void setFullScreenButton (StyledButton& b)
+{
+    setIconOnly (b, fullScreenIcon, "Full Screen", "Full screen: only the field, without the top bar and the panel (V or F11). Esc comes back");
 }
 
 //==============================================================================
@@ -215,7 +261,9 @@ private:
 
 //==============================================================================
 /** A button for actions that lose something: the first click turns it into "Sure?"
-    for 3 seconds, a second click in that time runs onConfirm. */
+    for 3 seconds, a second click in that time runs onConfirm.
+    For a delete button that follows its card's badge (guide §3), set `asks` (false: the click runs onConfirm at once)
+    and `minGapMs` (600: clicks closer than that to the previous one neither ask nor confirm). */
 class ConfirmButton : public StyledButton, private juce::Timer
 {
 public:
@@ -224,6 +272,12 @@ public:
     {
         StyledButton::onClick = [this]
         {
+            const auto now = juce::Time::getMillisecondCounter();
+            const bool tooSoon = clicked && now - lastClick < (juce::uint32) minGapMs;
+            clicked = true;
+            lastClick = now;
+            if (asks && ! asks()) { disarm(); if (onConfirm) onConfirm(); return; }
+            if (tooSoon) return;
             if (! armed) { armed = true; setButtonText ("Sure?"); setStyle (StyledButton::armed()); startTimer (3000); return; }
             disarm();
             if (onConfirm) onConfirm();
@@ -231,6 +285,9 @@ public:
     }
 
     std::function<void()> onConfirm;
+    std::function<bool()> asks;
+    int minGapMs = 0;
+    bool isArmed() const { return armed; }
 
     void disarm()
     {
@@ -245,7 +302,8 @@ private:
 
     juce::String idleText;
     Style idleStyle;
-    bool armed = false;
+    bool armed = false, clicked = false;
+    juce::uint32 lastClick = 0;
 };
 
 //==============================================================================
@@ -253,7 +311,7 @@ private:
 class Badge : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    enum class Tone { neutral, info, ok, warn, bad };
+    enum class Tone { neutral, info, ok, warn, bad, all };   // all: solid amber, the card acts on every item (guide §3)
 
     void set (const juce::String& t, Tone tone, bool monoFont = true)
     {
@@ -275,6 +333,7 @@ public:
             case Tone::ok: fgc = juce::Colour (0xff065f46); bgc = juce::Colour (0xffd1fae5); bc = juce::Colour (0xff6ee7b7); break;
             case Tone::warn: fgc = juce::Colour (0xff92400e); bgc = juce::Colour (0xfffef3c7); bc = juce::Colour (0xfffcd34d); break;
             case Tone::bad:   fgc = juce::Colour (0xff9f1239); bgc = juce::Colour (0xffffe4e6); bc = juce::Colour (0xfffda4af); break;
+            case Tone::all:   fgc = juce::Colours::white; bgc = bc = juce::Colour (0xffd97706); break;
             case Tone::neutral: break;
         }
         auto r = getLocalBounds().toFloat().reduced (0.5f);
@@ -291,7 +350,7 @@ public:
     }
 
 private:
-    juce::Font font() const { return useMono ? mono (9.0f) : sans (9.0f); }
+    juce::Font font() const { const float px = currentTone == Tone::all ? 11.0f : 9.0f; return useMono ? mono (px) : sans (px); }
     juce::String text;
     Tone currentTone = Tone::neutral;
     bool useMono = true;
@@ -308,7 +367,10 @@ public:
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
 
-    void setState (bool s)                     { if (s != state) { state = s; repaint(); } }
+    void setState (bool s)                     { if (s != state || mixed) { state = s; mixed = false; repaint(); } }
+    /** Several items, some on and some off: neither side is lit, a click on either sets them all. */
+    void setMixed()                            { if (! mixed) { mixed = true; repaint(); } }
+    bool isMixed() const                       { return mixed; }
     bool getState() const                      { return state; }
     std::function<void (bool)> onChange;
 
@@ -327,7 +389,7 @@ public:
         for (int i = 0; i < 2; ++i)
         {
             auto seg = segmentBounds (i).toFloat();
-            const bool selected = (i == 1) == state;
+            const bool selected = ! mixed && (i == 1) == state;
             juce::Colour txt = muted;
             if (selected)
             {
@@ -348,8 +410,9 @@ public:
     void mouseDown (const juce::MouseEvent& e) override
     {
         const bool newState = segmentBounds (1).contains (e.getPosition());
-        if (newState != state)
+        if (newState != state || mixed)
         {
+            mixed = false;
             state = newState;
             repaint();
             if (onChange) onChange (state);
@@ -368,7 +431,7 @@ private:
 
     juce::String labels[2];
     juce::Colour onCol;
-    bool state = false;
+    bool state = false, mixed = false;
 };
 
 //==============================================================================
@@ -411,6 +474,7 @@ public:
         setColour (juce::ComboBox::focusedOutlineColourId, blue500);
         setColour (juce::PopupMenu::backgroundColourId, juce::Colours::white);
         setColour (juce::PopupMenu::textColourId, slate800);
+        setColour (juce::PopupMenu::headerTextColourId, slate900);   // JUCE's is white: not seen on a white menu
         setColour (juce::PopupMenu::highlightedBackgroundColourId, juce::Colour (0xffdbeafe));
         setColour (juce::PopupMenu::highlightedTextColourId, slate900);
         setColour (juce::ToggleButton::textColourId, slate700);
@@ -450,20 +514,28 @@ public:
         label.setFont (getComboBoxFont (box));
     }
 
-    void drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float sliderPos, float, float,
-                           const juce::Slider::SliderStyle, juce::Slider& s) override
+    /** One thumb, or two (TwoValueHorizontal: Pitch Range): the same round one. */
+    void drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float sliderPos, float minPos, float maxPos,
+                           const juce::Slider::SliderStyle style, juce::Slider& s) override
     {
+        const bool two = style == juce::Slider::TwoValueHorizontal;
         const float cy = (float) y + (float) h * 0.5f;
         auto track = juce::Rectangle<float> ((float) x, cy - 2.0f, (float) w, 4.0f);
         g.setColour (slate200);
         g.fillRoundedRectangle (track, 2.0f);
         g.setColour (fg);
-        g.fillRoundedRectangle (track.withRight (sliderPos), 2.0f);
+        if (two) g.fillRect (juce::Rectangle<float> (minPos, cy - 2.0f, maxPos - minPos, 4.0f));
+        else     g.fillRoundedRectangle (track.withRight (sliderPos), 2.0f);
         const float r = 6.5f;
-        g.setColour (s.isMouseOverOrDragging() ? slate700 : fg);
-        g.fillEllipse (sliderPos - r, cy - r, r * 2, r * 2);
-        g.setColour (juce::Colours::white);
-        g.drawEllipse (sliderPos - r + 0.5f, cy - r + 0.5f, r * 2 - 1, r * 2 - 1, 1.0f);
+        auto thumb = [&] (float p)
+        {
+            g.setColour (s.isMouseOverOrDragging() ? slate700 : fg);
+            g.fillEllipse (p - r, cy - r, r * 2, r * 2);
+            g.setColour (juce::Colours::white);
+            g.drawEllipse (p - r + 0.5f, cy - r + 0.5f, r * 2 - 1, r * 2 - 1, 1.0f);
+        };
+        if (two) { thumb (minPos); thumb (maxPos); }
+        else     thumb (sliderPos);
     }
 
     int getSliderThumbRadius (juce::Slider&) override { return 7; }
@@ -513,6 +585,54 @@ public:
 private:
     static juce::Font font() { return sans (10.0f).withExtraKerningFactor (0.06f); }
     juce::String text;
+};
+
+/** The title line of a card that folds (guide §3): a triangle (closed / open) and the title. A click anywhere on it, or on
+    what is put over it (`alsoOn`: a meter, a badge), runs onToggle. Add it before those, over the whole line:
+    from the top of the card, `kHeight` high. A closed card is `kClosed` high. */
+class FoldHead : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    static constexpr int kPad = 8, kLine = 14, kHeight = kPad + kLine + 6, kClosed = kPad + kLine + kPad, kText = 10 + 8 + 5;
+
+    explicit FoldHead (juce::String t) : text (t.toUpperCase())
+    {
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        setTooltip ("Click to open or close this card");
+        setMouseClickGrabsKeyboardFocus (false);   // or JUCE gives the focus to the panel's first menu, and it takes the arrows
+    }
+    std::function<void()> onToggle;
+    void setOpen (bool o)                 { if (o != open) { open = o; repaint(); } }
+    bool isOpen() const                   { return open; }
+    void alsoOn (juce::Component& c)
+    {
+        c.addMouseListener (this, false);
+        c.setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        c.setMouseClickGrabsKeyboardFocus (false);
+    }
+    /** From the card's left edge to the end of the title. */
+    int getTextEnd() const                { return kText + (int) textWidth (font(), text) + 4; }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto t = juce::Rectangle<float> (10.0f, (float) kPad + ((float) kLine - 8.0f) * 0.5f, 8.0f, 8.0f);
+        juce::Path p;
+        if (open) p.addTriangle (t.getX(), t.getY() + 1.5f, t.getRight(), t.getY() + 1.5f, t.getCentreX(), t.getBottom() - 1.0f);
+        else      p.addTriangle (t.getX() + 1.5f, t.getY(), t.getRight() - 1.0f, t.getCentreY(), t.getX() + 1.5f, t.getBottom());
+        g.setColour (muted);
+        g.fillPath (p);
+        g.setFont (font());
+        g.drawText (text, getLocalBounds().withTrimmedLeft (kText).withY (kPad).withHeight (kLine), juce::Justification::centredLeft, false);
+    }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (e.mouseWasClicked() && e.mods.isLeftButtonDown() && onToggle) onToggle();
+    }
+
+private:
+    static juce::Font font() { return sans (10.0f).withExtraKerningFactor (0.06f); }
+    juce::String text;
+    bool open = true;
 };
 
 /** Side-panel cards: white, radius 4, 1 px `line` border; thin `lineSoft` separators inside.

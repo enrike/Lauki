@@ -90,30 +90,6 @@ void LaukiLookAndFeel::drawButtonText (Graphics& g, TextButton& b, bool over, bo
     g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (4, 0), Justification::centred, 1);
 }
 
-void LaukiLookAndFeel::drawLinearSlider (Graphics& g, int x, int y, int w, int h, float pos, float minPos, float maxPos,
-                                         Slider::SliderStyle style, Slider& s)
-{
-    const float cy = y + h * 0.5f;
-    g.setColour (Pal::borderLt);
-    g.fillRoundedRectangle ((float) x, cy - 2, (float) w, 4.0f, 2.0f);
-    if (style == Slider::TwoValueHorizontal)
-    {
-        g.setColour (Pal::blueLt);
-        g.fillRoundedRectangle (minPos, cy - 2, std::max (0.0f, maxPos - minPos), 4.0f, 2.0f);
-        // zero mark
-        const double r0 = s.getMinimum() < 0 && s.getMaximum() > 0 ? s.getPositionOfValue (0.0) : -1.0;
-        if (r0 >= 0) { g.setColour (Pal::faint); g.fillRect ((float) r0, (float) y + 3, 1.0f, (float) h - 6); }
-        for (float px : { minPos, maxPos })
-        {
-            auto t = Rectangle<float> (10, 16).withCentre ({ px, cy });
-            g.setColour (Pal::text); g.fillRoundedRectangle (t, 3.0f);
-            g.setColour (Colours::white); g.drawRoundedRectangle (t, 3.0f, 1.0f);
-        }
-        return;
-    }
-    IxiLookAndFeel::drawLinearSlider (g, x, y, w, h, pos, minPos, maxPos, style, s);
-}
-
 void LaukiLookAndFeel::fillTextEditorBackground (Graphics& g, int w, int h, TextEditor& te)
 {
     g.setColour (te.isColourSpecified (TextEditor::backgroundColourId) ? te.findColour (TextEditor::backgroundColourId) : Pal::slate50);

@@ -227,6 +227,9 @@ int main (int argc, char** argv)
     ok (snapToScale (1.4, 6, -12, 12) == 0 && snapToScale (11.6, 6, -12, 12) == 12 && snapToScale (11.6, 6, -12, 11) == 10
             && snapToScale (-13.0, 1, -12, 12) == -12 && snapToScale (1.0, 1, -12, 12) == 2,
         "pitch grid: nearest scale note, kept inside the range");
+    ok (kNumScales == 16 && std::string (kScales[8].name) == "Whole tone" && std::string (kScales[12].id) == "pelog"
+            && approx (snapToScale (1.0, 12, -12, 12), 1.2, 1e-9) && approx (snapToScale (-5.0, 12, -12, 12), -5.3, 1e-9),
+        "pitch grid: the seven new scales are at the end, and Pelog keeps its own tuning (between semitones)");
     ok (harmonicCount (-12, 12) == 4 && harmonicCount (-36, 36) == 64 && harmonicCount (0, 11) == 1
             && approx (snapToHarmonic (6, -12, 12), -12 + 12 * std::log2 (3.0), 1e-9) && snapToHarmonic (30, -12, 12) == 12,
         "pitch grid: harmonic series of the lowest pitch");

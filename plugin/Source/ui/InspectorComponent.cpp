@@ -6,110 +6,6 @@ namespace lauki
 {
 using namespace juce;
 
-// ---------------------------------------------------------------- RegionEditor
-void RegionEditor::setData (const SampleItem* item, float s, float e)
-{
-    const int id = item != nullptr ? item->id : 0;
-    if (id != sampleId) { sampleId = id; cache = {}; }
-    hasPeaks = item != nullptr;
-    if (item != nullptr) peaks = item->peaks;
-    if (s != ts || e != te || cache.isNull()) { ts = s; te = e; repaint(); }
-}
-
-RegionEditor::Mode RegionEditor::hitTest (float x) const
-{
-    const float w = (float) getWidth();
-    const float xs = ts * w, xe = te * w;
-    if (std::abs (x - xs) <= 7 && x <= xe - 2) return Start;
-    if (std::abs (x - xe) <= 7) return End;
-    if (std::abs (x - xs) <= 7) return Start;
-    if (x > xs && x < xe) return Band;
-    return x < xs ? Start : End;
-}
-
-void RegionEditor::paint (Graphics& g)
-{
-    const int w = getWidth(), h = getHeight();
-    const int key = sampleId * 100000 + w * 100 + h;
-    if (cache.isNull() || cacheKey != key)
-    {
-        cacheKey = key;
-        const float sc = (float) Component::getApproximateScaleFactorForComponent (this);
-        cache = Image (Image::ARGB, std::max (1, roundToInt (w * sc)), std::max (1, roundToInt (h * sc)), true);
-        Graphics cg (cache);
-        cg.addTransform (AffineTransform::scale (sc));
-        cg.fillAll (Pal::slate100);
-        if (! hasPeaks)
-        {
-            cg.setColour (Colour (0xffcbd5e1));
-            cg.drawHorizontalLine (h / 2, 0.0f, (float) w);
-        }
-        else
-        {
-            ColourGradient grad (Colour (0xff7c3aed), 0, 0, Colour (0xfff97316), (float) w, 0, false);
-            grad.addColour (0.5, Colour (0xffec4899));
-            cg.setGradientFill (grad);
-            const float bw = (float) w / NUM_PEAKS, cy = h * 0.5f;
-            for (int i = 0; i < NUM_PEAKS; ++i)
-            {
-                const float amp = std::max (0.06f, peaks[(size_t) i]) * (h * 0.82f);
-                cg.fillRect (i * bw, cy - amp / 2, std::max (1.0f, bw - 0.5f), amp);
-            }
-        }
-    }
-    g.drawImage (cache, getLocalBounds().toFloat());
-    const float xs = ts * w, xe = te * w;
-    g.setColour (Colour (0xff0f172a).withAlpha (0.35f));
-    g.fillRect (0.0f, 0.0f, xs, (float) h);
-    g.fillRect (xe, 0.0f, w - xe, (float) h);
-    g.setColour (Pal::blueLt.withAlpha (mode == Band ? 0.16f : 0.1f));
-    g.fillRect (xs, 0.0f, xe - xs, (float) h);
-    for (float x : { xs, xe })
-    {
-        auto r = Rectangle<float> (12.0f, (float) h).withCentre ({ jlimit (6.0f, w - 6.0f, x), h * 0.5f });
-        g.setColour (Pal::darker); g.fillRect (r);
-        g.setColour (Colours::white); g.drawRect (r, 1.0f);
-    }
-    g.setColour (Colour (0xffcbd5e1));
-    g.drawRect (getLocalBounds(), 1);
-}
-
-void RegionEditor::mouseMove (const MouseEvent& e)
-{
-    const auto m = hitTest (e.position.x);
-    setMouseCursor (m == Band ? MouseCursor::DraggingHandCursor : MouseCursor::LeftRightResizeCursor);
-}
-
-void RegionEditor::mouseDown (const MouseEvent& e)
-{
-    mode = hitTest (e.position.x);
-    startTs = ts; startTe = te;
-    if (mode != Band) mouseDrag (e);
-}
-
-void RegionEditor::mouseDrag (const MouseEvent& e)
-{
-    const float w = (float) std::max (1, getWidth());
-    float s = ts, en = te;
-    if (mode == Start) s = jlimit (0.0f, en - MIN_TRIM_GAP, e.position.x / w);
-    else if (mode == End) en = jlimit (s + MIN_TRIM_GAP, 1.0f, e.position.x / w);
-    else if (mode == Band)
-    {
-        const float span = startTe - startTs, d = (float) e.getDistanceFromDragStartX() / w;
-        s = startTs + d; en = startTe + d;
-        if (s < 0) { s = 0; en = span; }
-        if (en > 1) { en = 1; s = 1 - span; }
-    }
-    else return;
-    if (s != ts || en != te) { ts = s; te = en; repaint(); if (onChange) onChange (ts, te); }
-}
-
-void RegionEditor::mouseDoubleClick (const MouseEvent&)
-{
-    ts = 0; te = 1; repaint();
-    if (onChange) onChange (0, 1);
-}
-
 // ---------------------------------------------------------------- RecMeter
 static constexpr float RM_MIN = -60, RM_MAX = 6, RM_FLOOR = -90, RM_FALL = 22;
 
@@ -230,13 +126,6 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     };
     addAndMakeVisible (sampleBox);
 
-    styleLabel (regionLbl, 11, false, Pal::text2);
-    regionLbl.setTooltip ("Double-click the region to reset to 0-100%");
-    addAndMakeVisible (regionLbl);
-    setBtnStyle (fullBtn, BtnStyle::Small);
-    fullBtn.setTooltip ("Reset to full region (0% - 100%). Also: double-click the region");
-    fullBtn.onClick = [this] { applyToTargets ([] (Pad& p) { p.trimStart = 0; p.trimEnd = 1; }); };
-    addAndMakeVisible (fullBtn);
     // Load Sample(s) | delete | delete all, under the Sample menu
     setBtnStyle (loadBtn, BtnStyle::Dark);
     loadBtn.setTooltip ("Load one audio file, or select several to add them all");
@@ -248,13 +137,10 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     clearBtn.setTooltip ("Remove every sample from the library (click twice to confirm)");
     clearBtn.onConfirm = [this] { model.deleteAllSamples(); };
     addAndMakeVisible (clearBtn);
-    region.setTooltip ("Drag the handles to set Start/End, drag the band to move the region. Double-click: reset 0-100%");
-    region.onChange = [this] (float s, float e) { applyToTargets ([s, e] (Pad& p) { p.trimStart = s; p.trimEnd = e; }); };
+    // Region (Start / End): the common section (ixi-juce-guide §3)
+    region.editor.onChange = [this] (float s, float e) { applyToTargets ([s, e] (Pad& p) { p.trimStart = s; p.trimEnd = e; }); };
+    region.editor.onReset = [this] { model.notifyToast (String::fromUTF8 ("Region reset to the whole sample (0% \xe2\x80\x93 100%).")); };
     addAndMakeVisible (region);
-    for (auto* l : { &inLbl, &durLbl, &outLbl }) { styleLabel (*l, 9, false, Pal::text2, true); addAndMakeVisible (*l); }
-    durLbl.setColour (Label::textColourId, Colour (0xff1d4ed8));
-    durLbl.setJustificationType (Justification::centred);
-    outLbl.setJustificationType (Justification::centredRight);
 
     styleLabel (volLbl, 11, false, Pal::text2);
     styleLabel (volValue, 10, false, Pal::text2, true);
@@ -588,14 +474,11 @@ void InspectorContent::rebuildSessions()
     updateFoldTags();
 }
 
-void InspectorContent::updateTrimLabels (const Pad* p)
+void InspectorContent::showRegion (const Pad* p)
 {
     const SampleItem* s = p != nullptr ? model.getSample (p->sampleId) : nullptr;
-    const double dur = s != nullptr ? s->duration : 0.0;
-    const float ts = p ? p->trimStart : 0, te = p ? p->trimEnd : 1;
-    inLbl.setText ("In " + String (ts * dur, 2) + "s (" + String (roundToInt (ts * 100)) + "%)", dontSendNotification);
-    durLbl.setText ("Dur: " + String ((te - ts) * dur, 2) + "s", dontSendNotification);
-    outLbl.setText ("Out " + String (te * dur, 2) + "s (" + String (roundToInt (te * 100)) + "%)", dontSendNotification);
+    region.editor.setPeaks (s != nullptr ? s->id : 0, s != nullptr ? std::vector<float> (s->peaks.begin(), s->peaks.end()) : std::vector<float>());
+    region.setValues (p != nullptr ? p->trimStart : 0.0f, p != nullptr ? p->trimEnd : 1.0f, s != nullptr ? s->duration : 0.0);
 }
 
 void InspectorContent::syncParams()
@@ -676,9 +559,9 @@ void InspectorContent::syncFromModel()
                                                        &muteRow.seg, &retrigRow.seg, &revRow.seg, &loopRow.seg, &lockRow.seg,
                                                        &momentRow.seg, &axisToggle, &gapLbl, &gapSlider, &gapValue, &detLbl, &detSlider, &detValue })
         c->setEnabled (! targets.empty());
-    // Region needs one waveform: off when none is selected; Kill Pad never acts on all because nothing is selected
+    // Region needs one waveform: with none selected it says so (guide §3)
     const bool hasSel = ! model.selectedIds.empty();
-    for (auto* c : std::initializer_list<Component*> { &region, &fullBtn, &regionLbl }) c->setEnabled (hasSel);
+    region.setHint (targets.empty() ? "No pads" : hasSel ? "" : "Select a pad");
     killBtn.setEnabled (! targets.empty());
     if (targets.empty())
     {
@@ -687,8 +570,7 @@ void InspectorContent::syncFromModel()
         sourceBadge.set ("No pads", Badge::Grey);
         controlBadge.set ({}, Badge::Grey);
         sampleBox.setSelectedId (1, dontSendNotification);
-        region.setData (nullptr, 0, 1);
-        updateTrimLabels (nullptr);
+        showRegion (nullptr);
     }
     else
     {
@@ -714,8 +596,7 @@ void InspectorContent::syncFromModel()
         sampleBox.setSelectedId (sameSample && s != nullptr ? s->id + 1 : 1, dontSendNotification);
         // Region: the primary pad's waveform (one pad, or the selection's main one)
         Pad* regionPad = pad != nullptr ? pad : model.selectedPad();
-        if (! hasSel || regionPad == nullptr) { region.setData (nullptr, 0, 1); updateTrimLabels (nullptr); }
-        else { region.setData (model.getSample (regionPad->sampleId), regionPad->trimStart, regionPad->trimEnd); updateTrimLabels (regionPad); }
+        showRegion (hasSel ? regionPad : nullptr);
         float vmax = -60.0f;
         for (auto* p : targets) vmax = std::max (vmax, p->volumeDb);
         volSlider.setValue (vmax, dontSendNotification);
@@ -956,7 +837,7 @@ void InspectorContent::resized()
     cards.clear();
     separators.clear();
     // compact metrics (owner request: as much as possible fits without scrolling)
-    constexpr int cardGap = 6, cardPad = 8, btnH = 24, btnGap = 5, bigBtnH = 26, rowH = 24, regionH = 26;
+    constexpr int cardGap = 6, cardPad = 8, btnH = 24, btnGap = 5, bigBtnH = 26, rowH = 24;
     int y = cardGap;
     const int x0 = 8, cw = W - 16, ix = x0 + 10, iw = cw - 20;
     auto sep = [&] { y += 6; separators.push_back (y); y += 5; };
@@ -993,15 +874,8 @@ void InspectorContent::resized()
         y += btnH;
     }
     sep();
-    regionLbl.setBounds (ix, y, iw - 50, 18);
-    fullBtn.setBounds (ix + iw - 40, y, 40, 18);
-    y += 21;
-    region.setBounds (ix, y, iw, regionH);
-    y += regionH + 3;
-    inLbl.setBounds (ix, y, iw / 3 + 10, 12);
-    durLbl.setBounds (ix + iw / 3, y, iw / 3, 12);
-    outLbl.setBounds (ix + iw - iw / 3 - 10, y, iw / 3 + 10, 12);
-    y += 12;
+    region.setBounds (ix, y, iw, ixi::ui::RegionSection::kHeight);
+    y += ixi::ui::RegionSection::kHeight;
     sep();
     volLbl.setBounds (ix, y, 32, 20);
     volValue.setBounds (ix + iw - 56, y, 56, 20);

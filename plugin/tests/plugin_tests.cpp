@@ -42,6 +42,13 @@ static int sessIdx (lauki::Model& m, const String& key)   // index in the Sessio
     return -1;
 }
 
+template <typename T> static T* findComp (Component& c)   // the first component of a type, in depth
+{
+    if (auto* x = dynamic_cast<T*> (&c)) return x;
+    for (auto* ch : c.getChildren()) if (auto* r = findComp<T> (*ch)) return r;
+    return nullptr;
+}
+
 struct Runner : private Timer
 {
     File dir, shots;
@@ -56,7 +63,7 @@ struct Runner : private Timer
     File sessDir, sessFile, longWav;
     int libBefore = 0, dropPad = -1, loopPad = -1, rounds = 0;
     Array<float> levels;
-    struct ToastCatcher : lauki::Model::Listener { String last; void toast (const String& t) override { last = t; } } toasts;
+    struct ToastCatcher : lauki::Model::Listener { String last; bool error = false; void toast (const String& t, bool e) override { last = t; error = e; } } toasts;
 
     float render (int blocks, LaukiProcessor& p)
     {
@@ -949,6 +956,31 @@ struct Runner : private Timer
                                     check (std::abs (m.recGainDb() - 3.37f) < 1e-4f, "SAMPLING Gain is not rounded when applied");
                                     m.setRecGainDb (lauki::kRecGainDefaultDb[(int) m.recSource()]);
                                 }
+                                {   // Region says why it is off (guide §3)
+                                    auto* rs = findComp<ixi::ui::RegionSection> (*ic);
+                                    const auto sel = m.selectedIds; const int prim = m.selectedPadId;
+                                    m.setSelection ({}, -1);
+                                    const bool none = rs != nullptr && rs->editor.getHint() == "Select a pad";
+                                    snapshot ("editor_region_hint.png");
+                                    m.setSelection ({ m.pads[7].id }, m.pads[7].id);
+                                    check (none && rs->editor.getHint().isEmpty(), "Region says \"Select a pad\" when none is selected");
+                                    m.pads[7].trimStart = 0.3f; m.padsChanged ({ m.pads[7].id });
+                                    rs->editor.reset();
+                                    check (m.pads[7].trimStart == 0.0f && m.pads[7].trimEnd == 1.0f, "Region reset: the whole sample again");
+                                    m.setSelection (sel, prim);
+                                }
+                                {   // errors in red (guide §3), and a normal message does not cover one at once
+                                    m.addListener (&toasts);
+                                    auto& toast = findComp<lauki::ArenaComponent> (*ed)->getToast();
+                                    m.importAudioFiles ({ dir.getChildFile ("not there.wav") });
+                                    const bool red = toasts.error && toast.isError();
+                                    m.notifyToast ("Something normal.");
+                                    check (red && ! toasts.error && toast.isError() && toast.text.startsWith ("No valid audio"),
+                                           "an error is red and stays when a normal message comes");
+                                    m.loadSessionFiles ({ wavA });
+                                    check (toasts.error && toasts.last.contains ("Not Lauki sessions"), "a file that is not a session: an error (" + toasts.last + ")");
+                                    m.removeListener (&toasts);
+                                }
                                 MemoryBlock mb; proc->getStateInformation (mb);
                                 LaukiProcessor p5; p5.setStateInformation (mb.getData(), (int) mb.getSize());
                                 const String js = JSON::toString (m.toSessionJson());
@@ -1078,7 +1110,7 @@ struct Runner : private Timer
                            "a removed preset stays removed after save / restore");
                     // with nothing loaded, the toast says so
                     LaukiProcessor empty;
-                    struct T : lauki::Model::Listener { String last; void toast (const String& t) override { last = t; } } t2;
+                    struct T : lauki::Model::Listener { String last; bool error = false; void toast (const String& t, bool e) override { last = t; error = e; } } t2;
                     empty.model.addListener (&t2);
                     empty.model.applySession (0);
                     check (t2.last.contains ("Load a sample to hear it"), "a preset with no samples loaded says so: " + t2.last);

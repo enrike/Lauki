@@ -502,7 +502,7 @@ void LaukiEditor::saveSession()
     {
         if (safe == nullptr) return;
         safe->proc.model.notifySessions();
-        safe->proc.model.notifyToast (msg);
+        safe->proc.model.notifyToast (msg, safe->proc.model.sessionStore.messageIsError);
     });
 }
 
@@ -513,8 +513,9 @@ void LaukiEditor::loadSession()
     {
         if (safe == nullptr) return;
         auto& m = safe->proc.model;
+        const bool isError = m.sessionStore.messageIsError;   // before applySession changes it
         if (index >= 0) m.applySession (index);   // the first imported one is applied (its own toast says what it loaded)
         m.notifySessions();
-        if (index < 0 || ! msg.startsWith ("Imported 1 session.") || msg.contains ("Not Lauki")) m.notifyToast (msg);
+        if (index < 0 || ! msg.startsWith ("Imported 1 session.") || isError) m.notifyToast (msg, isError);
     });
 }

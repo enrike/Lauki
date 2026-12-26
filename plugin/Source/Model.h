@@ -112,7 +112,7 @@ public:
         virtual void selectionChanged() {}
         virtual void settingsChanged() {}
         virtual void sessionsChanged() {}
-        virtual void toast (const juce::String&) {}
+        virtual void toast (const juce::String&, bool /*isError*/) {}
         virtual void padFlash (int /*padId*/) {}
         virtual void recorderChanged() {}                              // started, waiting, stopped, settings
     };
@@ -253,12 +253,14 @@ public:
     void notifySettings() { listeners.call ([] (Listener& l) { l.settingsChanged(); }); }
     void notifyRecorder() { listeners.call ([] (Listener& l) { l.recorderChanged(); }); }
     void notifySelection() { listeners.call ([] (Listener& l) { l.selectionChanged(); }); }
-    void notifyToast (const juce::String& s)
+    /** isError: something could not be done or found; red and 5 s (guide §3). */
+    void notifyToast (const juce::String& s, bool isError = false)
     {
         // a load note (files refused as too long) rides on the next toast of that load
         const auto text = loadNote.isEmpty() ? s : s + juce::String::fromUTF8 (" \xc2\xb7 ") + loadNote;
+        const bool red = isError || loadNote.isNotEmpty();
         loadNote.clear();
-        listeners.call ([&text] (Listener& l) { l.toast (text); });
+        listeners.call ([&text, red] (Listener& l) { l.toast (text, red); });
     }
     juce::String loadNote;
     std::vector<std::pair<int, float>> volBase;   // setCardVolume: volumes when the move started

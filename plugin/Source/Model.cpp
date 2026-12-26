@@ -111,7 +111,7 @@ Model::Model (LaukiDSP& d, AudioProcessorValueTreeState& a) : dsp (d), apvts (a)
     {
         String err;
         if (applySessionJson (data, err, file)) return true;   // it toasts what it loaded (and what is missing)
-        notifyToast (err);
+        notifyToast (err, true);
         return false;
     };
     // the four presets (guide §5): in the menu from the first start, without samples
@@ -383,7 +383,7 @@ void Model::triggerPadAction (int id, bool forceStart)
     SampleItem* item = getSample (pad->sampleId);
     if (item == nullptr && pad->pending)
     {
-        notifyToast ("Missing sample \"" + pad->pending->name + "\": load it and it will link automatically.");
+        notifyToast ("Missing sample \"" + pad->pending->name + "\": load it and it will link automatically.", true);
         return;
     }
     // Just imported a sound: the next pad clicked takes it (even if it had another sample)
@@ -824,7 +824,7 @@ void Model::importAudioFiles (const Array<File>& filesIn, std::vector<int> toPad
 {
     Array<File> files;
     for (auto& f : filesIn) if (f.existsAsFile() && isAudioFile (f)) files.add (f);
-    if (files.isEmpty()) { notifyToast ("No valid audio files found."); return; }
+    if (files.isEmpty()) { notifyToast ("No valid audio files found.", true); return; }
     struct NaturalSort { static int compareElements (const File& a, const File& b) { return a.getFileName().compareNatural (b.getFileName()); } };
     NaturalSort sorter;
     files.sort (sorter);
@@ -903,7 +903,7 @@ void Model::onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, LoadK
     {
         const auto note = loadNote;
         loadNote.clear();
-        notifyToast (note);
+        notifyToast (note, true);
     }
 }
 
@@ -912,7 +912,7 @@ void Model::addLoadedFiles (std::vector<std::unique_ptr<SampleItem>> items, Load
     const bool userImport = kind != LoadKind::Restore;
     if (items.empty())
     {
-        if (userImport && loadNote.isEmpty()) notifyToast ("Could not decode any audio file.");   // else the note says why
+        if (userImport && loadNote.isEmpty()) notifyToast ("Could not decode any audio file.", true);   // else the note says why
         return;
     }
     std::vector<SampleItem*> added;
@@ -1268,7 +1268,7 @@ void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing
         msg << String::fromUTF8 (" \xc2\xb7 missing: ") << missingNames.joinIntoString (", ") << " (import them and they link automatically)";
     else if (missing > 0 && toLoad.isEmpty())
         msg << String::fromUTF8 (" \xc2\xb7 ") << missing << " pad" << (missing == 1 ? "" : "s") << " waiting for samples";
-    notifyToast (msg + ".");
+    notifyToast (msg + ".", ! missingNames.isEmpty());
 }
 
 bool Model::isSessionObject (const var& data)
@@ -1401,29 +1401,13 @@ void Model::resetToDefault()
 
 void Model::loadSessionFiles (const Array<File>& files)
 {
-    // as SessionStore::importWithDialog: only the chosen files; the first one becomes the current session
-    String firstKey;
-    StringArray skipped;
-    int count = 0;
-    for (auto& f : files)
-    {
-        const var data = f.hasFileExtension ("json") ? JSON::parse (f.loadFileAsString()) : var();
-        if (! sessionStore.isSessionObject (data)) { skipped.add (f.getFileName()); continue; }
-        const ScopedLock sl (sessionStore.lock);
-        sessionStore.sessions[f.getFileName()] = { f, data };
-        if (firstKey.isEmpty()) firstKey = f.getFileName();
-        ++count;
-    }
-    String msg = count == 0 ? String ("Nothing imported.") : "Imported " + String (count) + (count > 1 ? " sessions." : " session.");
-    if (! skipped.isEmpty()) msg << " Not Lauki sessions: " << skipped.joinIntoString (", ") << ".";
-    if (count > 0)
-    {
-        int index = 0;
-        for (auto& [key, e] : sessionStore.sessions) { if (key == firstKey) break; ++index; }
-        applySession (index);              // the first imported session is applied and selected
-    }
+    // only the files dropped; the first one becomes the current session
+    int index = -1;
+    const auto msg = sessionStore.importFiles (files, index);
+    const bool isError = sessionStore.messageIsError;
+    if (index >= 0) applySession (index);
     listeners.call ([] (Listener& l) { l.sessionsChanged(); });
-    if (count != 1 || ! skipped.isEmpty()) notifyToast (msg);
+    if (index < 0 || isError || ! msg.startsWith ("Imported 1 session.")) notifyToast (msg, isError);
 }
 
 // ---------------------------------------------------------------- SAMPLING card
@@ -1472,11 +1456,11 @@ void Model::startRecorder()
     if (src != RecSource::Output && recorder.numInputs() == 0)
     {
         const String msg ("No audio input: enable one in Options > Audio/MIDI Settings (in a plugin, give Lauki an input in the host)");
-        if (src != RecSource::InputPlusOutput) { notifyToast (msg + ", or record the Lauki output."); return; }
+        if (src != RecSource::InputPlusOutput) { notifyToast (msg + ", or record the Lauki output.", true); return; }
         notifyToast (msg + ": recording the Lauki output only.");
     }
     String error;
-    if (! recorder.start (nextRecordingFile(), error)) { notifyToast ("Cannot record: " + error); return; }
+    if (! recorder.start (nextRecordingFile(), error)) { notifyToast ("Cannot record: " + error, true); return; }
     notifyRecorder();
 }
 

@@ -24,6 +24,7 @@
 
 namespace lauki
 {
+using namespace ixi;   // PitchGrid.h: copied from ixi-juce-guide templates/, kept identical
 
 constexpr int MAX_PADS = 1024;        // possible pads (slots)
 constexpr int MAX_SAMPLES = 4096;     // samples in the library (slots)

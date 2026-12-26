@@ -70,7 +70,7 @@
 */
 #pragma once
 
-#include <juce_events/juce_events.h>
+#include <JuceHeader.h>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>

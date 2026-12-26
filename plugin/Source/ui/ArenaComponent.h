@@ -3,23 +3,10 @@
 
 #include "../Model.h"
 #include "LaukiLookAndFeel.h"
+#include "../ixi/ui/Toast.h"
 
 namespace lauki
 {
-
-class Toast : public juce::Component, private juce::Timer
-{
-public:
-    Toast() { setInterceptsMouseClicks (false, false); }
-    void show (const juce::String& msg);
-    void paint (juce::Graphics&) override;
-    std::function<void()> relayout;
-    juce::String text;
-private:
-    void timerCallback() override;
-    double shownAt = 0;
-    float alpha = 1;
-};
 
 class ArenaComponent : public juce::Component,
                        public juce::TooltipClient,
@@ -30,7 +17,8 @@ public:
     ~ArenaComponent() override;
 
     void tick();                        // animations (~15 Hz from the Editor)
-    void showToast (const juce::String& s);
+    void showToast (const juce::String& s, bool isError = false);
+    const ixi::Toast& getToast() const { return toastComp; }
 
     // move mode (M, Space, Move button)
     bool isMoveMode() const { return spaceHeld || moveToggle; }
@@ -63,7 +51,7 @@ private:
     void padsChanged (const std::vector<int>& ids) override;
     void selectionChanged() override { repaint(); }
     void settingsChanged() override { invalidateGrid(); }
-    void toast (const juce::String& s) override { showToast (s); }
+    void toast (const juce::String& s, bool isError) override { showToast (s, isError); }
     void padFlash (int id) override;
 
     struct Bounds { float w, h, left, right, top, bottom, cx, cy, halfW, halfH; };
@@ -121,7 +109,7 @@ private:
     std::unordered_map<int, double> flashes;            // id → time of the flash
     std::unordered_map<int, juce::Rectangle<int>> lastRects;
 
-    Toast toastComp;
+    ixi::Toast toastComp;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ArenaComponent)
 };

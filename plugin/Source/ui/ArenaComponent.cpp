@@ -4,7 +4,7 @@ namespace lauki
 {
 using namespace juce;
 
-static constexpr double FLASH_MS = 140, RING_MS = 420, TOAST_MS = 2400, TOAST_FADE_MS = 180;
+static constexpr double FLASH_MS = 140, RING_MS = 420;
 static const float half = FIXED_PAD_SIZE / 2.0f;
 
 // ---------------------------------------------------------------- colour from position (== getPadColorFromPosition)
@@ -28,59 +28,19 @@ Colour padColourFromPosition (float x, float y)
     return hslToColour (hue, 0.5f + 0.45f * r, 0.7f);
 }
 
-// ---------------------------------------------------------------- Toast
-void Toast::show (const String& msg)
-{
-    text = msg;
-    shownAt = Time::getMillisecondCounterHiRes();
-    alpha = 1;
-    if (relayout) relayout();
-    setVisible (true);
-    repaint();
-    startTimerHz (30);
-}
-
-void Toast::timerCallback()
-{
-    const double t = Time::getMillisecondCounterHiRes() - shownAt;
-    if (t < TOAST_MS) { if (getTimerInterval() != 100) startTimer (100); return; }
-    if (getTimerInterval() != 33) startTimer (33);
-    alpha = (float) jlimit (0.0, 1.0, 1.0 - (t - TOAST_MS) / TOAST_FADE_MS);
-    repaint();
-    if (alpha <= 0) { stopTimer(); setVisible (false); }
-}
-
-void Toast::paint (Graphics& g)
-{
-    g.setOpacity (alpha);
-    auto r = getLocalBounds().toFloat().reduced (0.5f);
-    g.setColour (Pal::dark.withMultipliedAlpha (alpha)); g.fillRoundedRectangle (r, 6.0f);
-    g.setColour (Pal::text2.withMultipliedAlpha (alpha)); g.drawRoundedRectangle (r, 6.0f, 1.0f);
-    g.setColour (Colours::white.withMultipliedAlpha (alpha));
-    g.setFont (uiFont (12.0f, true));
-    g.drawFittedText (text, getLocalBounds().reduced (14, 4), Justification::centredLeft, 3);
-}
-
 // ---------------------------------------------------------------- Arena
 ArenaComponent::ArenaComponent (Model& m) : model (m)
 {
     setOpaque (true);
     setWantsKeyboardFocus (false);
     addChildComponent (toastComp);
-    toastComp.relayout = [this]
-    {
-        const int w = jlimit (120, std::max (120, getWidth() - 32),
-                              (int) GlyphArrangement::getStringWidth (uiFont (12.0f, true), toastComp.text) + 30);
-        const int lines = w >= getWidth() - 32 ? 2 : 1;
-        const int h = 18 + 16 * lines;
-        toastComp.setBounds (getWidth() - 16 - w, getHeight() - 16 - h, w, h);
-    };
+    toastComp.relayout = [this] { toastComp.placeIn (getLocalBounds()); };
     model.addListener (this);
 }
 
 ArenaComponent::~ArenaComponent() { releaseHeld(); model.removeListener (this); }
 
-void ArenaComponent::showToast (const String& s) { toastComp.show (s); toastComp.toFront (false); }
+void ArenaComponent::showToast (const String& s, bool isError) { toastComp.show (s, isError); toastComp.toFront (false); }
 
 ArenaComponent::Bounds ArenaComponent::bounds() const
 {
@@ -221,8 +181,8 @@ void ArenaComponent::buildGrid()
     };
     if (gridMode == PitchGrid::Scale)
     {
-        for (int st = (int) std::ceil (gridPitchMin); st <= (int) std::floor (gridPitchMax); ++st)
-            if (inScale (st, gridScale)) gridLine (st, st % 12 == 0);
+        // the notes may lie between semitones (Pelog)
+        forEachScaleNote (gridScale, gridPitchMin, gridPitchMax, [&] (double st, bool isRoot) { gridLine (st, isRoot); });
     }
     else if (gridMode == PitchGrid::Harmonic)
     {

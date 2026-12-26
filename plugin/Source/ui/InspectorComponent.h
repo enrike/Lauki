@@ -5,34 +5,13 @@
 #include "../Model.h"
 #include "LaukiLookAndFeel.h"
 #include "../ixi/session/SessionRow.h"
+#include "../ixi/ui/RegionEditor.h"
 #include "ConfirmButton.h"
 
 namespace lauki
 {
 
 class ArenaComponent;
-
-// Sample region with waveform, Start/End handles and a draggable band
-class RegionEditor : public juce::Component, public juce::SettableTooltipClient
-{
-public:
-    void setData (const SampleItem* item, float ts, float te);
-    std::function<void (float, float)> onChange;
-    void paint (juce::Graphics&) override;
-    void mouseDown (const juce::MouseEvent&) override;
-    void mouseDrag (const juce::MouseEvent&) override;
-    void mouseMove (const juce::MouseEvent&) override;
-    void mouseDoubleClick (const juce::MouseEvent&) override;
-private:
-    std::array<float, NUM_PEAKS> peaks {};
-    bool hasPeaks = false;
-    float ts = 0, te = 1, startTs = 0, startTe = 1;
-    enum Mode { None, Start, End, Band } mode = None;
-    Mode hitTest (float x) const;
-    juce::Image cache;
-    int cacheKey = -1;
-    int sampleId = 0;
-};
 
 // SAMPLING card meter: the chosen source (one bar if mono), with the Start at level as a white mark
 class RecMeter : public juce::Component, public juce::SettableTooltipClient
@@ -98,7 +77,7 @@ private:
     void rebuildSessions();
     void applyToTargets (std::function<void (Pad&)> fn);
     void setParam (const char* id, float v);
-    void updateTrimLabels (const Pad* p);
+    void showRegion (const Pad* p);          // the waveform and region of this pad (nullptr: none)
 
     Model& model;
     juce::AudioProcessorValueTreeState& apvts;
@@ -111,14 +90,12 @@ private:
     juce::Slider gapSlider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::Label detLbl { {}, "Detune" }, detValue;
     juce::Slider detSlider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
-    juce::Label sampleLbl { {}, "Sample" }, regionLbl { {}, "Region (Start / End)" };
+    juce::Label sampleLbl { {}, "Sample" };
     juce::ComboBox sampleBox;
-    juce::TextButton fullBtn { "Full" };
     juce::TextButton loadBtn { "Load Sample(s)" };
     ConfirmButton deleteBtn { "delete", BtnStyle::SmallDanger }, clearBtn { "delete all", BtnStyle::SmallDanger };
     void updateSampleButtons();
-    RegionEditor region;
-    juce::Label inLbl, durLbl, outLbl;
+    ixi::ui::RegionSection region;
     juce::Label volLbl { {}, "Vol." }, volValue;
     juce::Slider volSlider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     struct ToggleRow { juce::Label name; Badge pill; SegToggle seg; ToggleRow (juce::Colour c) : seg (c) {} };

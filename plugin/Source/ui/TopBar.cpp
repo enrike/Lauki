@@ -140,7 +140,7 @@ void TopBar::toggleRecording()
     else
     {
         String err;
-        if (! proc.startRecording (lastRecFile, err)) { proc.model.notifyToast ("Recording failed: " + err); return; }
+        if (! proc.startRecording (lastRecFile, err)) { proc.model.notifyToast ("Recording failed: " + err, true); return; }
         proc.model.notifyToast ("Recording to " + lastRecFile.getFileName());
     }
     tick();
