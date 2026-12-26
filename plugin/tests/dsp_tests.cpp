@@ -164,6 +164,18 @@ int main (int argc, char** argv)
           }
           ok (good, std::string ("Gate ") + (gate ? "on" : "off") + ", Loop " + (loop ? "on" : "off") + (rev ? ", Reverse" : ""));
       } }
+    // a loop can start anywhere in its cycle (Play after Stop): in the region or in the gap, in both directions
+    for (int rev = 0; rev < 2; ++rev) for (float phase : { 0.0f, 0.3f, 0.8f })
+    {
+      std::vector<float> ramp ((size_t) iSR); for (int i = 0; i < iSR; ++i) ramp[(size_t) i] = (float) (0.1 + 0.5 * i / SR);
+      Rig r; r.sample (1, ramp, {}, SR); Rig::PadCfg c; c.loop = 1; c.rev = rev; c.gap = 1.0f; r.pad (0, c);   // 1 s of sound, 1 s of gap
+      r.dsp->pushCommand ({ Command::Trig, 0, 1, 1, phase }); r.render (L, R, iSR / 10);
+      const float ph = r.dsp->status.loopPhase[0];
+      const double at = phase * 2 + 0.1, want = at < 1 ? (0.1 + 0.5 * (rev ? 1 - at : at)) * kSqrtHalf : 0.0;
+      ok (ph > phase + 0.01 && ph < phase + 0.051 &&   // the status is up to 66 ms old
+           approx (L[(size_t) (iSR / 10 - 1)], want, 0.003) && maxJump (L, 0, iSR / 10) < 0.02,
+          "a loop starts at " + std::to_string (phase) + " of its cycle" + (rev ? ", reverse" : ""), std::to_string (ph));
+    }
     { // the playhead of a one-shot, for the pad
       Rig r; r.sample (1, dc (0.5f, iSR), {}, SR); Rig::PadCfg c; c.rev = 1; r.pad (0, c); r.trig (0); r.render (L, R, iSR / 2);
       ok (approx (r.dsp->status.shotPhase[0], 0.5, 0.06) && approx (r.dsp->status.loopDps[0], 1.0, 0.01), "status: where a one-shot is, and how fast", std::to_string (r.dsp->status.shotPhase[0])); }

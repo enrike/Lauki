@@ -84,6 +84,7 @@ struct Command
     int32_t slot = -1;
     int32_t arg = 0;   // Trig: force (0/1) · Stop: mask (1 loops, 2 one-shots)
     int32_t cseq = 0;  // sequence number of commands that change what sounds
+    float phase = 0;   // Trig of a loop: where in its cycle (region, then gap) it starts, 0..1
 };
 
 // Lock-free SPSC queue (message thread → audio thread)
@@ -149,7 +150,7 @@ public:
 private:
     void handle (const Command& m) noexcept;
     void midiEvent (uint8_t b0, uint8_t b1, uint8_t b2) noexcept;
-    void trigger (int slot, bool force, bool fromMidi) noexcept;
+    void trigger (int slot, bool force, bool fromMidi, float phase = 0.0f) noexcept;
     void registerActive (int slot) noexcept;
     void removeFromAct (int slot) noexcept;
     void releasePad (int slot) noexcept;        // what sounds of the pad fades out
@@ -161,7 +162,7 @@ private:
     void kill (int v) noexcept;
     int  allocVoice() noexcept;
     void region (int p, const SampleData& d, double& rs, double& re) const noexcept;
-    void startVoice (int slot, const SampleData* d, bool isLoop) noexcept;
+    void startVoice (int slot, const SampleData* d, bool isLoop, float phase) noexcept;
     void renderVoice (int v, float* outL, float* outR, int n, const Params& prm) noexcept;
     void publishStatus() noexcept;
 
@@ -175,6 +176,7 @@ private:
     std::array<float, MAX_VOICES> vRate {}, vGain {}, vPan {}, vAtt {}, vRel {}, vRelMul {}, vDk {};
     std::array<float, MAX_VOICES * 4> vM {};
     std::array<int8_t, MAX_VOICES> vDkDir {};
+    std::array<float, MAX_VOICES> vStart {};     // phase of the cycle a loop starts at
     std::array<float, MAX_VOICES> vRnd {};       // detune draw of this repetition, -1..1 (times the pad's detune)
     std::array<double, MAX_VOICES> vGapPos {};   // output samples into the silence between repetitions, <0 = not in it
     std::array<uint8_t, MAX_VOICES> vGapOn {};   // this repetition ends in a gap (fade out, no crossfade)

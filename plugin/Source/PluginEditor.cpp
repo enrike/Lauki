@@ -37,7 +37,7 @@ PLAYING
 - Drag across pads to play them in a sweep. It only starts sounds: a loop that is on stays on. A pad with GATE sounds while the pointer is on it.
 - Up to 64 pads sound at the same time: the next one stops the oldest.
 - The first time, Lauki comes with a sound on every pad. It is a sample like any other: load yours over it, or delete it.
-- Stop (the button in the top bar, or Space) silences everything and remembers the loops that were on; Play starts them again. A click on a pad always sounds, also after Stop. Esc never stops the sound.
+- Stop (the button in the top bar, or Space) silences everything and remembers the loops that were on; Play goes on with them, each from where it was. A click on a pad always sounds, also after Stop. Esc never stops the sound.
 - MIDI: note 36 plays pad 1, 37 pad 2... (like a click; a pad with GATE sounds until the note ends); CC 120/123 stops everything.
 
 PAD MENU (RIGHT-CLICK) AND COPYING SOUNDS

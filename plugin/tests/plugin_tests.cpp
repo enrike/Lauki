@@ -1487,6 +1487,32 @@ struct Runner : private Timer
                     check (on == 40, "40 pads loop at once (before, 12): " + String (on));
                     m.stopAll(); render (10, *proc);
 
+                    // 40 loops started one after another; Stop and Play: as spread as they were, not all on the same instant
+                    {
+                        const auto before = m.pads;
+                        for (int id : many) { auto* p = m.getPad (id); p->x = 0; p->y = 0; p->trimStart = 0; p->trimEnd = 1; }
+                        m.padsChanged (many);
+                        auto peak = [&] { float mx = 0; for (int b = 0; b < 20; ++b) { proc->processBlock (buf, midi); mx = std::max (mx, buf.getMagnitude (0, buf.getNumSamples())); } return mx; };
+                        for (int id : many) m.triggerPadAction (id, true);
+                        const float together = peak();
+                        for (size_t i = 0; i < many.size(); ++i) m.setPlayPhaseForTest (many[i], std::fmod ((float) i * 0.618034f, 1.0f));
+                        m.togglePlay(); render (10, *proc);
+                        const bool stopped = ! m.isPlaying();
+                        m.togglePlay();
+                        const float spread = peak();
+                        bool places = true;
+                        for (size_t i = 0; i < many.size(); ++i)
+                        {
+                            const float want = std::fmod ((float) i * 0.618034f + 20.0f * 512.0f / 48000.0f, 1.0f);
+                            const float d = std::abs (proc->dsp.status.loopPhase[(size_t) m.getPad (many[i])->slot].load() - want);
+                            places &= std::min (d, 1.0f - d) < 0.05f;
+                        }
+                        check (stopped && places, "Play after Stop: each of the 40 loops goes on from where it was");
+                        check (spread < together * 0.6f, "...so they do not add up on the same instant: peak " + String (spread, 3) + ", all together " + String (together, 3));
+                        m.stopAll(); render (10, *proc);
+                        for (int id : many) for (auto& b : before) if (b.id == id) { auto* p = m.getPad (id); p->x = b.x; p->y = b.y; p->trimStart = b.trimStart; p->trimEnd = b.trimEnd; }
+                        m.padsChanged (many);
+                    }
                     // the playhead, in every mode: x of the red line over the pad
                     auto redAt = [&] (const lauki::Pad& p, int w) -> int
                     {

@@ -115,7 +115,7 @@ void LaukiDSP::handle (const Command& m) noexcept
     if (m.cseq) cseq = m.cseq;
     switch (m.type)
     {
-        case Command::Trig:    trigger (m.slot, m.arg != 0, false); break;
+        case Command::Trig:    trigger (m.slot, m.arg != 0, false, m.phase); break;
         case Command::Stop:    stopPad (m.slot, m.arg); break;
         case Command::StopAll: stopAll(); break;
         case Command::PadDel:
@@ -152,7 +152,7 @@ void LaukiDSP::midiEvent (uint8_t b0, uint8_t b1, uint8_t b2) noexcept
 }
 
 // ------------------------------------------------------------------ trigger
-void LaukiDSP::trigger (int slot, bool force, bool fromMidi) noexcept
+void LaukiDSP::trigger (int slot, bool force, bool fromMidi, float phase) noexcept
 {
     if (slot < 0 || slot >= MAX_PADS || ! pads.used[slot].load (relaxed)) return;
     const int sid = pads.smp[slot].load (relaxed);
@@ -167,7 +167,7 @@ void LaukiDSP::trigger (int slot, bool force, bool fromMidi) noexcept
     releasePad (slot);
     if (stops) { removeFromAct (slot); return; }
     registerActive (slot);
-    startVoice (slot, d, isLoop);
+    startVoice (slot, d, isLoop, isLoop ? phase : 0.0f);
 
     if (fromMidi)   // the pad flashes (and rings) for loops too (owner request; the web worklet only for one-shots)
     {
@@ -289,7 +289,7 @@ float LaukiDSP::nextRandom() noexcept   // xorshift32
     return (float) ((double) rng / 2147483648.0 - 1.0);
 }
 
-void LaukiDSP::startVoice (int slot, const SampleData* d, bool isLoop) noexcept
+void LaukiDSP::startVoice (int slot, const SampleData* d, bool isLoop, float phase) noexcept
 {
     const int v = allocVoice();
     double rs, re;
@@ -302,6 +302,7 @@ void LaukiDSP::startVoice (int slot, const SampleData* d, bool isLoop) noexcept
     vDk[v] = 1; vDkDir[v] = 0;
     vGapPos[v] = -1; vGapOn[v] = 0;
     vRnd[v] = nextRandom();
+    vStart[v] = std::clamp (phase, 0.0f, 0.9999f);
 }
 
 // ------------------------------------------------------------------ voice render
@@ -353,6 +354,12 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
             panMatrix (panT, stereo, m4);
             for (int k = 0; k < 4; ++k) vM[mi + k] = m4[k];
             vGapOn[v] = gapN > 0;
+            if (vStart[v] > 0 && rateT > 0)   // a loop that goes on from where it was
+            {
+                const double regionN = L / rateT, at = vStart[v] * (regionN + gapN);
+                if (at < regionN) vPos[v] = head0 + dir * at * rateT;
+                else vGapPos[v] = at - regionN;
+            }
         }
 
         // One-pole at the end of the chunk, linear interpolation inside

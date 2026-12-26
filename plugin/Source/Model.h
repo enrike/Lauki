@@ -195,7 +195,7 @@ public:
     void setPlayPhaseForTest (int id, float phase, float frac = 1.0f);
 
     // ---- actions (== the HTML's functions) ----
-    void triggerPadAction (int id, bool forceStart = false);
+    void triggerPadAction (int id, bool forceStart = false, float loopPhase = 0.0f);   // loopPhase: where in its cycle a loop starts
     void stopLoop (int id);
     void stopVoice (int id);
     void stopAll();
@@ -307,7 +307,7 @@ private:
     Pad& createPad (const juce::String& name, float x, float y);
     int allocSlot();
     void freeSlot (int s);
-    void sendCmd (Command::Type t, int slot, int arg);
+    void sendCmd (Command::Type t, int slot, int arg, float phase = 0.0f);
     enum class LoadKind { Restore, User, Recording, RecordingIntoPad };
     void loadFilesAsync (juce::Array<juce::File> files, LoadKind kind, std::vector<int> toPads = {});
     // The sound inside the app (guide §4): in the library and on the pads the first time, a sample like any other after that.
@@ -322,7 +322,8 @@ private:
     void restorePads (const juce::var& padsVar, int selectedIndex, bool loadMissing = true,
                       const juce::File& sessionFile = {}, const juce::var& librarySamples = {});
     void copyPad (int srcId, const std::vector<int>& targetIds, bool all);
-    std::vector<int> stoppedLoops;                // pads whose loops Stop silenced: Play starts them again
+    struct StoppedLoop { int id; float phase; };
+    std::vector<StoppedLoop> stoppedLoops;        // loops that Stop silenced, and where they were: Play goes on from there
     int imageJobs = 0, imageRequest = 0;
     void setImage (const ixi::BackImage::Picture&);
     juce::var imageToJson() const;

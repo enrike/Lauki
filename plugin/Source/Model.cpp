@@ -110,7 +110,7 @@ Model::Model (LaukiDSP& d, AudioProcessorValueTreeState& a) : dsp (d), apvts (a)
     {
         for (auto& p : pads) { p.sampleId = item->id; p.name = item->name.substring (0, 20); }
         lastSelectedSampleId = item->id;
-        stoppedLoops = { selectedPadId };   // so that Play sounds too, not only a click
+        stoppedLoops = { { selectedPadId, 0.0f } };   // so that Play sounds too, not only a click
         syncPads();
     }
     sessionStore.looksValid = [] (const var& v) { const auto* arr = v["pads"].getArray(); return arr != nullptr && ! arr->isEmpty(); };
@@ -296,9 +296,9 @@ void Model::syncPads()
     listeners.call ([] (Listener& l) { l.padsStructureChanged(); });
 }
 
-void Model::sendCmd (Command::Type t, int slot, int arg)
+void Model::sendCmd (Command::Type t, int slot, int arg, float phase)
 {
-    Command c { t, slot, arg, cseqSent + 1 };
+    Command c { t, slot, arg, cseqSent + 1, phase };
     if (dsp.pushCommand (c)) ++cseqSent;
 }
 
@@ -395,7 +395,7 @@ void Model::timerCallback()
 }
 
 // ---------------------------------------------------------------- actions
-void Model::triggerPadAction (int id, bool forceStart)
+void Model::triggerPadAction (int id, bool forceStart, float loopPhase)
 {
     Pad* pad = getPad (id);
     if (pad == nullptr) return;
@@ -445,8 +445,8 @@ void Model::triggerPadAction (int id, bool forceStart)
         return;
     }
     padChanged (*pad);
-    sendCmd (Command::Trig, pad->slot, 1);
-    if (pad->loop) activeLoops[id] = { 0.0f, 0.0f, Time::getMillisecondCounterHiRes() };
+    sendCmd (Command::Trig, pad->slot, 1, loopPhase);
+    if (pad->loop) activeLoops[id] = { loopPhase, 0.0f, Time::getMillisecondCounterHiRes() };
     else activeVoices[id] = { 0.0f, 0.0f, Time::getMillisecondCounterHiRes() };
     listeners.call ([id] (Listener& l) { l.padFlash (id); });   // flash + ring whenever a pad starts, loops too
     padsChanged ({ id });
@@ -481,17 +481,18 @@ void Model::togglePlay()
     if (isPlaying())
     {
         // with only one-shots sounding, the loops of the last time stay remembered
-        std::vector<int> loopsOn;
-        for (auto& p : pads) if (isPadLooping (p.id) && ! p.gate) loopsOn.push_back (p.id);
+        std::vector<StoppedLoop> loopsOn;
+        for (auto& p : pads) if (isPadLooping (p.id) && ! p.gate) loopsOn.push_back ({ p.id, (float) cyclePhase (activeLoops[p.id]) });
         if (! loopsOn.empty()) stoppedLoops = std::move (loopsOn);
         stopAll();
         return;
     }
-    std::vector<int> ids;                 // a pad may have been deleted, left without sound or taken out of Loop since then
-    for (int id : stoppedLoops)
-        if (auto* p = getPad (id); p != nullptr && p->loop && getSample (p->sampleId) != nullptr) ids.push_back (id);
-    if (ids.empty()) { notifyToast ("Nothing to play again: click a pad. Stop remembers the loops that are on."); return; }
-    for (int id : ids) triggerPadAction (id, true);
+    std::vector<StoppedLoop> again;       // a pad may have been deleted, left without sound or taken out of Loop since then
+    for (auto& l : stoppedLoops)
+        if (auto* p = getPad (l.id); p != nullptr && p->loop && getSample (p->sampleId) != nullptr) again.push_back (l);
+    if (again.empty()) { notifyToast ("Nothing to play again: click a pad. Stop remembers the loops that are on."); return; }
+    // each from where it was, not all from their beginning: many at once on the same instant add up and saturate
+    for (auto& l : again) triggerPadAction (l.id, true, l.phase);
 }
 
 void Model::selectPad (int id)
