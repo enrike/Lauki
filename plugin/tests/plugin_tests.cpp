@@ -60,7 +60,7 @@ struct Runner : private Timer
     File wavA, wavB, rec, recDir;
     MemoryBlock state;
     std::function<void()> onDone;
-    File sessDir, sessFile, longWav;
+    File sessDir, sessFile, longWav, imageFile;
     int libBefore = 0, dropPad = -1, loopPad = -1, rounds = 0;
     Array<float> levels;
     struct ToastCatcher : lauki::Model::Listener { String last; bool error = false; void toast (const String& t, bool e) override { last = t; error = e; } } toasts;
@@ -1149,6 +1149,85 @@ struct Runner : private Timer
                     }
                     else check (false, "Kill Pad button found");
                 }
+                {   // Background image (guide §3): dropped on the window, also over a pad
+                    Image im (Image::RGB, 400, 200, true, SoftwareImageType());   // left half red, right half blue
+                    { Graphics g (im); g.fillAll (Colours::red); g.setColour (Colours::blue); g.fillRect (200, 0, 200, 200); }
+                    imageFile = dir.getChildFile ("Score.PNG");
+                    { FileOutputStream os (imageFile); os.setPosition (0); os.truncate(); PNGImageFormat().writeImageToStream (im, os); }
+                    if (m.pads.empty()) m.addNewPad();
+                    m.removeFieldImage();
+                    libBefore = (int) m.library.size();
+                    m.addListener (&toasts);
+                    auto* ed = dynamic_cast<LaukiEditor*> (editor.get());
+                    ed->setSize (1280, 950);
+                    check (ed->isInterestedInFileDrag ({ imageFile.getFullPathName() }), "an image can be dropped");
+                    ed->filesDropped ({ imageFile.getFullPathName() }, 400, 400);
+                }
+                ++step; return;
+            }
+            case 24:
+            {
+                if (! waitFor (m.fieldImage.image.isValid(), "image read")) return;
+                auto& ic = *findComp<lauki::InspectorContent> (*editor);
+                auto& arena = *findComp<lauki::ArenaComponent> (*editor);
+                check (m.fieldImage.name == "Score.PNG" && (int) m.library.size() == libBefore, "a dropped image is the background, not a sound");
+                check (std::abs (m.fieldImage.amount - 0.35f) < 0.001f && ! m.fieldImage.crop, "35 %, Stretch");
+                check (ic.idealHeight() <= ic.getParentHeight() + 60, "the panel with an image: " + String (ic.idealHeight()) + " px");
+                snapshot ("editor_image.png");
+                m.setImageAmount (1.0f);
+                check (m.isFieldDark(), "a dark image: white guides");
+                snapshot ("editor_image_dark.png");
+                m.guidesVisible = false; m.notifySettings();
+                auto at = [&arena] (float x, float y)
+                {
+                    const auto shot = arena.createComponentSnapshot (arena.getLocalBounds(), true, 1.0f);
+                    return shot.getPixelAt ((int) (x * (float) shot.getWidth()), (int) (y * (float) shot.getHeight()));
+                };
+                auto isRed = [] (Colour c) { return c.getRed() > 200 && c.getBlue() < 60; };
+                auto isBlue = [] (Colour c) { return c.getBlue() > 200 && c.getRed() < 60; };
+                check (isRed (at (0.004f, 0.004f)) && isRed (at (0.49f, 0.996f)) && isBlue (at (0.51f, 0.004f)), "Stretch: the whole image, corner to corner; G does not hide it");
+                m.setImageCrop (true);
+                check (isRed (at (0.004f, 0.004f)) && isBlue (at (0.996f, 0.996f)), "Crop: fills the field");
+                m.setImageAmount (0.0f);
+                check (at (0.004f, 0.004f) == m.background, "Amount 0: only the colour");
+                m.setImageAmount (0.5f);
+                m.guidesVisible = true; m.notifySettings();
+                // sessions and the plugin state link it, like the samples: no image data
+                const auto js = m.toSessionJson();
+                check (js["global"]["image"]["path"].toString() == imageFile.getFullPathName() && ! js["global"]["image"].hasProperty ("data"), "the session links the image");
+                sessFile = dir.getChildFile ("with image.json");
+                sessFile.replaceWithText (JSON::toString (js));
+                proc->getStateInformation (state);
+                proc2 = std::make_unique<LaukiProcessor>();
+                proc2->setStateInformation (state.getData(), (int) state.getSize());
+                auto bad = dir.getChildFile ("bad.jpg");
+                bad.replaceWithText ("this is not a picture");
+                m.loadFieldImage (bad);
+                ++step; return;
+            }
+            case 25:
+            {
+                auto& m2 = proc2->model;
+                if (! waitFor (! m.isLoadingImage() && m2.fieldImage.image.isValid(), "image back from the plugin state")) return;
+                check (toasts.last.contains ("Could not read \"bad.jpg\"") && toasts.error && m.fieldImage.name == "Score.PNG", "a bad image file: an error, and the image stays");
+                check (m2.fieldImage.crop && std::abs (m2.fieldImage.amount - 0.5f) < 0.001f, "plugin state: the image, Amount and Fit");
+                m2.applySession (sessIdx (m2, "1 Calm.json"));
+                check (m2.hasFieldImage(), "a preset keeps the user's image");
+                m2.resetToDefault();
+                check (! m2.hasFieldImage(), "reset to default removes it");
+                // the file is gone: the plain colour, an error, and the link stays in the session
+                imageFile.deleteFile();
+                m.removeFieldImage();
+                m.loadSessionFiles ({ sessFile });
+                check (toasts.error && toasts.last.contains ("background image not found: Score.PNG") && m.hasFieldImage() && ! m.fieldImage.image.isValid()
+                           && m.toSessionJson()["global"]["image"]["path"].toString() == imageFile.getFullPathName(), "image not found: an error, and the link stays: " + toasts.last);
+                m.newSession();
+                check (! m.hasFieldImage(), "new session removes it");
+                m.removeListener (&toasts);
+                step = 40; return;
+            }
+            case 40:
+            {
                 editor.reset();
                 proc2.reset();
                 proc.reset();

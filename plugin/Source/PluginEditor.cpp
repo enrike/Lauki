@@ -109,6 +109,7 @@ SESSIONS, SETTINGS, TOP BAR
 - Standalone app: Options only has the audio and MIDI settings; use Session to save and load.
 - The plugin state saved by your DAW includes the pads and the paths of the samples, which are reloaded automatically.
 - Pitch Range sets the pitch at the bottom and top edges (-36 to +36 st; double-click to reset to +/-12). Grid sets what a dragged pad sticks to (pitch only, never pan): Off = free, Cents = the tick marks on the left, Scale = the notes of the chosen scale, Harmonic = the harmonic series (h1, h2, h3...) of the lowest pitch of the range. With Scale and Harmonic every pad also plays on the grid, wherever it is (the scale's root is each sample's own pitch, 0 st). Background changes the arena colour and Guides (G) shows or hides the grid, the ruler and the axis labels.
+- Image puts a picture of yours (PNG or JPG) behind the field: a score, a graphic score, a map or a photo to play over. Load Image chooses it, or drop the file on the window; the x removes it. It is only seen: it never changes the sound, and G does not hide it. Amount is how much of it is seen over the background colour (double-click: 35 %). Fit: Stretch shows the whole image, and each pad stays on the same point of it when the window changes size; Crop fills the field and keeps its proportions. Sessions link the image, like the samples: keep the file, or put it next to the .json.
 - Loop crossfade smooths the jump at the loop point (5 ms). Pad animation off saves CPU on slow computers (looping pads keep their green border).
 - Top bar: the ixi logo opens www.ixi-audio.net; activity badge; L/R meters in dBFS with peak values (red above 0 dB, click to reset); master Vol; Rec WAV records the master output (24-bit stereo) to Music/Lauki until you press Stop Rec (if no audio arrived, nothing is saved). Full Screen (V or F11) leaves only the arena, for playing live or projecting; Esc, V or F11 bring the bar and the panel back (the first Esc does not stop the sound), and an Exit Full Screen button appears when the pointer is near the top. In a plugin the arena fills the plugin window.
 
@@ -189,6 +190,7 @@ LaukiEditor::LaukiEditor (LaukiProcessor& p)
     auto& c = inspector.content;
     c.onToggleGuides = [this] { toggleGuides(); };
     c.onLoadSamples = [this] { chooseSamples(); };
+    c.onLoadImage = [this] { chooseImage(); };
     c.onSaveSession = [this] { saveSession(); };
     c.onLoadSession = [this] { loadSession(); };
 
@@ -257,7 +259,7 @@ void LaukiEditor::paintOverChildren (Graphics& g)
     g.fillAll (Colour (0xe6e5e7eb));
     g.setColour (Colour (0xff1b1d26));
     g.setFont (uiFont (18.0f));
-    g.drawText ("Drop audio files or .json sessions", getLocalBounds(), Justification::centred);
+    g.drawText (draggingImage ? "Drop the image: the background of the field" : "Drop audio files, .json sessions or an image", getLocalBounds(), Justification::centred);
 }
 
 void LaukiEditor::resized()
@@ -417,8 +419,16 @@ void LaukiEditor::releaseSpace (bool mayBeTap)
 }
 
 // ---------------------------------------------------------------- files
+Array<File> LaukiEditor::imagesIn (const StringArray& paths)
+{
+    Array<File> images;
+    for (auto& p : paths) if (File (p).hasFileExtension (ixi::BackImage::kExtensions) && ! File (p).isDirectory()) images.add (File (p));
+    return images;
+}
+
 bool LaukiEditor::isInterestedInFileDrag (const StringArray& files)
 {
+    if (! imagesIn (files).isEmpty()) return true;
     for (auto& f : files)
         if (File (f).hasFileExtension ("json;wav;mp3;ogg;flac;aiff;aif;m4a;aac;opus;webm") || File (f).isDirectory()) return true;
     return false;
@@ -429,7 +439,8 @@ void LaukiEditor::updateFileDropTargets (const StringArray& files, int x, int y)
     // audio files over a pad: that pad gets the first one, or the whole selection when the pad is selected
     std::vector<int> ids;
     bool hasAudio = false;
-    for (auto& f : files) hasAudio |= File (f).hasFileExtension ("wav;mp3;ogg;flac;aiff;aif;m4a;aac;opus;webm");
+    if (imagesIn (files).isEmpty())   // an image is the background, also over a pad
+        for (auto& f : files) hasAudio |= File (f).hasFileExtension ("wav;mp3;ogg;flac;aiff;aif;m4a;aac;opus;webm");
     const int id = hasAudio ? arena.padIdAt (arena.getLocalPoint (this, Point<int> (x, y)).toFloat()) : -1;
     if (id >= 0) ids = proc.model.soundTargets (id);
     if (ids == dropTargets) return;
@@ -466,10 +477,13 @@ void LaukiEditor::filesDropped (const StringArray& paths, int x, int y)
     for (auto& p : paths)
     {
         File f (p);
+        if (f.hasFileExtension (ixi::BackImage::kExtensions) && ! f.isDirectory()) continue;
         if (f.isDirectory()) files.addArray (f.findChildFiles (File::findFiles, false));
         else files.add (f);
     }
-    openFiles (files, toPads);
+    if (! files.isEmpty()) openFiles (files, toPads);
+    // after a session dropped with it, which brings its own image or none
+    if (const auto images = imagesIn (paths); ! images.isEmpty()) proc.model.loadFieldImage (images.getFirst());
 }
 
 void LaukiEditor::openFiles (const Array<File>& files, std::vector<int> toPads)
@@ -491,6 +505,16 @@ void LaukiEditor::chooseSamples()
                           {
                               if (safe != nullptr && ! fc.getResults().isEmpty()) safe->proc.model.importAudioFiles (fc.getResults());
                           });
+}
+
+void LaukiEditor::chooseImage()
+{
+    chooser = std::make_unique<FileChooser> ("Load Image", File::getSpecialLocation (File::userPicturesDirectory), ixi::BackImage::kPatterns);
+    SafePointer<LaukiEditor> safe (this);
+    chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [safe] (const FileChooser& fc)
+    {
+        if (safe != nullptr && fc.getResult() != File()) safe->proc.model.loadFieldImage (fc.getResult());
+    });
 }
 
 void LaukiEditor::saveSession()

@@ -81,6 +81,7 @@ private:
     PitchGrid gridMode = PitchGrid::Off;
     int gridScale = -1;
     juce::Colour gridBg;
+    ixi::BackImage::Scaled scaledImage;   // the user's image at the field's size
     bool gridGuides = true;
 
     // interaction

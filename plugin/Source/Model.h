@@ -12,6 +12,7 @@
 
 #include "dsp/LaukiDSP.h"
 #include "SampleRecorder.h"
+#include "ixi/look/BackImage.h"
 #include "ixi/session/SessionStore.h"   // the common session code (ixi-juce-guide §5), copied unchanged
 
 namespace lauki
@@ -130,6 +131,27 @@ public:
     // Cards that fold (ixi-juce-guide §3): SAMPLING, SESSIONS, SETTINGS. Plugin state only, not the session files.
     bool foldSampling = true, foldSessions = true, foldSettings = false;
     juce::Colour background { 0xffffffff };
+
+    // The user's image behind the field (guide §3, as SpinDrum): linked in the session, never copied; it does not touch the sound
+    struct FieldImage
+    {
+        juce::String name, path;             // linked, like the samples; the path stays when the file is not there
+        juce::String data;                   // a copy inside the session (data URL; the web apps write it): no path
+        juce::String id;                     // which picture it is (link and date of the file, or hash of the copy); empty = no image
+        float amount = ixi::BackImage::kDefaultAmount;
+        bool crop = false;                   // false: Stretch
+        juce::Image image;                   // invalid while it is read, or not found
+        float brightness = 1.0f, cover = 1.0f;
+    };
+    FieldImage fieldImage;
+    bool hasFieldImage() const { return fieldImage.id.isNotEmpty(); }
+    bool isLoadingImage() const { return imageJobs > 0; }
+    void loadFieldImage (const juce::File&);
+    void removeFieldImage();
+    void setImageAmount (float amount)       { fieldImage.amount = juce::jlimit (0.0f, 1.0f, amount); notifySettings(); }
+    void setImageCrop (bool crop)            { fieldImage.crop = crop; notifySettings(); }
+    /** The field reads as dark (colour and image together): white ink on it. */
+    bool isFieldDark() const;
 
     Pad* getPad (int id);
     int padIndex (int id) const;          // 1-based (as in the UI), 0 = does not exist
@@ -282,6 +304,12 @@ private:
     SampleItem* findSampleForRef (const SampleRef& ref);
     void restorePads (const juce::var& padsVar, int selectedIndex, bool loadMissing = true,
                       const juce::File& sessionFile = {}, const juce::var& librarySamples = {});
+    int imageJobs = 0, imageRequest = 0;
+    void setImage (const ixi::BackImage::Picture&);
+    juce::var imageToJson() const;
+    void imageFromJson (const juce::var&, const juce::File& sessionFile);
+    juce::String missingImage;                    // the last session's image was not found: its name
+    void readImage (std::function<ixi::BackImage::Picture()> read, std::function<void (ixi::BackImage::Picture)> done);
     static juce::File resolveSampleFile (const SampleRef& ref, const juce::File& sessionFile);
 
     LaukiDSP& dsp;

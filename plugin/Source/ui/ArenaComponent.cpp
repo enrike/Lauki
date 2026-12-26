@@ -140,7 +140,13 @@ void ArenaComponent::buildGrid()
     Graphics g (gridImage);
     g.addTransform (AffineTransform::scale (scale));
     g.fillAll (model.background);
+    const auto& im = model.fieldImage;
+    ixi::BackImage::draw (g, getLocalBounds().toFloat(), im.image, im.amount, im.crop, scaledImage);
+    if (! im.image.isValid()) scaledImage = {};   // removed: do not keep its memory
     if (! model.guidesVisible) return;
+    // the guides are slate on a light field, and white on a dark one (its colour and the image together)
+    const bool dark = model.isFieldDark();
+    auto ink = [dark] (Colour c) { return dark ? Colours::white.withAlpha (jmin (1.0f, c.getFloatAlpha() * (1.05f - 0.6f * c.getPerceivedBrightness()))) : c; };
 
     const auto b = bounds();
     const float span = gridPitchMax - gridPitchMin;
@@ -158,7 +164,7 @@ void ArenaComponent::buildGrid()
     {
         const float y = std::round (yOfCents ((float) k)) + 0.5f;
         if (y < 0 || y >= h) continue;
-        g.setColour (Colour (0xff94a3b8).withAlpha (k == 0 ? 0.55f : 0.30f));
+        g.setColour (ink (Colour (0xff94a3b8).withAlpha (k == 0 ? 0.55f : 0.30f)));
         g.drawDashedLine (Line<float> (0, y, (float) w, y), dashes, 2, 1.0f);
     }
     // ticks on the left (cents, half semitones, semitones)
@@ -167,7 +173,7 @@ void ArenaComponent::buildGrid()
         const float y = std::round (yOfCents ((float) k));
         const bool semi = k % 100 == 0, halfT = k % 50 == 0;
         const float tw = semi ? 11.0f : halfT ? 7.0f : 4.0f, th = semi ? 1.5f : 1.0f;
-        g.setColour (semi ? Pal::faint : Colour (0xffcbd5e1));
+        g.setColour (ink (semi ? Pal::faint : Colour (0xffcbd5e1)));
         g.fillRect (0.0f, y - th / 2, tw, th);
     }
     // Scale / Harmonic grids: solid lines where pads land and sound (root / octaves stronger)
@@ -175,7 +181,7 @@ void ArenaComponent::buildGrid()
     {
         const float y = std::round (yOfCents ((float) (st * 100.0)));
         if (y < 0 || y >= h) return -1.0f;
-        g.setColour (Colour (0xff475569).withAlpha (strong ? 0.70f : 0.38f));
+        g.setColour (ink (Colour (0xff475569).withAlpha (strong ? 0.70f : 0.38f)));
         g.fillRect (0.0f, y, (float) w, 1.0f);
         return y;
     };
@@ -194,7 +200,7 @@ void ArenaComponent::buildGrid()
             const float y = gridLine (harmonicSemitones (gridPitchMin, k), octave);
             if (y < 34 || y > h - 34 || std::abs (y - h / 2.0f) < 16 || lastLabel - y < 12) continue;
             lastLabel = y;
-            g.setColour (Pal::muted);
+            g.setColour (ink (Pal::muted));
             g.drawText ("h" + String (k), Rectangle<float> ((float) w - 52, y - 13, 40, 12), Justification::bottomRight);
         }
     }
@@ -208,10 +214,10 @@ void ArenaComponent::buildGrid()
         if (y < labelMarginPx || y > h - labelMarginPx) continue;
         if (k % 100 != 0)
         {
-            if (gridOwnLines) { g.setColour (Pal::faint); g.fillRect (0.0f, y - 0.75f, 11.0f, 1.5f); }
-            else { g.setColour (Colour (0xff94a3b8).withAlpha (0.30f)); g.drawDashedLine (Line<float> (0, y + 0.5f, (float) w, y + 0.5f), dashes, 2, 1.0f); }
+            if (gridOwnLines) { g.setColour (ink (Pal::faint)); g.fillRect (0.0f, y - 0.75f, 11.0f, 1.5f); }
+            else { g.setColour (ink (Colour (0xff94a3b8).withAlpha (0.30f))); g.drawDashedLine (Line<float> (0, y + 0.5f, (float) w, y + 0.5f), dashes, 2, 1.0f); }
         }
-        g.setColour (Pal::muted);
+        g.setColour (ink (Pal::muted));
         const String num = k % 100 == 0 ? String (k / 100) : String (k / 100.0, 1);
         g.drawText ((k > 0 ? "+" : "") + num, Rectangle<float> (16, y - 7, 48, 14), Justification::centredLeft);
     }
@@ -225,12 +231,12 @@ void ArenaComponent::buildGrid()
             g.drawText ("0 st", Rectangle<float> (76, y0 - 7, 40, 14), Justification::centredLeft);
         }
     }
-    g.setColour (Pal::faint);
+    g.setColour (ink (Pal::faint));
     g.setFont (monoFont (9.0f, true));
     g.drawText ("st", 8, 6, 20, 12, Justification::topLeft);
 
     // pan ticks top/bottom and centre cross
-    const Colour guide = Colour (0xff94a3b8).withAlpha (0.55f);
+    const Colour guide = ink (Colour (0xff94a3b8).withAlpha (0.55f));
     g.setColour (guide);
     g.fillRect ((float) w / 2 - 1, 0.0f, 2.0f, 10.0f);
     g.fillRect ((float) w / 2 - 1, (float) h - 10, 2.0f, 10.0f);
@@ -258,7 +264,7 @@ void ArenaComponent::buildGrid()
     axis ("L (-1.0)", area.withTrimmedLeft (64), Justification::centredLeft);
     axis ("R (+1.0)", area.reduced (12), Justification::centredRight);
     const float mid = std::round ((gridPitchMin + (gridPitchMax - gridPitchMin) * 0.5f) * 100) / 100;
-    g.setColour (Pal::faint);
+    g.setColour (ink (Pal::faint));
     g.setFont (monoFont (10.0f));
     g.drawText ((mid > 0 ? "+" : "") + String (mid, mid == std::round (mid) ? 0 : 2) + " st",
                 Rectangle<float> ((float) w / 2 + 10, (float) h / 2 + 6, 80, 14), Justification::topLeft);

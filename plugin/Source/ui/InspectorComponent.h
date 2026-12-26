@@ -51,7 +51,7 @@ public:
     void syncFromModel();
     void syncParams();                 // pitch range / crossfade from the APVTS
     int idealHeight() const { return contentHeight; }
-    std::function<void()> onToggleGuides, onLoadSamples, onSaveSession, onLoadSession;
+    std::function<void()> onToggleGuides, onLoadSamples, onLoadImage, onSaveSession, onLoadSession;
     void setGuidesText (bool visible) { guidesBtn.setButtonText (visible ? "Hide Guides (G)" : "Show Guides (G)"); }
     void setMoveMode (bool on);
 
@@ -135,6 +135,13 @@ private:
     juce::ComboBox gridBox, scaleBox;
     juce::Label bgLbl { {}, "Background" };
     juce::TextButton bgBtn;
+    // the image behind the field (guide §3): Image row; with one, Amount and Fit too
+    juce::Label imageLbl { {}, "Image" }, amountLbl { {}, "Amount" }, amountVal, fitLbl { {}, "Fit" };
+    juce::TextButton imageBtn { "Load Image" }, imageXBtn { juce::String::fromUTF8 ("\xc3\x97") };
+    juce::Slider imageAmount { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+    ixi::ui::SegmentedToggle imageFit { "Stretch", "Crop", ixi::ui::slate700 };
+    bool shownImage = false;
+    void syncImage();
     ToggleRow xfadeRow { juce::Colour (0xff1e293b) }, animRow { juce::Colour (0xff1e293b) };
     juce::TextButton guidesBtn { "Hide Guides (G)" };
 

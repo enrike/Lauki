@@ -1090,6 +1090,108 @@ void Model::deleteAllSamples()
 }
 
 // ---------------------------------------------------------------- sessions
+// ---------------------------------------------------------------- the image behind the field (guide §3)
+bool Model::isFieldDark() const
+{
+    const float mix = fieldImage.image.isValid() ? fieldImage.amount * fieldImage.cover : 0.0f;
+    return background.getPerceivedBrightness() * (1.0f - mix) + fieldImage.brightness * mix < 0.5f;
+}
+
+/** Decoding and scaling are slow: on the loader's thread. Only the last request counts. */
+void Model::readImage (std::function<ixi::BackImage::Picture()> read, std::function<void (ixi::BackImage::Picture)> done)
+{
+    WeakReference<Model> weak (this);
+    const int request = ++imageRequest;
+    ++imageJobs;
+    loader.addJob ([weak, request, read, done]
+    {
+        auto packed = read();
+        MessageManager::callAsync ([weak, request, done, packed]
+        {
+            auto* m = weak.get();
+            if (m == nullptr) return;
+            --m->imageJobs;
+            if (request == m->imageRequest) done (packed);
+        });
+    });
+}
+
+/** Changes when the file does, so that a corrected score is read again. */
+static String linkId (const File& f) { return f.getFullPathName() + "|" + String (f.getLastModificationTime().toMilliseconds()); }
+
+/** The same for the copy inside an older session. */
+static String copyId (const String& data) { return "i" + String::toHexString (data.hashCode64()); }
+
+void Model::setImage (const ixi::BackImage::Picture& p)
+{
+    fieldImage.image = p.image;
+    fieldImage.brightness = p.brightness;
+    fieldImage.cover = p.cover;
+    notifySettings();
+}
+
+void Model::loadFieldImage (const File& file)
+{
+    readImage ([file] { return ixi::BackImage::load (file); },
+               [this, file] (ixi::BackImage::Picture p)
+               {
+                   if (! p.ok()) { notifyToast ("Could not read \"" + file.getFileName() + "\" as an image (PNG or JPG).", true); return; }
+                   fieldImage.name = file.getFileName();
+                   fieldImage.path = file.getFullPathName();
+                   fieldImage.data = {};
+                   fieldImage.id = linkId (file);
+                   setImage (p);
+                   notifyToast ("Background image: \"" + file.getFileName() + "\". Amount and Fit are in SETTINGS.");
+               });
+}
+
+void Model::removeFieldImage()
+{
+    ++imageRequest;   // one still being read does not come back
+    fieldImage = {};
+    notifySettings();
+}
+
+var Model::imageToJson() const
+{
+    auto* o = new DynamicObject();
+    var v (o);
+    if (fieldImage.data.isEmpty()) o->setProperty ("path", fieldImage.path);
+    o->setProperty ("name", fieldImage.name);
+    o->setProperty ("amount", std::round (fieldImage.amount * 10000.0) / 10000.0);
+    o->setProperty ("fit", fieldImage.crop ? "crop" : "stretch");
+    if (fieldImage.data.isNotEmpty()) o->setProperty ("data", fieldImage.data);
+    return v;
+}
+
+void Model::imageFromJson (const var& v, const File& sessionFile)
+{
+    ++imageRequest;
+    missingImage = {};
+    String name;
+    const File file = ixi::SessionStore::resolveFile (v, sessionFile, name);
+    const String path = v["path"].toString(), data = path.isEmpty() ? v["data"].toString() : String();
+    if (! v.isObject() || (name.isEmpty() && data.isEmpty())) { fieldImage = {}; return; }
+
+    const bool found = data.isNotEmpty() || file != File();
+    const String id = data.isNotEmpty() ? copyId (data) : found ? linkId (file) : "missing|" + path + "|" + name;
+    if (fieldImage.id != id) fieldImage.image = {};
+    fieldImage.id = id;
+    fieldImage.name = name;
+    fieldImage.path = data.isEmpty() && found ? file.getFullPathName() : path;
+    fieldImage.data = data;
+    fieldImage.amount = (float) clampNum (v["amount"], 0, 1, ixi::BackImage::kDefaultAmount);
+    fieldImage.crop = v["fit"].toString() == "crop";
+    if (! found) { missingImage = name; return; }        // the plain colour; the link stays
+    if (fieldImage.image.isValid()) return;
+    readImage ([data, file] { return data.isNotEmpty() ? ixi::BackImage::unpack (data) : ixi::BackImage::load (file); },
+               [this, name] (ixi::BackImage::Picture p)
+               {
+                   if (p.ok()) setImage (p);
+                   else notifyToast ("Could not read the background image \"" + name + "\".", true);
+               });
+}
+
 var Model::toSessionJson() const
 {
     auto root = std::make_unique<DynamicObject>();
@@ -1101,6 +1203,7 @@ var Model::toSessionJson() const
     global->setProperty ("pitchMax", (int) apvts.getRawParameterValue ("pitchMax")->load());
     global->setProperty ("masterVolumeDb", std::round (apvts.getRawParameterValue ("masterVolume")->load() * 100) / 100);
     global->setProperty ("backgroundColor", colourToHex (background));
+    if (hasFieldImage()) global->setProperty ("image", imageToJson());               // native only: a link
     global->setProperty ("snapToGrid", pitchGrid() == PitchGrid::Cents);           // the web version's snap
     global->setProperty ("pitchGrid", kPitchGridIds[(int) pitchGrid()]);             // native only
     global->setProperty ("scale", kScales[scaleIndex()].id);
@@ -1268,7 +1371,9 @@ void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing
         msg << String::fromUTF8 (" \xc2\xb7 missing: ") << missingNames.joinIntoString (", ") << " (import them and they link automatically)";
     else if (missing > 0 && toLoad.isEmpty())
         msg << String::fromUTF8 (" \xc2\xb7 ") << missing << " pad" << (missing == 1 ? "" : "s") << " waiting for samples";
-    notifyToast (msg + ".", ! missingNames.isEmpty());
+    if (missingImage.isNotEmpty()) msg << String::fromUTF8 (" \xc2\xb7 ") << "background image not found: " << missingImage;
+    notifyToast (msg + ".", ! missingNames.isEmpty() || missingImage.isNotEmpty());
+    missingImage = {};
 }
 
 bool Model::isSessionObject (const var& data)
@@ -1307,6 +1412,8 @@ bool Model::applySessionJson (const var& data, String& error, const File& sessio
     setParam (apvts, "masterVolume", (float) clampNum (g["masterVolumeDb"], -60, 6, 0));
     setParam (apvts, "loopXfade", (bool) g["loopXfade"] ? 1.0f : 0.0f);
     background = hexToColour (g["backgroundColor"].toString(), Colours::white);
+    // a preset (no `samples`) keeps the user's image, as it keeps the sounds
+    if (! data["samples"].isVoid() || g.hasProperty ("image")) imageFromJson (g["image"], sessionFile);
     applyPitchGridJson (g);
     padAnimation = g["padAnimation"].isVoid() ? true : (bool) g["padAnimation"];
     restorePads (data["pads"], (int) clampNum (data["selectedPadIndex"], 0, MAX_PADS, 0), true, sessionFile, data["samples"]);
@@ -1382,6 +1489,7 @@ void Model::resetToDefault()
             prm->endChangeGesture();
         }
     background = Colours::white;
+    removeFieldImage();
     guidesVisible = true;
     padAnimation = true;
     // every pad back on the initial grid (locked ones too: this is a full reset); sounds and samples stay
@@ -1567,6 +1675,7 @@ void Model::fromValueTree (const ValueTree& v)
     {
         const var& g = data["global"];
         background = hexToColour (g["backgroundColor"].toString(), Colours::white);
+        imageFromJson (g["image"], {});
         if (! g.hasProperty ("pitchGrid") && (bool) g["snapToGrid"])   // state saved before the pitch grid (v0.1.0)
             setPitchGrid (PitchGrid::Cents);
         padAnimation = g["padAnimation"].isVoid() ? true : (bool) g["padAnimation"];

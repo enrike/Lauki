@@ -401,6 +401,23 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     };
     addAndMakeVisible (bgBtn);
 
+    for (auto* l : { &imageLbl, &amountLbl, &fitLbl }) styleLabel (*l, 11, false, Pal::text2);
+    styleLabel (amountVal, 10, false, Pal::text2, true);
+    amountVal.setJustificationType (Justification::centredRight);
+    imageBtn.onClick = [this] { if (onLoadImage) onLoadImage(); };
+    setBtnStyle (imageXBtn, BtnStyle::Danger);
+    imageXBtn.setTooltip ("Remove the image");
+    imageXBtn.onClick = [this] { model.removeFieldImage(); };
+    imageAmount.setRange (0, 100, 0);              // pixel by pixel (guide §3); the text is rounded
+    imageAmount.setDoubleClickReturnValue (true, ixi::BackImage::kDefaultAmount * 100.0);
+    imageAmount.setTooltip ("How much of the image is seen over the background colour (double-click: 35 %)");
+    imageAmount.onValueChange = [this] { if (! updating) model.setImageAmount ((float) imageAmount.getValue() / 100.0f); };
+    fitLbl.setTooltip ("Stretch: the whole image, each pad stays on the same point of it when the window changes size. "
+                         "Crop: fills the field and keeps the proportions");
+    imageFit.onChange = [this] (bool crop) { if (! updating) model.setImageCrop (crop); };
+    for (auto* c : std::initializer_list<Component*> { &imageLbl, &imageBtn }) addAndMakeVisible (c);
+    for (auto* c : std::initializer_list<Component*> { &imageXBtn, &amountLbl, &imageAmount, &amountVal, &fitLbl, &imageFit }) addChildComponent (c);
+
     initRow (xfadeRow, "Loop crossfade", "5 ms equal-power crossfade at the loop point (max 10% of the region)");
     initRow (animRow, "Pad animation", "Colour fill and playhead on looping pads. Turn off to save CPU on slow computers");
     animRow.pill.setVisible (false);
@@ -634,9 +651,33 @@ void InspectorContent::syncFromModel()
     bgBtn.setTooltip ("Field colour #" + model.background.toDisplayString (false).toLowerCase() + ". Click to change it");
     bgBtn.setColour (TextButton::buttonColourId, model.background);
     setGuidesText (model.guidesVisible);
+    syncImage();
     updateSampleButtons();
     tick();
     repaint();
+}
+
+void InspectorContent::syncImage()
+{
+    const ScopedValueSetter<bool> svs (updating, true);
+    if (shownImage != model.hasFieldImage())
+    {
+        shownImage = model.hasFieldImage();
+        for (auto* c : std::initializer_list<Component*> { &imageXBtn, &amountLbl, &imageAmount, &amountVal, &fitLbl, &imageFit }) c->setVisible (shownImage);
+        resized();
+        if (auto* panel = findParentComponentOfClass<InspectorComponent>()) panel->resized();   // two rows more, or less
+    }
+    const auto& im = model.fieldImage;
+    String t = shownImage ? im.name : String ("Load Image");
+    for (int n = im.name.length() - 1; shownImage && n > 0 && ixi::ui::textWidth (uiFont (12.0f), t) > (float) imageBtn.getWidth() - 14.0f; --n)
+        t = im.name.substring (0, n).trimEnd() + String::fromUTF8 ("\xe2\x80\xa6");
+    imageBtn.setButtonText (t);
+    imageBtn.setTooltip (shownImage ? im.name + ". Click to choose another image"
+                                    : String ("A picture of yours behind the field (PNG or JPG): a score, a graphic score, a map, a photo to play over. "
+                                              "You can also drop it on the window"));
+    imageAmount.setValue (im.amount * 100.0f, dontSendNotification);
+    amountVal.setText (String (roundToInt (im.amount * 100.0f)) + " %", dontSendNotification);
+    imageFit.setState (im.crop);
 }
 
 void InspectorContent::applyRelativeVolume (float shown)
@@ -1054,7 +1095,26 @@ void InspectorContent::resized()
         bgLbl.setBounds (ix, y, lw, btnH);
         bgBtn.setBounds (ix + lw + 2, y + 2, 26, btnH - 4);
         guidesBtn.setBounds (ix + iw - half, y, half, btnH);
+        y += btnH + btnGap;
+        // Image: Load Image, or its name and x; with an image, Amount and Fit
+        auto r = Rectangle<int> (ix, y, iw, btnH);
+        imageLbl.setBounds (r.removeFromLeft (52));
+        if (shownImage) { imageXBtn.setBounds (r.removeFromRight (22)); r.removeFromRight (6); }
+        imageBtn.setBounds (r);
         y += btnH;
+        if (shownImage)
+        {
+            y += btnGap;
+            r = Rectangle<int> (ix, y, iw, 20);
+            amountLbl.setBounds (r.removeFromLeft (52));
+            amountVal.setBounds (r.removeFromRight (56));
+            r.removeFromRight (8);
+            imageAmount.setBounds (r);
+            y += 20 + btnGap;
+            fitLbl.setBounds (ix, y, 52, 20);
+            imageFit.setBounds (ix + iw - 120, y, 120, 20);
+            y += 20;
+        }
     }
     sep();
     y -= 2;
@@ -1065,6 +1125,7 @@ void InspectorContent::resized()
     y += 20;
     y += cardPad - 2;
     foldCard (2, model.foldSettings, { &pitchLbl, &pitchVal, &pitchRange, &pitchScale, &gridLbl, &gridBox, &scaleBox, &bgLbl, &bgBtn, &guidesBtn,
+                                       &imageLbl, &imageBtn, &imageXBtn, &amountLbl, &imageAmount, &amountVal, &fitLbl, &imageFit,
                                        &xfadeRow.name, &xfadeRow.pill, &xfadeRow.seg, &animRow.name, &animRow.pill, &animRow.seg, &resetDefaultBtn },
               sepsAt, top);
     cards.push_back ({ x0, top, cw, y - top });
