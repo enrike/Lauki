@@ -152,7 +152,7 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
   - Detune: up to +/-100 cents, added after the pitch grid. Sessions with more are limited.
   - Lock: only [PAN | PITCH], both = the old Lock (`locked` in the sessions, as before).
   - `new pad here` is newer than v0.3.2 (24 Dec), so the released app does not have it.
-  - **A sound inside the app** (guide §4): `Model::addBuiltInSound`, in the library and on every pad when there is no saved state. Its path in the sessions is `builtin:<name>`; an older version, or one without that sound, takes it for a missing sample. Deleted, it does not come back. For several files loaded at once, a pad that still has it counts as empty.
+  - **A sound inside the app** (guide §4): `Model::addBuiltInSound`, in the library and on every pad when there is no saved state (Play starts the selected pad then). Its path in the sessions is `builtin:<name>`; an older version, or one without that sound, takes it for a missing sample. Deleted, it does not come back. For several files loaded at once, a pad that still has it counts as empty.
   - The four presets: `retrigger` out, `gate` in 4 Extreme, its detune 1 (100 cents).
 
 ## Pending

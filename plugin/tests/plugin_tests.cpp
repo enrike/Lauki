@@ -119,6 +119,9 @@ struct Runner : private Timer
             const float after = render (40, *proc);
             check (all && before == 0.0f && after > 0.05f && after < 0.5f, "first start: silent, and a click on any pad sounds, at a moderate level (" + String (after, 3) + ")");
             m.stopAll(); render (10, *proc);
+            m.togglePlay();
+            check (render (40, *proc) > 0.05f, "first start: Play sounds too");
+            m.stopAll(); render (10, *proc);
 
             // kept as built in, with no file
             const auto js = m.toSessionJson();
@@ -319,8 +322,9 @@ struct Runner : private Timer
                 const int imported = m.library.back()->id;
                 check (m.pads[5].sampleId == imported, "single import -> selected pad");
                 m.triggerPadAction (m.pads[5].id);   // its own pad again: does not use up the armed sound
-                m.triggerPadAction (m.pads[10].id);  // next pad clicked (had another sample)
-                check (m.pads[10].sampleId == imported, "imported sound goes to the next pad clicked");
+                m.triggerPadAction (m.pads[10].id, true);   // it was sounding with another sample
+                m.triggerPadAction (m.pads[10].id);  // next pad clicked
+                check (m.pads[10].sampleId == imported && m.isPadLooping (m.pads[10].id), "imported sound goes to the next pad clicked, and starts, also if the pad was sounding");
                 m.setSelection ({ m.pads[12].id }, m.pads[12].id);
                 m.assignSampleToTargets (m.library.front()->id);
                 m.triggerPadAction (m.pads[12].id);

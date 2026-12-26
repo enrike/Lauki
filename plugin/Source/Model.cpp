@@ -110,6 +110,7 @@ Model::Model (LaukiDSP& d, AudioProcessorValueTreeState& a) : dsp (d), apvts (a)
     {
         for (auto& p : pads) { p.sampleId = item->id; p.name = item->name.substring (0, 20); }
         lastSelectedSampleId = item->id;
+        stoppedLoops = { selectedPadId };   // so that Play sounds too, not only a click
         syncPads();
     }
     sessionStore.looksValid = [] (const var& v) { const auto* arr = v["pads"].getArray(); return arr != nullptr && ! arr->isEmpty(); };
@@ -398,8 +399,10 @@ void Model::triggerPadAction (int id, bool forceStart)
 {
     Pad* pad = getPad (id);
     if (pad == nullptr) return;
+    // Just imported a sound: the next pad clicked takes it, and starts (even if it had another sample, or was sounding)
+    const bool takesArmed = ! forceStart && getSample (armedSampleId) != nullptr && id != armedSkipPadId && pad->sampleId != armedSampleId;
     // a click on a looping pad stops it; with Gate it always starts (its release stops it)
-    if (! forceStart && isPadLooping (id) && ! pad->gate) { stopLoop (id); return; }
+    if (! forceStart && ! takesArmed && isPadLooping (id) && ! pad->gate) { stopLoop (id); return; }
 
     SampleItem* item = getSample (pad->sampleId);
     if (item == nullptr && pad->pending)
@@ -407,11 +410,10 @@ void Model::triggerPadAction (int id, bool forceStart)
         notifyToast ("Missing sample \"" + pad->pending->name + "\": load it and it will link automatically.", true);
         return;
     }
-    // Just imported a sound: the next pad clicked takes it (even if it had another sample)
     if (! forceStart && armedSampleId > 0)
     {
         SampleItem* armed = getSample (armedSampleId);
-        if (armed != nullptr && id != armedSkipPadId && pad->sampleId != armed->id)
+        if (takesArmed)
         {
             if (isPadLooping (id)) stopLoop (id);
             pad->sampleId = armed->id;

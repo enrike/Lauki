@@ -482,8 +482,8 @@ void ArenaComponent::paintPad (Graphics& g, const Pad& p, double now)
         const float sc = 1 + 0.75f * (1 - (1 - t) * (1 - t));
         g.setColour (Colour ((uint8) roundToInt (target.getRed() * 0.55f), (uint8) roundToInt (target.getGreen() * 0.55f),
                              (uint8) roundToInt (target.getBlue() * 0.55f)).withAlpha (0.85f * (1 - t)));
-        const auto ring = r.withSizeKeepingCentre (r.getWidth() * sc, r.getHeight() * sc);
-        if (round) g.drawEllipse (ring.reduced (1.0f), 2.0f); else g.drawRect (ring, 2.0f);
+        const auto ring = r.withRight (r.getRight() + gapW).expanded (r.getWidth() * (sc - 1) * 0.5f);   // around the gap too
+        if (round) g.strokePath (shape (ring.reduced (1.0f)), PathStrokeType (2.0f)); else g.drawRect (ring, 2.0f);
     }
 }
 
