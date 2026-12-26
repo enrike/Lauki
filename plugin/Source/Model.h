@@ -50,7 +50,6 @@ constexpr int PERIMETER_MARGIN = 20;
 constexpr int LEFT_SCALE_CLEARANCE = 56;
 constexpr int VERTICAL_LABEL_CLEARANCE = 44;
 constexpr float MIN_TRIM_GAP = 0.01f;
-constexpr int SWEEP_TRAIL_LIMIT = 24;
 constexpr int REFERENCE_ARENA_W = 860;   // deterministic initial grid
 constexpr int REFERENCE_ARENA_H = 620;
 constexpr int NUM_PEAKS = 120;
@@ -74,11 +73,11 @@ struct Pad
     float x = 0, y = 0;             // −1..1  (x = pan, y → pitch)
     float homeX = 0, homeY = 0;
     float volumeDb = -1.4f;
-    bool retrigger = false, loop = true, reverse = false, muted = false;
-    bool lockPan = false, lockPitch = false;   // Lock = both
-    bool momentary = false;         // sounds only while pressed (or while its MIDI note is held)
+    // Gate, Loop and Reverse, as the buttons of the Boss SP-303. Gate: sounds only while pressed (or while its MIDI note is held)
+    bool gate = false, loop = true, reverse = false, muted = false;
+    bool lockPan = false, lockPitch = false;
     float loopGap = 0;              // seconds of silence after each repetition of a loop
-    float detune = 0;               // random detune, +/- semitones, new at every start and every repetition
+    float detune = 0;               // random detune, +/- semitones (up to 1: 100 cents), new at every start and every repetition
     bool locked() const { return lockPan && lockPitch; }
     void setLocked (bool on) { lockPan = lockPitch = on; }
     float trimStart = 0, trimEnd = 1;
@@ -186,10 +185,14 @@ public:
     bool isPadLooping (int id) const { return activeLoops.count (id) > 0; }
     bool isPadSounding (int id) const { return activeLoops.count (id) > 0 || activeVoices.count (id) > 0; }
     float getLoopPhase (int id) const;       // in the region, 0..1 (0 during the gap); <0 = not looping
+    float getShotPhase (int id) const;       // a one-shot in its region, 0..1; <0 = none sounding
     float getLoopGapPhase (int id) const;    // in the silence between repetitions, 0..1; <0 = not in it
     const std::unordered_map<int, LoopInfo>& loops() const { return activeLoops; }
+    const std::unordered_map<int, LoopInfo>& oneShots() const { return activeVoices; }
     bool hasActivity() const { return ! activeLoops.empty() || ! activeVoices.empty(); }
     void takePeaks (float& l, float& r);
+    /** Puts the playhead of a sounding pad somewhere and leaves it still, for the tests of the drawing. */
+    void setPlayPhaseForTest (int id, float phase, float frac = 1.0f);
 
     // ---- actions (== the HTML's functions) ----
     void triggerPadAction (int id, bool forceStart = false);
@@ -212,7 +215,7 @@ public:
     void resetPadPositions();
     void setPadReverse (Pad& p, bool on);
     void setPadLoop (Pad& p, bool on);
-    void setPadsMomentary (const std::vector<int>& ids, bool on);
+    void setPadsGate (const std::vector<int>& ids, bool on);
     void assignSampleToTargets (int sampleId);
     // ---- item gestures shared by the ixi apps (guide §3: context menu, right-button drag, files dropped on an item) ----
     std::vector<int> soundTargets (int id) const;     // the selection when the pad is part of it, else that pad alone
@@ -231,7 +234,8 @@ public:
 
     // ---- library ----
     void importAudioFiles (const juce::Array<juce::File>& files, std::vector<int> toPads = {});   // toPads: those pads get the first file
-    void deleteSample (int sampleId);    // pads that use it become empty
+    void deleteSample (int sampleId);
+    juce::String removeSample (int sampleId);   // the same, with no toast: gives its name    // pads that use it become empty
     void deleteAllSamples();
     int relinkPendingPads();
 
@@ -306,6 +310,12 @@ private:
     void sendCmd (Command::Type t, int slot, int arg);
     enum class LoadKind { Restore, User, Recording, RecordingIntoPad };
     void loadFilesAsync (juce::Array<juce::File> files, LoadKind kind, std::vector<int> toPads = {});
+    // The sound inside the app (guide §4): in the library and on the pads the first time, a sample like any other after that.
+    // It has no file: its path is "builtin:<name>", which an older version takes for a missing file.
+    SampleItem* addBuiltInSound();
+    static bool isBuiltIn (const juce::String& path);
+    bool builtInOnly (const Pad&) const;        // still with the sound of the first start: free for a file, as an empty pad
+    SampleItem* addToLibrary (std::unique_ptr<SampleItem>);
     void onFilesLoaded (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles, juce::StringArray refused, std::vector<int> toPads);
     void addLoadedFiles (std::vector<std::unique_ptr<SampleItem>> items, LoadKind kind, int numFiles, const std::vector<int>& toPads);
     SampleItem* findSampleForRef (const SampleRef& ref);
@@ -330,7 +340,7 @@ private:
     int32_t cseqSent = 0;
     uint32_t lastSerial = 0;
     std::unordered_map<int, LoopInfo> activeLoops;
-    std::set<int> activeVoices;
+    std::unordered_map<int, LoopInfo> activeVoices;   // one-shots (they do not come round)
 
     // Retired samples: freed once the DSP confirms no voice uses them
     std::vector<std::unique_ptr<SampleItem>> graveyard;

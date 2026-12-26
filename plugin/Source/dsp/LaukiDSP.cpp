@@ -136,10 +136,10 @@ void LaukiDSP::midiEvent (uint8_t b0, uint8_t b1, uint8_t b2) noexcept
         {
             const int slot = order[idx].load (relaxed);
             trigger (slot, false, true);
-            noteSlot[b1 & 127] = slot >= 0 && slot < MAX_PADS && pads.hold[slot].load (relaxed) ? slot : -1;
+            noteSlot[b1 & 127] = slot >= 0 && slot < MAX_PADS && pads.gate[slot].load (relaxed) ? slot : -1;
         }
     }
-    else if (st == 0x80 || st == 0x90)   // note off (or velocity 0): only momentary pads care
+    else if (st == 0x80 || st == 0x90)   // note off (or velocity 0): only gate pads care
     {
         auto& slot = noteSlot[b1 & 127];
         if (slot >= 0) stopPad (slot, 3);
@@ -160,22 +160,12 @@ void LaukiDSP::trigger (int slot, bool force, bool fromMidi) noexcept
     const SampleData* d = samples[sid].load (std::memory_order_acquire);
     if (d == nullptr || d->len < 2) return;
 
+    // As in the Boss SP-303: a press on a sounding loop stops it; on a one-shot, or with Gate, it starts again.
+    // A pad has one sound at a time: the one before fades out.
     const bool isLoop = pads.loop[slot].load (relaxed) != 0;
-    if (isLoop)
-    {
-        const int lv = findLoopVoice (slot);
-        if (lv >= 0)
-        {
-            release (lv);
-            // a click on a looping pad stops it; a momentary pad always starts (its release stops it)
-            if (! force && ! pads.hold[slot].load (relaxed)) { removeFromActIfSilent (slot); return; }
-        }
-    }
-    else if (pads.retrig[slot].load (relaxed))
-    {
-        for (int v = 0; v < MAX_VOICES; ++v)
-            if (vOn[v] && vPad[v] == slot && ! vLoop[v]) release (v);
-    }
+    const bool stops = isLoop && ! force && ! pads.gate[slot].load (relaxed) && findLoopVoice (slot) >= 0;
+    releasePad (slot);
+    if (stops) { removeFromAct (slot); return; }
     registerActive (slot);
     startVoice (slot, d, isLoop);
 
@@ -202,6 +192,12 @@ void LaukiDSP::registerActive (int slot) noexcept
         if (oldest != slot) stopPad (oldest, 3);
     }
     act[actLen++] = slot;
+}
+
+void LaukiDSP::releasePad (int slot) noexcept
+{
+    for (int v = 0; v < MAX_VOICES; ++v)
+        if (vOn[v] && vPad[v] == slot) release (v);
 }
 
 void LaukiDSP::removeFromAct (int slot) noexcept
@@ -338,12 +334,12 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
         const double gapN = loop ? std::clamp ((double) pads.gap[p].load (relaxed), 0.0, LOOP_GAP_MAX_S) * sr : 0.0;
 
         // Control targets (live)
-        // The random detune goes in before the grid: free with Off / Cents, notes of the scale (or harmonics) with the others
+        // The random detune (cents) goes in after the grid: around the note that sounds, whatever the grid
         const float baseSt = pmin + (pads.y[p].load (relaxed) + 1.0f) * 0.5f * span;
         const float detune = std::clamp (pads.detune[p].load (relaxed), 0.0f, DETUNE_MAX_ST);
         auto targetRate = [&]
         {
-            const double st = quantisePitch (prm.pitchGrid, prm.scale, baseSt + vRnd[v] * detune, pmin, pmax);
+            const double st = quantisePitch (prm.pitchGrid, prm.scale, baseSt, pmin, pmax) + vRnd[v] * detune;
             return (float) (std::pow (2.0, st / 12.0) * d->sr / sr);
         };
         const float rateT = targetRate();
@@ -552,6 +548,7 @@ void LaukiDSP::publishStatus() noexcept
     std::fill (stPhase.begin(), stPhase.end(), -1.0f);
     std::fill (stDps.begin(), stDps.end(), 0.0f);
     std::fill (stFrac.begin(), stFrac.end(), 1.0f);
+    std::fill (stShot.begin(), stShot.end(), 0.0f);
     std::fill (stOne.begin(), stOne.end(), (uint8_t) 0);
     int retired = 0;
     for (int v = 0; v < MAX_VOICES; ++v)
@@ -579,7 +576,15 @@ void LaukiDSP::publishStatus() noexcept
             stPhase[p] = (float) ph;
             stDps[p] = regionS > 0 ? (float) (1.0 / cycleS) : 0.0f;
         }
-        else stOne[p] = 1;
+        else
+        {
+            double rs, re;
+            region (p, *vData[v], rs, re);
+            const double L = re - rs;
+            stOne[p] = 1;
+            stShot[p] = (float) std::clamp ((pads.rev[p].load (relaxed) ? re - vPos[v] : vPos[v] - rs) / L, 0.0, 1.0);
+            stDps[p] = (float) (vRate[v] * sr / L);
+        }
     }
     for (int p = 0; p < MAX_PADS; ++p)
     {
@@ -587,6 +592,7 @@ void LaukiDSP::publishStatus() noexcept
         status.loopDps[p].store (stDps[p], relaxed);
         status.loopFrac[p].store (stFrac[p], relaxed);
         status.oneShot[p].store (stOne[p], relaxed);
+        status.shotPhase[p].store (stShot[p], relaxed);
     }
     // maximum since the last read: the UI does exchange(0)
     float cur = status.peakL.load (relaxed);

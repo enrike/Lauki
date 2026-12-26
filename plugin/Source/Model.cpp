@@ -105,6 +105,13 @@ Model::Model (LaukiDSP& d, AudioProcessorValueTreeState& a) : dsp (d), apvts (a)
     for (int s = MAX_PADS - 1; s >= 0; --s) freeSlots.push_back (s);
     for (int s = MAX_SAMPLES - 1; s >= 0; --s) freeSampleSlots.push_back (s);
     populateInitialGrid();
+    // The first start: a sound on every pad. A saved state comes after this and has its own library (fromValueTree).
+    if (auto* item = addBuiltInSound())
+    {
+        for (auto& p : pads) { p.sampleId = item->id; p.name = item->name.substring (0, 20); }
+        lastSelectedSampleId = item->id;
+        syncPads();
+    }
     sessionStore.looksValid = [] (const var& v) { const auto* arr = v["pads"].getArray(); return arr != nullptr && ! arr->isEmpty(); };
     sessionStore.snapshot = [this] { return toSessionJson(); };
     sessionStore.apply = [this] (const var& data, const File& file)
@@ -246,8 +253,7 @@ void Model::padChanged (Pad& p)
     t.gain[s].store (p.muted ? 0.0f : dbToGain (p.volumeDb), relaxed);
     t.loop[s].store (p.loop ? 1 : 0, relaxed);
     t.rev[s].store (p.reverse ? 1 : 0, relaxed);
-    t.retrig[s].store (p.retrigger ? 1 : 0, relaxed);
-    t.hold[s].store (p.momentary ? 1 : 0, relaxed);
+    t.gate[s].store (p.gate ? 1 : 0, relaxed);
     t.gap[s].store (p.loopGap, relaxed);
     t.detune[s].store (p.detune, relaxed);
     t.ts[s].store (p.trimStart, relaxed);
@@ -279,7 +285,7 @@ void Model::syncPads()
     for (auto it = activeLoops.begin(); it != activeLoops.end();)
         it = alive.count (it->first) ? std::next (it) : activeLoops.erase (it);
     for (auto it = activeVoices.begin(); it != activeVoices.end();)
-        it = alive.count (*it) ? std::next (it) : activeVoices.erase (it);
+        it = alive.count (it->first) ? std::next (it) : activeVoices.erase (it);
     for (size_t i = 0; i < pads.size(); ++i)
     {
         padChanged (pads[i]);
@@ -301,6 +307,20 @@ float Model::getLoopPhase (int id) const
     if (it == activeLoops.end()) return -1.0f;
     const double ph = cyclePhase (it->second), frac = it->second.frac;
     return ph < frac ? (float) jlimit (0.0, 0.9999, ph / frac) : 0.0f;
+}
+
+float Model::getShotPhase (int id) const
+{
+    auto it = activeVoices.find (id);
+    if (it == activeVoices.end()) return -1.0f;
+    const auto& l = it->second;
+    return (float) jlimit (0.0, 0.9999, l.ph + l.dps * (Time::getMillisecondCounterHiRes() - l.t) / 1000.0);
+}
+
+void Model::setPlayPhaseForTest (int id, float phase, float frac)
+{
+    for (auto* playing : { &activeLoops, &activeVoices })
+        if (auto it = playing->find (id); it != playing->end()) it->second = { phase, 0.0f, 0.0, frac };
 }
 
 float Model::getLoopGapPhase (int id) const
@@ -348,7 +368,8 @@ void Model::timerCallback()
             {
                 if (ph >= 0) { activeLoops[p.id] = { ph, st.loopDps[p.slot].load (relaxed), now, frac }; if (! had) changed.push_back (p.id); }
                 else if (had) { activeLoops.erase (p.id); changed.push_back (p.id); }
-                if (st.oneShot[p.slot].load (relaxed)) activeVoices.insert (p.id); else activeVoices.erase (p.id);
+                if (st.oneShot[p.slot].load (relaxed)) activeVoices[p.id] = { st.shotPhase[p.slot].load (relaxed), st.loopDps[p.slot].load (relaxed), now, 1.0f };
+                else activeVoices.erase (p.id);
             }
             else if (had && ph >= 0)
             {
@@ -377,8 +398,8 @@ void Model::triggerPadAction (int id, bool forceStart)
 {
     Pad* pad = getPad (id);
     if (pad == nullptr) return;
-    // a click on a looping pad stops it; a momentary pad always starts (its release stops it)
-    if (! forceStart && isPadLooping (id) && ! pad->momentary) { stopLoop (id); return; }
+    // a click on a looping pad stops it; with Gate it always starts (its release stops it)
+    if (! forceStart && isPadLooping (id) && ! pad->gate) { stopLoop (id); return; }
 
     SampleItem* item = getSample (pad->sampleId);
     if (item == nullptr && pad->pending)
@@ -424,7 +445,7 @@ void Model::triggerPadAction (int id, bool forceStart)
     padChanged (*pad);
     sendCmd (Command::Trig, pad->slot, 1);
     if (pad->loop) activeLoops[id] = { 0.0f, 0.0f, Time::getMillisecondCounterHiRes() };
-    else activeVoices.insert (id);
+    else activeVoices[id] = { 0.0f, 0.0f, Time::getMillisecondCounterHiRes() };
     listeners.call ([id] (Listener& l) { l.padFlash (id); });   // flash + ring whenever a pad starts, loops too
     padsChanged ({ id });
 }
@@ -459,7 +480,7 @@ void Model::togglePlay()
     {
         // with only one-shots sounding, the loops of the last time stay remembered
         std::vector<int> loopsOn;
-        for (auto& p : pads) if (isPadLooping (p.id) && ! p.momentary) loopsOn.push_back (p.id);
+        for (auto& p : pads) if (isPadLooping (p.id) && ! p.gate) loopsOn.push_back (p.id);
         if (! loopsOn.empty()) stoppedLoops = std::move (loopsOn);
         stopAll();
         return;
@@ -686,14 +707,14 @@ void Model::setPadLoop (Pad& p, bool on)
     padsChanged ({ p.id });
 }
 
-// A momentary pad only sounds while it is pressed: turned on while the pad sounds, it stops
-void Model::setPadsMomentary (const std::vector<int>& ids, bool on)
+// With Gate a pad only sounds while it is pressed: turned on while the pad sounds, it stops
+void Model::setPadsGate (const std::vector<int>& ids, bool on)
 {
     for (int id : ids)
         if (auto* p = getPad (id))
         {
-            if (on && ! p->momentary) { stopLoop (id); stopVoice (id); }
-            p->momentary = on;
+            if (on && ! p->gate) { stopLoop (id); stopVoice (id); }
+            p->gate = on;
         }
     padsChanged (ids);
     notifySelection();
@@ -701,7 +722,7 @@ void Model::setPadsMomentary (const std::vector<int>& ids, bool on)
 
 // Several pads selected and their sound changes: the ones that were sounding go on with the new sound,
 // the stopped ones stay stopped (owner decision). One selected pad always starts playing it, unless it is
-// momentary (nothing would stop it).
+// a gate pad (nothing would stop it).
 std::vector<int> Model::soundingOf (const std::vector<Pad*>& targets) const
 {
     std::vector<int> ids;
@@ -738,7 +759,7 @@ void Model::assignSampleToTargets (int sampleId)
     padsChanged (ids);
     if (item != nullptr)
     {
-        if (targets.size() == 1 && ! targets.front()->momentary) triggerPadAction (targets.front()->id);
+        if (targets.size() == 1 && ! targets.front()->gate) triggerPadAction (targets.front()->id);
         else
         {
             restartSounding (sounding);
@@ -802,14 +823,14 @@ void Model::copyPad (int srcId, const std::vector<int>& targetIds, bool all)
         if (all)   // the place, the mute, the locks and the selection stay
         {
             p->volumeDb = src->volumeDb;
-            p->retrigger = src->retrigger; p->loop = src->loop; p->momentary = src->momentary;
+            p->gate = src->gate; p->loop = src->loop;
             p->loopGap = src->loopGap; p->detune = src->detune;
         }
         ids.push_back (p->id);
     }
     padsChanged (ids);
-    // the ones that were sounding go on with the new sound; not a momentary pad, that nothing would stop
-    if (hasSound (*src) && ! (all && src->momentary)) restartSounding (sounding);
+    // the ones that were sounding go on with the new sound; not a gate pad, that nothing would stop
+    if (hasSound (*src) && ! (all && src->gate)) restartSounding (sounding);
     notifySelection();
     String srcName = "pad " + String (padIndex (srcId));
     if (auto* item = all ? nullptr : getSample (src->sampleId)) srcName << " (" << item->name << ")";
@@ -860,6 +881,72 @@ void Model::importAudioFiles (const Array<File>& filesIn, std::vector<int> toPad
     loadFilesAsync (files, LoadKind::User, std::move (toPads));
 }
 
+// The whole file as float, with its duration and peaks; nullptr if it cannot be read or `cancelled`. Throws bad_alloc.
+static std::unique_ptr<SampleItem> decodeSample (AudioFormatReader& reader, const std::function<bool()>& cancelled)
+{
+    constexpr int readBlock = 1 << 20;
+    const int len = (int) reader.lengthInSamples;
+    const int nch = std::min (2, (int) reader.numChannels);
+    auto d = std::make_unique<SampleData>();
+    d->c0.resize ((size_t) len);
+    if (nch > 1) d->c1.resize ((size_t) len);
+    // read straight into the sample, in blocks, so a long file can be cancelled
+    for (int off = 0; off < len; off += readBlock)
+    {
+        if (cancelled()) return nullptr;
+        const int m = std::min (readBlock, len - off);
+        float* dest[2] = { d->c0.data() + off, nch > 1 ? d->c1.data() + off : nullptr };
+        if (! reader.read (dest, nch, off, m)) return nullptr;
+    }
+    auto item = std::make_unique<SampleItem>();
+    item->duration = len / reader.sampleRate;
+    d->len = len; d->sr = reader.sampleRate; d->stereo = nch > 1;
+    const int block = std::max (1, len / NUM_PEAKS);
+    for (int i = 0; i < NUM_PEAKS; ++i)
+    {
+        float mx = 0;
+        for (int j = i * block, e = std::min (len, j + block); j < e; ++j) mx = std::max (mx, std::abs (d->c0[(size_t) j]));
+        item->peaks[(size_t) i] = mx;
+    }
+    item->data = std::move (d);
+    return item;
+}
+
+// ---------------------------------------------------------------- the sound inside the app
+static const char* const BUILT_IN_NAME = "Test sound";      // written in the sessions: a released sound keeps its name
+static const char* const BUILT_IN_PREFIX = "builtin:";
+
+bool Model::isBuiltIn (const String& path) { return path == String (BUILT_IN_PREFIX) + BUILT_IN_NAME; }
+
+SampleItem* Model::addBuiltInSound()
+{
+    for (auto& it : library) if (isBuiltIn (it->path)) return it.get();
+    std::unique_ptr<AudioFormatReader> reader (formats.createReaderFor (std::make_unique<MemoryInputStream> (BinaryData::test_sound_wav, (size_t) BinaryData::test_sound_wavSize, false)));
+    if (reader == nullptr) return nullptr;
+    auto item = decodeSample (*reader, [] { return false; });
+    if (item == nullptr) return nullptr;
+    item->name = BUILT_IN_NAME;
+    item->path = String (BUILT_IN_PREFIX) + BUILT_IN_NAME;
+    return addToLibrary (std::move (item));
+}
+
+bool Model::builtInOnly (const Pad& p) const
+{
+    for (auto& it : library) if (it->id == p.sampleId) return isBuiltIn (it->path);
+    return false;
+}
+
+SampleItem* Model::addToLibrary (std::unique_ptr<SampleItem> it)
+{
+    if (freeSampleSlots.empty()) return nullptr;
+    it->id = nextSampleId++;
+    it->dspSlot = freeSampleSlots.back();
+    freeSampleSlots.pop_back();
+    dsp.samples[it->dspSlot].store (it->data.get(), std::memory_order_release);
+    library.push_back (std::move (it));
+    return library.back().get();
+}
+
 void Model::loadFilesAsync (Array<File> files, LoadKind kind, std::vector<int> toPads)
 {
     WeakReference<Model> weak (this);
@@ -869,7 +956,6 @@ void Model::loadFilesAsync (Array<File> files, LoadKind kind, std::vector<int> t
         // Samples longer than this are refused: everything is decoded to float in memory, and a damaged
         // FLAC / Ogg header can claim hours. A failed allocation is caught instead of ending the app (or the host).
         constexpr double maxSeconds = 30.0 * 60.0;
-        constexpr int readBlock = 1 << 20;
         auto* job = ThreadPoolJob::getCurrentThreadPoolJob();
         auto items = std::make_shared<std::vector<std::unique_ptr<SampleItem>>>();
         StringArray refused;
@@ -879,42 +965,17 @@ void Model::loadFilesAsync (Array<File> files, LoadKind kind, std::vector<int> t
             std::unique_ptr<AudioFormatReader> reader (fmt->createReaderFor (f));
             if (reader == nullptr || reader->lengthInSamples < 2 || reader->sampleRate <= 0) continue;
             if ((double) reader->lengthInSamples / reader->sampleRate > maxSeconds) { refused.add (f.getFileName()); continue; }
-            const int len = (int) reader->lengthInSamples;
-            const int nch = std::min (2, (int) reader->numChannels);
-            auto d = std::make_unique<SampleData>();
             try
             {
-                d->c0.resize ((size_t) len);
-                if (nch > 1) d->c1.resize ((size_t) len);
+                auto item = decodeSample (*reader, [job] { return job != nullptr && job->shouldExit(); });
+                if (item == nullptr) continue;   // damaged, or cancelled: the check above ends the loop
+                item->name = f.getFileNameWithoutExtension();
+                item->path = f.getFullPathName();
+                items->push_back (std::move (item));
             }
-            catch (const std::bad_alloc&) { refused.add (f.getFileName()); continue; }
-
-            // read straight into the sample, in blocks, so a long file can be cancelled
-            bool ok = true;
-            for (int off = 0; off < len && ok; off += readBlock)
-            {
-                if (job != nullptr && job->shouldExit()) return;
-                const int m = std::min (readBlock, len - off);
-                float* dest[2] = { d->c0.data() + off, nch > 1 ? d->c1.data() + off : nullptr };
-                ok = reader->read (dest, nch, off, m);
-            }
-            if (! ok) continue;
-
-            auto item = std::make_unique<SampleItem>();
-            item->name = f.getFileNameWithoutExtension();
-            item->path = f.getFullPathName();
-            item->duration = len / reader->sampleRate;
-            d->len = len; d->sr = reader->sampleRate; d->stereo = nch > 1;
-            const int block = std::max (1, len / NUM_PEAKS);
-            for (int i = 0; i < NUM_PEAKS; ++i)
-            {
-                float mx = 0;
-                for (int j = i * block, e = std::min (len, j + block); j < e; ++j) mx = std::max (mx, std::abs (d->c0[(size_t) j]));
-                item->peaks[(size_t) i] = mx;
-            }
-            item->data = std::move (d);
-            items->push_back (std::move (item));
+            catch (const std::bad_alloc&) { refused.add (f.getFileName()); }
         }
+        if (job != nullptr && job->shouldExit()) return;
         const int numFiles = files.size();
         MessageManager::callAsync ([weak, items, kind, numFiles, refused, toPads]
         {
@@ -947,13 +1008,9 @@ void Model::addLoadedFiles (std::vector<std::unique_ptr<SampleItem>> items, Load
     std::vector<SampleItem*> added;
     for (auto& it : items)
     {
-        if (freeSampleSlots.empty()) break;
-        it->id = nextSampleId++;
-        it->dspSlot = freeSampleSlots.back();
-        freeSampleSlots.pop_back();
-        dsp.samples[it->dspSlot].store (it->data.get(), std::memory_order_release);
-        added.push_back (it.get());
-        library.push_back (std::move (it));
+        auto* item = addToLibrary (std::move (it));
+        if (item == nullptr) break;
+        added.push_back (item);
     }
     const int relinked = relinkPendingPads();
     listeners.call ([] (Listener& l) { l.libraryChanged(); });
@@ -990,7 +1047,7 @@ void Model::addLoadedFiles (std::vector<std::unique_ptr<SampleItem>> items, Load
             ids.push_back (p->id);
         }
         padsChanged (all);
-        if (targets.size() == 1 && ! targets.front()->momentary) triggerPadAction (targets.front()->id);
+        if (targets.size() == 1 && ! targets.front()->gate) triggerPadAction (targets.front()->id);
         else restartSounding (sounding);
         const String where = targets.empty() ? String (" (the pad is gone)")
                            : targets.size() == 1 ? String::fromUTF8 (" \xc2\xb7 on pad ") + String (padIndex (targets.front()->id)) + "."
@@ -1005,7 +1062,7 @@ void Model::addLoadedFiles (std::vector<std::unique_ptr<SampleItem>> items, Load
             size_t idx = 0;
             for (auto& p : pads)
             {
-                if (getSample (p.sampleId) != nullptr || p.pending) continue;
+                if ((getSample (p.sampleId) != nullptr && ! builtInOnly (p)) || p.pending) continue;
                 if (idx >= added.size()) break;
                 p.sampleId = added[idx]->id; p.name = added[idx]->name.substring (0, 20);
                 p.trimStart = 0; p.trimEnd = 1;
@@ -1036,7 +1093,7 @@ void Model::addLoadedFiles (std::vector<std::unique_ptr<SampleItem>> items, Load
             p->trimStart = 0; p->trimEnd = 1;
         }
         padsChanged (all);
-        if (targets.size() == 1 && ! targets.front()->momentary) triggerPadAction (targets.front()->id);
+        if (targets.size() == 1 && ! targets.front()->gate) triggerPadAction (targets.front()->id);
         else
             restartSounding (sounding);
         notifyToast (targets.size() > 1 ? "Loaded \"" + added.front()->name + "\" into " + String ((int) targets.size()) + " selected pads"
@@ -1070,8 +1127,14 @@ int Model::relinkPendingPads()
 
 void Model::deleteSample (int sampleId)
 {
+    const auto name = removeSample (sampleId);
+    if (name.isNotEmpty()) notifyToast ("Deleted " + name + " from the library.");
+}
+
+String Model::removeSample (int sampleId)
+{
     auto it = std::find_if (library.begin(), library.end(), [sampleId] (auto& s) { return s->id == sampleId; });
-    if (it == library.end()) return;
+    if (it == library.end()) return {};
     std::vector<int> ids;
     for (auto& p : pads)
         if (p.sampleId == sampleId)
@@ -1092,7 +1155,7 @@ void Model::deleteSample (int sampleId)
     if (armedSampleId == sampleId) { armedSampleId = 0; armedSkipPadId = -1; }
     padsChanged (ids);
     listeners.call ([] (Listener& l) { l.libraryChanged(); });
-    notifyToast ("Deleted " + name + " from the library.");
+    return name;
 }
 
 void Model::deleteAllSamples()
@@ -1264,13 +1327,12 @@ var Model::toSessionJson() const
         o->setProperty ("normX", r4 (p.x));
         o->setProperty ("normY", r4 (p.y));
         o->setProperty ("volumeDb", std::round (p.volumeDb * 100) / 100);   // 0.01 dB: what the slider gives
-        o->setProperty ("retrigger", p.retrigger);
         o->setProperty ("loop", p.loop);
         o->setProperty ("reverse", p.reverse);
         o->setProperty ("locked", p.locked());
         // native extras (the web version ignores them)
         if (p.lockPan != p.lockPitch) o->setProperty (p.lockPan ? "lockPan" : "lockPitch", true);
-        if (p.momentary) o->setProperty ("momentary", true);
+        if (p.gate) o->setProperty ("gate", true);
         if (p.loopGap > 0) o->setProperty ("loopGap", r4 (p.loopGap));
         if (p.detune > 0) o->setProperty ("detune", r4 (p.detune));
         if (p.muted) o->setProperty ("muted", true);
@@ -1345,13 +1407,12 @@ void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing
         if (name.isEmpty()) name = "Pad " + String (i + 1);
         auto& p = createPad (name.substring (0, 24), (float) clampNum (v["normX"], -1, 1, 0), (float) clampNum (v["normY"], -1, 1, 0));
         p.volumeDb = (float) clampNum (v["volumeDb"], -60, 6, -1.4);
-        p.retrigger = (bool) v["retrigger"];
         p.loop = v["loop"].isVoid() ? true : (bool) v["loop"];
         p.reverse = (bool) v["reverse"];
         p.lockPan = (bool) v["locked"] || (bool) v["lockPan"];
         p.lockPitch = (bool) v["locked"] || (bool) v["lockPitch"];
-        p.momentary = (bool) v["momentary"];
-        p.detune = (float) clampNum (v["detune"], 0, DETUNE_MAX_ST, 0);
+        p.gate = (bool) v["gate"] || (bool) v["momentary"];   // its name until Dec 2026; `retrigger` is ignored
+        p.detune = (float) clampNum (v["detune"], 0, DETUNE_MAX_ST, 0);   // semitones; older sessions have up to 12
         p.loopGap = (float) clampNum (v["loopGap"], 0, LOOP_GAP_MAX_S, 0);
         p.muted = (bool) v["muted"];
         p.trimStart = ts; p.trimEnd = te;
@@ -1369,7 +1430,9 @@ void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing
         else if (s.isObject() && s["name"].toString().isNotEmpty())
         {
             SampleRef ref { s["name"].toString().substring (0, 160), clampNum (s["duration"], 0, 86400, 0), s["path"].toString() };
-            if (auto* item = findSampleForRef (ref)) p.sampleId = item->id;
+            auto* item = findSampleForRef (ref);
+            if (item == nullptr && isBuiltIn (ref.path)) item = addBuiltInSound();
+            if (item != nullptr) p.sampleId = item->id;
             else
             {
                 need (ref);
@@ -1384,7 +1447,8 @@ void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing
             SampleRef ref { s["name"].toString().substring (0, 160), clampNum (s["duration"], 0, 86400, 0), s["path"].toString() };
             if (ref.name.isEmpty() && ref.path.isEmpty()) continue;
             if (ref.name.isEmpty()) ref.name = File::isAbsolutePath (ref.path) ? File (ref.path).getFileNameWithoutExtension() : ref.path;
-            if (findSampleForRef (ref) == nullptr) need (ref);
+            if (findSampleForRef (ref) != nullptr) continue;
+            if (isBuiltIn (ref.path)) addBuiltInSound(); else need (ref);
         }
     const int idx = jlimit (0, std::max (0, (int) pads.size() - 1), selectedIndex);
     selectedPadId = pads.empty() ? -1 : pads[(size_t) idx].id;
@@ -1701,6 +1765,12 @@ void Model::fromValueTree (const ValueTree& v)
             listeners.call ([] (Listener& l) { l.sessionsChanged(); });
         }
     }
+    // The sound inside the app is only for the first start: a state without it (deleted, or older) does not get it
+    bool hasBuiltIn = false;
+    for (auto e : v.getChildWithName ("LIBRARY")) hasBuiltIn |= isBuiltIn (e.getProperty ("path").toString());
+    if (hasBuiltIn) addBuiltInSound();
+    else
+        for (auto& it : library) if (isBuiltIn (it->path)) { removeSample (it->id); break; }
     const var data = JSON::parse (v.getProperty ("session").toString());
     if (data.isObject())
     {

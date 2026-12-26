@@ -49,6 +49,14 @@ template <typename T> static T* findComp (Component& c)   // the first component
     return nullptr;
 }
 
+template <typename T> static std::vector<T*> findAll (Component& c)
+{
+    std::vector<T*> out;
+    if (auto* x = dynamic_cast<T*> (&c)) out.push_back (x);
+    for (auto* ch : c.getChildren()) for (auto* r : findAll<T> (*ch)) out.push_back (r);
+    return out;
+}
+
 struct Runner : private Timer
 {
     File dir, shots;
@@ -101,6 +109,42 @@ struct Runner : private Timer
         wavB = writeSine (dir, "toneB.wav", 48000, 0.5, 660);
         proc = std::make_unique<LaukiProcessor>();
         proc->prepareToPlay (48000, 512);
+        {   // the first start: the sound inside the app, on every pad, and nothing sounding
+            auto& m = proc->model;
+            check (m.library.size() == 1 && m.library.front()->name == "Test sound" && m.library.front()->duration > 0.5, "first start: a sound in the library");
+            bool all = ! m.pads.empty();
+            for (auto& p : m.pads) all &= p.sampleId == m.library.front()->id;
+            const float before = render (20, *proc);
+            m.triggerPadAction (m.pads.front().id);
+            const float after = render (40, *proc);
+            check (all && before == 0.0f && after > 0.05f && after < 0.5f, "first start: silent, and a click on any pad sounds, at a moderate level (" + String (after, 3) + ")");
+            m.stopAll(); render (10, *proc);
+
+            // kept as built in, with no file
+            const auto js = m.toSessionJson();
+            const auto path = js["samples"][0]["path"].toString();
+            check (path == "builtin:Test sound" && js["pads"][0]["sample"]["path"].toString() == path, "a session writes it as built in: " + path);
+            check (! File::isAbsolutePath (path) && ! File::isAbsolutePath ("builtin:Some later sound"), "an older version does not take its path for a file");
+            MemoryBlock withIt; proc->getStateInformation (withIt);
+            struct T : lauki::Model::Listener { String last; void toast (const String& t, bool) override { last = t; } } t;
+            {
+                LaukiProcessor p; p.setStateInformation (withIt.getData(), (int) withIt.getSize());
+                check (p.model.library.size() == 1 && p.model.pads[5].sampleId == p.model.library.front()->id && ! p.model.pads[5].pending, "a state with it finds it in the app");
+                p.model.addListener (&t);
+                p.model.deleteAllSamples();
+                MemoryBlock without; p.getStateInformation (without);
+                LaukiProcessor q; q.model.addListener (&t); t.last.clear(); q.setStateInformation (without.getData(), (int) without.getSize());
+                check (q.model.library.empty() && q.model.pads[5].sampleId == 0 && ! t.last.contains ("Deleted"), "deleted: it does not come back at the next start");
+                String err;
+                check (q.model.applySessionJson (js, err) && q.model.library.size() == 1 && q.model.pads[5].sampleId > 0 && ! t.last.contains ("issing"), "...only with a session that uses it: " + t.last);
+                // one that this version does not have: missing, and it says so
+                auto later = JSON::parse (JSON::toString (js).replace ("Test sound", "Some later sound"));
+                q.model.deleteAllSamples();
+                check (q.model.applySessionJson (later, err) && q.model.library.empty() && q.model.pads[5].pending && t.last.contains ("Some later sound"), "a sound of another version is a missing sample, by name: " + t.last);
+                q.model.removeListener (&t); p.model.removeListener (&t);
+            }
+            m.deleteAllSamples();   // the tests from here start with an empty library
+        }
         check (proc->model.pads.size() > 100, "initial grid: " + String ((int) proc->model.pads.size()) + " pads");
         editor.reset (proc->createEditor());
         editor->setSize (1200, 760);
@@ -806,22 +850,22 @@ struct Runner : private Timer
                     };
                     auto down = [&] { arena->mouseDown (ev (on, ModifierKeys::leftButtonModifier)); };
                     auto up = [&] { arena->mouseUp (ev (on, 0)); };
-                    m.setPadsMomentary ({ id }, true);
+                    m.setPadsGate ({ id }, true);
                     down(); const bool d1 = m.isPadLooping (id); const float loud = render (10, *proc);
                     up(); render (10, *proc); const float quiet = render (4, *proc);
-                    check (d1 && loud > 0.01f && ! m.isPadLooping (id) && quiet < 1e-5f, "momentary pad: sounds while pressed, stops at release");
+                    check (d1 && loud > 0.01f && ! m.isPadLooping (id) && quiet < 1e-5f, "gate pad: sounds while pressed, stops at release");
                     m.assignSampleToTargets (m.library.front()->id);
                     m.selectPad (id); m.assignSampleToTargets (m.library.front()->id);
-                    check (! m.isPadSounding (id), "momentary pad: a new sound does not leave it sounding");
+                    check (! m.isPadSounding (id), "gate pad: a new sound does not leave it sounding");
                     m.stopAll();
                     a.loop = false; m.padsChanged ({ id });
                     down(); const float shot = render (6, *proc); up(); render (10, *proc);
-                    check (shot > 0.01f && render (4, *proc) < 1e-5f, "momentary one-shot: cut at release");
-                    a.loop = true; m.setPadsMomentary ({ id }, false);
+                    check (shot > 0.01f && render (4, *proc) < 1e-5f, "gate one-shot: cut at release");
+                    a.loop = true; m.setPadsGate ({ id }, false);
                     down(); up(); render (4, *proc);
                     check (m.isPadLooping (id), "normal pad: goes on after the release");
-                    m.setPadsMomentary ({ id }, true);
-                    check (! m.isPadLooping (id), "momentary turned on while it loops: it stops");
+                    m.setPadsGate ({ id }, true);
+                    check (! m.isPadLooping (id), "Gate turned on while it loops: it stops");
                     m.stopAll();
 
                     // lock per axis: Scramble and Reset Positions move the other one
@@ -836,20 +880,20 @@ struct Runner : private Timer
                     const auto slots = lauki::Model::initialGridSlots();
                     check (p1.x == 0.123f && p1.y == slots[1].y && p2.y == 0.456f && p2.x == slots[2].x, "Reset Positions respects the lock of each axis");
 
-                    a.loopGap = 0.5f; a.detune = 2.5f; m.padsChanged ({ id });
+                    a.loopGap = 0.5f; a.detune = 0.25f; m.padsChanged ({ id });
                     {
                         MemoryBlock mb; proc->getStateInformation (mb);
                         LaukiProcessor p4; p4.setStateInformation (mb.getData(), (int) mb.getSize());
                         const auto& q = p4.model.pads;
-                        check (q.size() == m.pads.size() && q[0].momentary && std::abs (q[0].loopGap - 0.5f) < 1e-4f && q[0].detune == 2.5f && q[3].detune == 0 && q[1].lockPan && ! q[1].lockPitch
-                                   && ! q[2].lockPan && q[2].lockPitch && ! q[3].momentary && q[3].loopGap == 0,
-                               "momentary, gap, detune and axis locks kept in the state");
+                        check (q.size() == m.pads.size() && q[0].gate && std::abs (q[0].loopGap - 0.5f) < 1e-4f && std::abs (q[0].detune - 0.25f) < 1e-4f && q[3].detune == 0 && q[1].lockPan && ! q[1].lockPitch
+                                   && ! q[2].lockPan && q[2].lockPitch && ! q[3].gate && q[3].loopGap == 0,
+                               "gate, gap, detune and axis locks kept in the state");
                         const auto js = m.toSessionJson();
                         check (! (bool) js["pads"][1]["locked"], "a pad locked on one axis is not \"locked\" for the web version");
                     }
 
                     // left looping with its gap, for the screenshot below
-                    m.setPadsMomentary ({ id }, false);
+                    m.setPadsGate ({ id }, false);
                     m.triggerPadAction (id, true);
 
                     const auto n = m.pads.size();
@@ -871,7 +915,7 @@ struct Runner : private Timer
                         {
                             auto& p = m.pads[(size_t) (40 + i)];
                             p.x = -0.6f + 0.11f * (float) i; p.y = 0.9f;
-                            p.loopGap = i < 5 ? gaps[i] : 0; p.detune = i == 1 ? 0.35f : 0; p.momentary = i >= 5 && i < 9; p.reverse = i == 6 || i == 8;
+                            p.loopGap = i < 5 ? gaps[i] : 0; p.detune = i == 1 ? 0.35f : 0; p.gate = i >= 5 && i < 9; p.reverse = i == 6 || i == 8;
                             p.lockPan = i == 7 || i == 8 || i == 9 || i == 11; p.lockPitch = i == 8 || i == 10 || i == 11;
                         }
                         m.syncPads();
@@ -1063,6 +1107,11 @@ struct Runner : private Timer
                 m.stopAll();
                 {   // Presets (guide §5): four sessions inside the app, without samples
                     LaukiProcessor fresh;
+                    fresh.prepareToPlay (48000, 512);
+                    check (fresh.model.applySession (2), "first start: a preset");
+                    fresh.model.triggerPadAction (fresh.model.pads[2].id, true);
+                    check (render (20, fresh) > 0.01f, "...sounds with the sound of the app");
+                    fresh.model.sessionStore.selected = {};
                     const auto names = fresh.model.sessionStore.displayNames();
                     check (names.size() >= 4 && names[0] == "1 Calm" && names[1] == "2 Rhythm" && names[2] == "3 Melody" && names[3] == "4 Extreme"
                                && fresh.model.activeSession() == -1,
@@ -1112,7 +1161,7 @@ struct Runner : private Timer
                     check (! p8.model.sessionStore.displayNames().contains ("1 Calm") && p8.model.sessionStore.displayNames().contains ("2 Rhythm"),
                            "a removed preset stays removed after save / restore");
                     // with nothing loaded, the toast says so
-                    LaukiProcessor empty;
+                    LaukiProcessor empty; empty.model.deleteAllSamples();
                     struct T : lauki::Model::Listener { String last; bool error = false; void toast (const String& t, bool e) override { last = t; error = e; } } t2;
                     empty.model.addListener (&t2);
                     empty.model.applySession (0);
@@ -1246,7 +1295,7 @@ struct Runner : private Timer
                     return nullptr;
                 };
                 const int smp = m.library.front()->id;
-                for (int i = 0; i < 6; ++i) { auto& p = m.pads[(size_t) i]; p.sampleId = smp; p.loop = i != 2; p.muted = false; p.momentary = false; p.setLocked (false); m.padsChanged ({ p.id }); }
+                for (int i = 0; i < 6; ++i) { auto& p = m.pads[(size_t) i]; p.sampleId = smp; p.loop = i != 2; p.muted = false; p.gate = false; p.setLocked (false); m.padsChanged ({ p.id }); }
                 const int a = m.pads[0].id, b = m.pads[1].id, shot = m.pads[2].id, c = m.pads[3].id;
                 auto pump = [&] (int n) { render (n, *proc); ed->createComponentSnapshot ({ 0, 0, 8, 8 }); };
 
@@ -1364,8 +1413,8 @@ struct Runner : private Timer
                     const int right = ModifierKeys::rightButtonModifier, shift = ModifierKeys::shiftModifier;
                     auto prepare = [&]
                     {
-                        src.sampleId = smp; src.volumeDb = -9; src.loop = true; src.loopGap = 0.7f; src.detune = 1.5f; src.retrigger = true; src.momentary = true; src.reverse = true; src.muted = true;
-                        dst.sampleId = 0; dst.volumeDb = -2; dst.loop = false; dst.loopGap = 0; dst.detune = 0; dst.retrigger = false; dst.momentary = false; dst.reverse = false; dst.muted = false;
+                        src.sampleId = smp; src.volumeDb = -9; src.loop = true; src.loopGap = 0.7f; src.detune = 0.5f; src.gate = true; src.reverse = true; src.muted = true;
+                        dst.sampleId = 0; dst.volumeDb = -2; dst.loop = false; dst.loopGap = 0; dst.detune = 0; dst.gate = false; dst.reverse = false; dst.muted = false;
                         dst.lockPan = true; src.lockPan = false;
                     };
                     const auto from = centre (src.id), to = centre (dst.id);
@@ -1374,13 +1423,13 @@ struct Runner : private Timer
                     arena.mouseDown (ev (from, right)); arena.mouseDrag (ev (to, right));
                     const String l1 = arena.soundLabel();
                     arena.mouseUp (ev (to, right));
-                    check (l1 == "copy sound" && dst.sampleId == smp && dst.reverse && dst.volumeDb == -2 && ! dst.loop && ! dst.momentary, "right-drag: only the sound: " + toasts.last);
+                    check (l1 == "copy sound" && dst.sampleId == smp && dst.reverse && dst.volumeDb == -2 && ! dst.loop && ! dst.gate, "right-drag: only the sound: " + toasts.last);
                     prepare();
                     arena.mouseDown (ev (from, right)); arena.mouseDrag (ev (to, right)); arena.mouseDrag (ev (to, right | shift));
                     const String l2 = arena.soundLabel();
                     snapshot ("editor_copy_all.png");
                     arena.mouseUp (ev (to, right));   // what counts is the label at the release
-                    check (l2 == "copy all" && dst.sampleId == smp && dst.volumeDb == -9 && dst.loop && dst.loopGap == 0.7f && dst.detune == 1.5f && dst.retrigger && dst.momentary && dst.reverse,
+                    check (l2 == "copy all" && dst.sampleId == smp && dst.volumeDb == -9 && dst.loop && dst.loopGap == 0.7f && dst.detune == 0.5f && dst.gate && dst.reverse,
                            "right-drag with Shift: the sound and every setting");
                     check (dst.x == dx && dst.y == dy && ! dst.muted && dst.lockPan && m.selectedIds.empty() && toasts.last == "Pad 1 copied to pad 2.", "...but not the place, the mute, the locks or the selection: " + toasts.last);
                     none.sampleId = 0; none.pending.reset(); none.volumeDb = -5;
@@ -1388,7 +1437,7 @@ struct Runner : private Timer
                     const String l3 = arena.soundLabel();
                     arena.mouseUp (ev (to, right));
                     check (l3 == "copy all" && dst.sampleId == 0 && dst.volumeDb == -5, "from a pad without a sample: always all");
-                    prepare(); src.momentary = false; src.muted = false; src.lockPan = dst.lockPan = false;
+                    prepare(); src.gate = false; src.muted = false; src.lockPan = dst.lockPan = false;
                     dst.sampleId = smp; dst.loop = true;
                     m.padsChanged ({ src.id, dst.id });
                     m.triggerPadAction (dst.id, true);
@@ -1406,6 +1455,118 @@ struct Runner : private Timer
                     };
                     walk (*findComp<lauki::InspectorContent> (*ed));   // (the text of a menu passes the click to the menu)
                     check (bad.isEmpty(), "the parts of the panel that take no keys leave the focus where it was " + bad);
+                }
+
+                {   // Gate, Loop, Reverse (as the SP-303), sweep, playhead and gap
+                    m.stopAll(); m.resetPadPositions(); render (4, *proc);
+                    auto &p1 = m.pads[60], &p2 = m.pads[61], &p3 = m.pads[62], &far = m.pads[200];
+                    for (auto* p : { &p1, &p2, &p3, &far }) { p->sampleId = smp; p->gate = false; p->loop = true; p->reverse = false; p->loopGap = 0; p->detune = 0; p->muted = false; }
+                    p2.loop = false;
+                    m.padsChanged ({ p1.id, p2.id, p3.id });
+                    const auto c1 = centre (p1.id), c2 = centre (p2.id), c3 = centre (p3.id);
+                    const auto away = centre (far.id);
+                    // a sweep only starts sounds
+                    m.triggerPadAction (p3.id, true);
+                    arena.mouseDown (ev (c1, left)); arena.mouseDrag (ev (c2, left)); arena.mouseDrag (ev (c3, left)); arena.mouseDrag (ev (c1, left));
+                    check (m.isPadLooping (p1.id) && m.isPadSounding (p2.id) && m.isPadLooping (p3.id), "a sweep over loops that sound does not stop them, back over the first one either");
+                    arena.mouseUp (ev (c1, 0));
+                    arena.mouseDown (ev (c1, left)); arena.mouseUp (ev (c1, 0));
+                    check (! m.isPadLooping (p1.id) && m.isPadLooping (p3.id), "a click on a loop stops that one");
+                    m.stopAll();
+                    // many pads at once
+                    std::vector<int> many;
+                    for (int i = 0; i < 40; ++i) { auto& p = m.pads[(size_t) (100 + i)]; p.sampleId = smp; p.loop = true; p.gate = false; p.volumeDb = -30; many.push_back (p.id); }
+                    m.padsChanged (many);
+                    for (int id : many) m.triggerPadAction (id, true);
+                    render (10, *proc);
+                    int on = 0; for (int i = 0; i < 40; ++i) on += proc->dsp.status.loopPhase[(size_t) m.getPad (many[(size_t) i])->slot].load() >= 0 ? 1 : 0;
+                    check (on == 40, "40 pads loop at once (before, 12): " + String (on));
+                    m.stopAll(); render (10, *proc);
+
+                    // the playhead, in every mode: x of the red line over the pad
+                    auto redAt = [&] (const lauki::Pad& p, int w) -> int
+                    {
+                        const auto c = arena.padCentre (p.id);
+                        const auto img = arena.createComponentSnapshot (Rectangle<int> ((int) c.x - 14, (int) c.y + 6, w, 1), true, 1.0f);
+                        for (int px = 0; px < img.getWidth(); ++px) { const auto q = img.getPixelAt (px, 0); if (q.getRed() > 200 && q.getGreen() < 70 && q.getBlue() < 100) return px; }
+                        return -1;
+                    };
+                    struct Case { bool loop, rev, gate; };
+                    for (auto k : { Case { false, false, false }, { false, true, false }, { true, false, false }, { true, true, false }, { false, false, true }, { true, true, true } })
+                    {
+                        p1.loop = k.loop; p1.reverse = k.rev; p1.gate = k.gate; m.padsChanged ({ p1.id });
+                        m.triggerPadAction (p1.id, true);
+                        m.setPlayPhaseForTest (p1.id, 0.25f);
+                        const int x1 = redAt (p1, 28);
+                        m.setPlayPhaseForTest (p1.id, 0.75f);
+                        const int x2 = redAt (p1, 28);
+                        check (x1 >= 0 && x2 >= 0 && (k.rev ? x1 > x2 + 8 : x2 > x1 + 8), String ("playhead: ") + (k.loop ? "loop" : "one-shot") + (k.rev ? ", reverse" : "") + (k.gate ? ", gate" : "") + " (" + String (x1) + ", " + String (x2) + ")");
+                        m.stopAll();
+                    }
+                    m.triggerPadAction (p1.id, true); m.padAnimation = false; m.setPlayPhaseForTest (p1.id, 0.5f);
+                    check (redAt (p1, 28) < 0, "no playhead with Pad animation off");
+                    m.padAnimation = true; m.stopAll();
+                    // the gap: a piece as high as the pad; in reverse the line runs from right to left there too
+                    p1.gate = false; p1.loop = true; p1.loopGap = 4.0f;
+                    for (bool rev : { false, true })
+                    {
+                        p1.reverse = rev; m.padsChanged ({ p1.id });
+                        m.triggerPadAction (p1.id, true);
+                        m.setPlayPhaseForTest (p1.id, 0.6f, 0.5f);
+                        const int x1 = redAt (p1, 60);
+                        m.setPlayPhaseForTest (p1.id, 0.9f, 0.5f);
+                        const int x2 = redAt (p1, 60);
+                        check (x1 >= 27 && x2 >= 27 && (rev ? x1 > x2 + 6 : x2 > x1 + 6), String ("the gap") + (rev ? " in reverse" : "") + " (" + String (x1) + ", " + String (x2) + ")");
+                        m.stopAll();
+                    }
+                    const auto pc = arena.padCentre (p1.id);
+                    check (arena.padIdAt (pc.translated (13.0f + 8.0f, 12.0f)) == p1.id && arena.padIdAt (pc.translated (13.0f + 8.0f, 16.0f)) != p1.id, "the piece of the gap is part of the pad, as high as it");
+
+                    // the panel: three switches, and PAN | PITCH
+                    auto& ic = *findComp<lauki::InspectorContent> (*ed);
+                    auto toggles = findAll<lauki::MultiToggle> (ic);
+                    check (toggles.size() == 2, "GATE | LOOP | REVERSE and PAN | PITCH");
+                    auto press = [&] (lauki::MultiToggle& t, int part)
+                    {
+                        const auto at = t.part (part).getCentre();
+                        t.mouseDown (MouseEvent (Desktop::getInstance().getMainMouseSource(), at, ModifierKeys (left), 0, 0, 0, 0, 0, &t, &t, Time::getCurrentTime(), at, Time::getCurrentTime(), 1, false));
+                    };
+                    using MT = lauki::MultiToggle;
+                    auto &mode = *toggles[0], &lock = *toggles[1];
+                    p1.reverse = false; p1.loopGap = 0; p1.setLocked (false); p2.setLocked (false); p2.gate = false; p2.reverse = false;
+                    m.setSelection ({ p1.id, p2.id }, p1.id);   // p1 loops, p2 does not
+                    check (mode.get (0) == MT::Off && mode.get (1) == MT::Mixed && mode.get (2) == MT::Off, "two pads: Loop is mixed");
+                    press (mode, 0); press (mode, 1); press (mode, 2); press (lock, 0);
+                    check (p1.gate && p2.gate && p1.loop && p2.loop && p1.reverse && p2.reverse && p1.lockPan && p2.lockPan && ! p1.lockPitch, "a click sets both pads: gate, loop, reverse, pan lock");
+                    press (lock, 1);
+                    check (p1.locked() && lock.get (0) == MT::On && lock.get (1) == MT::On, "PAN and PITCH: the old Lock");
+                    press (mode, 0); press (mode, 1); press (lock, 0); press (lock, 1);
+                    check (! p1.gate && ! p2.loop && ! p1.lockPan && ! p1.lockPitch, "and off again");
+
+                    // sessions of before: momentary is Gate, retrigger goes, the detune stays inside +/-100 cents
+                    auto js = JSON::parse (JSON::toString (m.toSessionJson()));
+                    auto* o = js["pads"][0].getDynamicObject();
+                    check (! o->hasProperty ("retrigger") && ! o->hasProperty ("momentary"), "sessions do not write the old names");
+                    o->setProperty ("retrigger", true); o->setProperty ("momentary", true); o->setProperty ("detune", 7.0); o->setProperty ("locked", true); o->setProperty ("loop", true); o->removeProperty ("gate");
+                    LaukiProcessor old; String err;
+                    check (old.model.applySessionJson (js, err) && old.model.pads[0].gate && old.model.pads[0].loop && old.model.pads[0].detune == 1.0f && old.model.pads[0].locked(),
+                           "a session of v0.3.2 opens: momentary -> Gate, detune limited, locked " + err);
+                    const auto back = old.model.toSessionJson();
+                    check ((bool) back["pads"][0]["gate"], "and is written with gate");
+
+                    // a picture of every mode
+                    m.setSelection ({}, p1.id);
+                    for (int i = 0; i < 12; ++i)
+                    {
+                        auto& p = m.pads[(size_t) (32 + i)];
+                        p.sampleId = smp; p.volumeDb = -20; p.x = -0.8f + 0.14f * (float) i; p.y = 0.75f;
+                        p.gate = (i & 1) != 0; p.loop = i >= 4; p.reverse = (i & 2) != 0; p.loopGap = i >= 8 ? (i < 10 ? 0.3f : 4.0f) : 0; p.setLocked (false); p.lockPan = i == 5; p.lockPitch = i == 6;
+                        m.padsChanged ({ p.id }); m.triggerPadAction (p.id, true); m.setPlayPhaseForTest (p.id, i == 9 || i == 11 ? 0.8f : 0.3f, i >= 8 ? 0.5f : 1.0f);
+                    }
+                    m.setSelection ({ m.pads[42].id, m.pads[43].id }, m.pads[43].id);
+                    snapshot ("editor_modes.png");
+                    m.stopAll(); m.setSelection ({}, p1.id);
+                    toasts.last.clear();
                 }
 
                 // the top bar: the two icons are the last, the numbers go first in a narrow window

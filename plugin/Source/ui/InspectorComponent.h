@@ -29,17 +29,24 @@ private:
     float xOf (float db) const;
 };
 
-// Lock axis: PAN and PITCH, two independent switches in one control (both lit = Lock)
-class AxisToggle : public juce::Component
+// Switches that are independent, side by side in one control: GATE | LOOP | REVERSE, PAN | PITCH (lit = on)
+class MultiToggle : public juce::Component, public juce::TooltipClient
 {
 public:
     enum State { Off, On, Mixed };
-    void set (State pan, State pitch) { if (st[0] != pan || st[1] != pitch) { st[0] = pan; st[1] = pitch; repaint(); } }
-    std::function<void (bool pan, bool on)> onChange;
+    struct Item { juce::String text; juce::Colour colour; juce::String tooltip; };
+    explicit MultiToggle (std::vector<Item> i) : items (std::move (i)), st (items.size(), Off) {}
+    void set (std::vector<State> s) { if (st != s) { st = std::move (s); repaint(); } }
+    std::function<void (int index, bool on)> onChange;
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    juce::String getTooltip() override;
+    State get (int i) const { return st[(size_t) i]; }
+    juce::Rectangle<float> part (int i) const;
 private:
-    State st[2] = { Off, Off };
+    int partAt (juce::Point<float>) const;
+    std::vector<Item> items;
+    std::vector<State> st;
 };
 
 class InspectorContent : public juce::Component, private Model::Listener
@@ -98,10 +105,18 @@ private:
     juce::Label volLbl { {}, "Vol." }, volValue;
     juce::Slider volSlider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     struct ToggleRow { juce::Label name; Badge pill; SegToggle seg; ToggleRow (juce::Colour c) : seg (c) {} };
-    ToggleRow muteRow { juce::Colour (0xff475569) }, retrigRow { juce::Colour (0xff2563eb) }, revRow { juce::Colour (0xff7c3aed) }, loopRow { juce::Colour (0xff059669) },
-              lockRow { juce::Colour (0xffbe123c) }, momentRow { juce::Colour (0xffd97706) };
-    juce::Label axisLbl { {}, "Lock axis" };
-    AxisToggle axisToggle;
+    ToggleRow muteRow { juce::Colour (0xff475569) };
+    // how a press plays the pad, as the three buttons of the Boss SP-303
+    MultiToggle modeToggle { {
+        { "GATE", juce::Colour (0xffd97706), "Gate: the pad sounds only while you press it (or hold its MIDI note), and is drawn round. "
+                                             "Off: it goes on after you let go. Also in the right-click menu" },
+        { "LOOP", juce::Colour (0xff059669), "Loop: it repeats until you press again (with Gate, until you let go). "
+                                             "Off: it plays once, and a new press starts it again. Also in the right-click menu" },
+        { "REVERSE", juce::Colour (0xff7c3aed), "Reverse: it plays backwards. Also in the right-click menu" } } };
+    juce::Label lockLbl { {}, "Lock" };
+    MultiToggle lockToggle { {
+        { "PAN", juce::Colour (0xffbe123c), "Lock the pan: the pad only moves up and down. Scramble and Reset Positions respect it. Also in the right-click menu" },
+        { "PITCH", juce::Colour (0xffbe123c), "Lock the pitch: the pad only moves left and right. Scramble and Reset Positions respect it. Also in the right-click menu" } } };
 
     // Pad Control card
     Badge controlBadge;                          // PAD CONTROL acts on the same pads as the PADS card: PAD #N / 3 PADS / ALL PADS

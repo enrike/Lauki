@@ -27,13 +27,14 @@ public:
     std::function<bool()> buttonIsDown = [] { return juce::ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown(); };
     void setDropTargets (std::vector<int> ids, juce::String label);   // audio files dragged over a pad
     std::function<void (std::vector<int>)> onImportSound;         // "import sound..." in the pad menu
+    juce::Point<float> padCentre (int id) const { auto* p = model.getPad (id); return p != nullptr ? normToPixel (p->x, p->y) : juce::Point<float>(); }
     juce::String soundLabel() const { return copyAll ? "copy all" : "copy sound"; }   // next to the pointer
     int padIdAt (juce::Point<float> pt) { auto* p = padAt (pt); return p != nullptr ? p->id : -1; }
 
     void randomise();                   // Scramble button
     void cloneSelected (int id);
     void endMove();                     // a move ends where it is
-    void releaseHeld();                 // the momentary pad under the button stops
+    void releaseHeld();                 // the gate pad under the button stops
     void invalidateGrid() { gridImage = {}; repaint(); }
 
     void paint (juce::Graphics&) override;
@@ -66,10 +67,9 @@ private:
     void repaintPad (const Pad& p);
 
     void startDrag (juce::Point<float> from, Pad& p);
-    void activateInSweep (Pad& p, bool forceStart);
+    void activateInSweep (Pad& p, bool entering);
     void openContextMenu (Pad& p, juce::Point<int> screenPos);
     void openFieldMenu (juce::Point<float> pt, juce::Point<int> screenPos);
-    void drawGapBar (juce::Graphics&, const Pad&, juce::Rectangle<float> pad) const;
     void paintTargetRings (juce::Graphics&, const std::vector<int>& ids);
     void updateSoundTargets (juce::Point<float> pt);
     bool updateCopyAll (bool shift);    // true when it changed
@@ -93,8 +93,8 @@ private:
     juce::Point<float> dragOffset, marqueeStart, marqueeEnd, mousePos;
     std::set<int> marqueeBase, marqueeBefore;           // what the box adds to; what was selected before it (Esc)
     std::unordered_map<int, juce::Point<float>> groupStart, groupBefore;   // pixels where the drag starts; x, y before it (Esc)
-    std::vector<int> sweepTrail;
-    int heldPad = -1, heldUpTicks = 0;                  // momentary pad pressed with the mouse
+    int sweepPad = -1;                                  // the last pad the sweep went into
+    int heldPad = -1, heldUpTicks = 0;                  // gate pad pressed with the mouse
     bool fieldMenuArmed = false;                        // right button pressed on empty space: its menu opens at mouse up
     juce::Point<float> fieldPressPos;
     // right button on a pad: a click opens its menu at mouse up, a drag copies its sound

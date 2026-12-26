@@ -81,33 +81,18 @@ Point<float> ArenaComponent::pixelToNorm (float px, float py) const
     return { nx, ny };
 }
 
-// The silence between the repetitions of a loop: a bar on the right of the pad, longer with the gap (square root,
-// so that short gaps can be seen too)
-static float gapBarWidth (const Pad& p)
+// The silence between the repetitions of a loop: a piece on the right of the pad, as high as it, so that the pad
+// becomes a rectangle; longer with the gap (square root, so that short gaps can be seen too)
+static float gapWidth (const Pad& p)
 {
     return p.loop && p.loopGap > 0 ? 3.0f + 21.0f * std::sqrt (p.loopGap / (float) LOOP_GAP_MAX_S) : 0.0f;
-}
-
-void ArenaComponent::drawGapBar (Graphics& g, const Pad& p, Rectangle<float> pad) const
-{
-    const float w = gapBarWidth (p);
-    if (w <= 0) return;
-    const Rectangle<float> r (pad.getRight() - 1.0f, pad.getCentreY() - 5.0f, w + 1.0f, 10.0f);
-    g.setColour (Colours::white.withAlpha (0.85f)); g.fillRect (r);
-    g.setColour (Colour (0xff94a3b8)); g.drawRect (r, 1.0f);
-    const float gp = model.padAnimation ? model.getLoopGapPhase (p.id) : -1.0f;
-    if (gp >= 0)
-    {
-        g.setColour (Pal::red);
-        g.fillRect (pad.getRight() + std::floor (gp * w), r.getY(), 1.0f, r.getHeight());
-    }
 }
 
 Rectangle<int> ArenaComponent::padRect (const Pad& p, float grow) const
 {
     const auto c = normToPixel (p.x, p.y);
     auto r = Rectangle<float> (FIXED_PAD_SIZE + grow * 2, FIXED_PAD_SIZE + grow * 2).withCentre (c);
-    r.setRight (std::max (r.getRight(), c.x + FIXED_PAD_SIZE * 0.5f + gapBarWidth (p)));
+    r.setRight (std::max (r.getRight(), c.x + FIXED_PAD_SIZE * 0.5f + gapWidth (p) + grow));
     return r.getSmallestIntegerContainer().expanded (1);
 }
 
@@ -123,6 +108,13 @@ Pad* ArenaComponent::padAt (Point<float> pt)
             const auto c = normToPixel (p.x, p.y);
             if (std::abs (pt.x - c.x) <= half && std::abs (pt.y - c.y) <= half) return &p;
         }
+    // then the piece of the gap, which may lie over the next pad
+    for (int i = (int) model.pads.size() - 1; i >= 0; --i)
+    {
+        auto& p = model.pads[(size_t) i];
+        const auto d = pt - normToPixel (p.x, p.y);
+        if (d.x > half && d.x <= half + gapWidth (p) && std::abs (d.y) <= half) return &p;
+    }
     return nullptr;
 }
 
@@ -381,37 +373,51 @@ void ArenaComponent::paintPad (Graphics& g, const Pad& p, double now)
     if (auto it = flashes.find (p.id); it != flashes.end()) flashAge = now - it->second;
     const bool pulsing = flashAge >= 0 && flashAge < FLASH_MS;
 
-    Colour fill = Colours::white;
-    float phase = -1;
-    if (looping && model.padAnimation && model.getLoopGapPhase (p.id) < 0)   // white and no playhead in the gap
-    {
-        phase = model.getLoopPhase (p.id);
-        if (phase >= 0)
-        {
-            const float q = std::round (phase * 32) / 32;
-            fill = Colours::white.interpolatedWith (target, q);
-        }
-    }
+    // where the playhead is, in any mode: in the region, or in the silence after it (white and with no colour then)
+    const float gapPhase = model.padAnimation ? model.getLoopGapPhase (p.id) : -1.0f;
+    const float phase = ! model.padAnimation || gapPhase >= 0 ? -1.0f : looping ? model.getLoopPhase (p.id) : model.getShotPhase (p.id);
+    Colour fill = phase >= 0 ? Colours::white.interpolatedWith (target, std::round (phase * 32) / 32) : Colours::white;
     if (pulsing) fill = target;
 
-    auto body = pulsing ? r.withSizeKeepingCentre (r.getWidth() * 0.91f, r.getHeight() * 0.91f) : r;
-    drawGapBar (g, p, body);
-    // momentary pads are round (as in the SuperCollider Lauki), the others square
-    const bool round = p.momentary;
-    g.setColour (Colours::black.withAlpha (0.2f));
-    const auto shadow = body.translated (0, 1).expanded (0.5f);
-    if (round) g.fillEllipse (shadow); else g.fillRect (shadow);
-    g.setColour (fill);
-    if (round) g.fillEllipse (body); else g.fillRect (body);
-
-    if (phase >= 0)
+    const auto body = pulsing ? r.withSizeKeepingCentre (r.getWidth() * 0.91f, r.getHeight() * 0.91f) : r;
+    const float gapW = gapWidth (p);
+    const auto whole = body.withRight (body.getRight() + gapW);
+    // gate pads are round (as in the SuperCollider Lauki), the others square
+    const bool round = p.gate;
+    auto shape = [round] (Rectangle<float> a)
     {
-        const float x = p.reverse ? 1 - phase : phase;
-        const float px = std::round (x * FIXED_PAD_SIZE * (body.getWidth() / FIXED_PAD_SIZE));
+        Path path;
+        if (round) path.addRoundedRectangle (a, a.getHeight() * 0.5f); else path.addRectangle (a);
+        return path;
+    };
+    g.setColour (Colours::black.withAlpha (0.2f));
+    g.fillPath (shape (whole.translated (0, 1).expanded (0.5f)));
+    if (gapW > 0)   // the pad, and the piece of the gap in light grey, with a line between them
+    {
+        g.setColour (Pal::slate100);
+        g.fillPath (shape (whole));
+        Graphics::ScopedSaveState ss (g);
+        Path left; left.addRectangle (body);
+        g.reduceClipRegion (left);
+        g.setColour (fill);
+        g.fillPath (shape (whole));
+    }
+    else { g.setColour (fill); g.fillPath (shape (body)); }
+    if (gapW > 0) { g.setColour (Colour (0xff94a3b8)); g.fillRect (body.getRight() - 0.5f, body.getY(), 1.0f, body.getHeight()); }
+
+    if (phase >= 0 || gapPhase >= 0)
+    {
+        // in reverse everything runs from right to left, the gap too
+        const float along = phase >= 0 ? phase : gapPhase, from = phase >= 0 ? body.getX() : body.getRight(), w = phase >= 0 ? body.getWidth() : gapW;
+        const float px = std::floor (from + (p.reverse ? 1.0f - along : along) * std::max (0.0f, w - 1.0f));   // on a whole pixel: sharp
         float len = body.getHeight();
-        if (round) { const float rad = body.getWidth() * 0.5f, d = px + 0.5f - rad; len = 2.0f * std::sqrt (std::max (0.0f, rad * rad - d * d)); }
+        if (round)   // shorter in the round ends
+        {
+            const float rad = len * 0.5f, x = px + 0.5f, d = std::max ({ whole.getX() + rad - x, x - (whole.getRight() - rad), 0.0f });
+            len = 2.0f * std::sqrt (std::max (0.0f, rad * rad - d * d));
+        }
         g.setColour (Pal::red);
-        g.fillRect (body.getX() + px, body.getCentreY() - len * 0.5f, 1.0f, len);
+        g.fillRect (px, body.getCentreY() - len * 0.5f, 1.0f, len);
     }
 
     // badges: lock, ◀ reverse, ↻ loop (top right)
@@ -456,17 +462,18 @@ void ArenaComponent::paintPad (Graphics& g, const Pad& p, double now)
     const Colour line = looping ? Pal::green : (p.muted ? Colour (0xff94a3b8) : Pal::dark);   // grey = muted
     const float lw = 1.0f;   // owner decision: 1 px, looping or not
     g.setColour (line);
-    if (round) g.drawEllipse (body.reduced (lw * 0.5f), lw);
-    else g.drawRect (body.reduced (lw * 0.5f - 0.0001f).expanded (lw * 0.5f), lw);
+    if (round) g.strokePath (shape (whole.reduced (lw * 0.5f)), PathStrokeType (lw));
+    else g.drawRect (whole.reduced (lw * 0.5f - 0.0001f).expanded (lw * 0.5f), lw);
 
     if (sel)
     {
         // selection mark shared by every ixi app (ixi-juce-guide §3): 1 px blue frame 3 px outside the
         // pad, with a 1 px white line just inside it so it reads on any background
         g.setColour (Colour (0xff2563eb));
-        g.drawRect (r.expanded (3.0f), 1.0f);
+        const auto frame = r.withRight (r.getRight() + gapW);
+        g.drawRect (frame.expanded (3.0f), 1.0f);
         g.setColour (Colours::white);
-        g.drawRect (r.expanded (2.0f), 1.0f);
+        g.drawRect (frame.expanded (2.0f), 1.0f);
     }
 
     if (flashAge >= 0 && flashAge < RING_MS)
@@ -511,7 +518,7 @@ void ArenaComponent::tick()
         // Shift pressed or released with the pointer still
         if (soundDragging && updateCopyAll (ModifierKeys::getCurrentModifiersRealtime().isShiftDown())) repaint();
     }
-    // a momentary pad whose release never arrived does not go on sounding
+    // a gate pad whose release never arrived does not go on sounding
     if (heldPad >= 0)
     {
         if (buttonIsDown()) heldUpTicks = 0;
@@ -524,11 +531,11 @@ void ArenaComponent::tick()
         if (p != nullptr) repaintPad (*p);
         it = (p == nullptr || now - it->second > RING_MS + 40) ? flashes.erase (it) : std::next (it);
     }
-    // loops: fill colour and playhead, only when a pixel changes
+    // pads that sound: fill colour and playhead, only when a pixel changes
     for (auto it = animState.begin(); it != animState.end();)
     {
         auto* p = model.getPad (it->first);
-        if (p == nullptr || ! model.isPadLooping (it->first) || ! model.padAnimation)
+        if (p == nullptr || ! model.isPadSounding (it->first) || ! model.padAnimation)
         {
             if (p != nullptr) repaintPad (*p);
             it = animState.erase (it);
@@ -536,17 +543,17 @@ void ArenaComponent::tick()
         else ++it;
     }
     if (! model.padAnimation) return;
-    for (const auto& [id, info] : model.loops())
+    auto move = [this] (int id, float ph, float gp)
     {
         auto* p = model.getPad (id);
-        if (p == nullptr) continue;
-        const float ph = model.getLoopPhase (id), gp = model.getLoopGapPhase (id);
-        if (ph < 0) continue;
-        Anim a { roundToInt (ph * 32), roundToInt ((p->reverse ? 1 - ph : ph) * FIXED_PAD_SIZE) };
-        if (gp >= 0) a = { -2, (int) (gp * gapBarWidth (*p)) };
+        if (p == nullptr || (ph < 0 && gp < 0)) return;
+        auto at = [p] (float along, float w) { return (int) ((p->reverse ? 1 - along : along) * w); };
+        const Anim a = gp >= 0 ? Anim { -2, at (gp, gapWidth (*p)) } : Anim { roundToInt (ph * 32), at (ph, (float) FIXED_PAD_SIZE) };
         auto& s = animState[id];
         if (s.q != a.q || s.ph != a.ph) { s = a; repaintPad (*p); }
-    }
+    };
+    for (const auto& [id, info] : model.loops())    move (id, model.getLoopPhase (id), model.getLoopGapPhase (id));
+    for (const auto& [id, info] : model.oneShots()) if (! model.isPadLooping (id)) move (id, model.getShotPhase (id), -1.0f);
 }
 
 // ---------------------------------------------------------------- mouse
@@ -601,7 +608,6 @@ void ArenaComponent::mouseDown (const MouseEvent& e)
         if (e.mods.isLeftButtonDown())
         {
             sweeping = true;
-            sweepTrail.clear();
             activateInSweep (*pad, false);
         }
         return;
@@ -644,8 +650,8 @@ void ArenaComponent::mouseDrag (const MouseEvent& e)
     if (sweeping && draggingId < 0)
     {
         auto* p = padAt (e.position);
-        if (heldPad >= 0 && (p == nullptr || p->id != heldPad)) releaseHeld();   // a momentary pad sounds while the pointer is on it
-        if (p != nullptr && (p->momentary ? p->id != heldPad : sweepTrail.empty() || sweepTrail.back() != p->id))
+        if (heldPad >= 0 && (p == nullptr || p->id != heldPad)) releaseHeld();   // a gate pad sounds while the pointer is on it
+        if (p != nullptr && (p->gate ? p->id != heldPad : p->id != sweepPad))
             activateInSweep (*p, true);
         return;
     }
@@ -704,7 +710,7 @@ void ArenaComponent::mouseUp (const MouseEvent& e)
         return;
     }
     releaseHeld();
-    if (sweeping) { sweeping = false; sweepTrail.clear(); }
+    sweeping = false;
     const bool fieldMenu = fieldMenuArmed && e.position.getDistanceFrom (fieldPressPos) < 4.0f;
     fieldMenuArmed = false;
     if (marquee)
@@ -781,30 +787,14 @@ void ArenaComponent::startDrag (Point<float> from, Pad& pad)
     repaint();
 }
 
-void ArenaComponent::activateInSweep (Pad& pad, bool forceStart)
+void ArenaComponent::activateInSweep (Pad& pad, bool entering)
 {
     const int id = pad.id;
     releaseHeld();
-    if (pad.momentary)   // not in the trail: it stops when the button or the pointer leaves it
-    {
-        heldPad = id;
-        model.triggerPadAction (id, forceStart);
-        return;
-    }
-    sweepTrail.erase (std::remove (sweepTrail.begin(), sweepTrail.end(), id), sweepTrail.end());
-    sweepTrail.push_back (id);
-    const size_t limit = (size_t) std::max (1, std::min ({ SWEEP_TRAIL_LIMIT, MAX_ACTIVE_PADS, (int) model.pads.size() }));
-    while (sweepTrail.size() > limit)
-    {
-        const int oldest = sweepTrail.front();
-        sweepTrail.erase (sweepTrail.begin());
-        if (std::find (sweepTrail.begin(), sweepTrail.end(), oldest) == sweepTrail.end())
-        {
-            model.stopLoop (oldest);
-            model.stopVoice (oldest);
-        }
-    }
-    model.triggerPadAction (id, forceStart);
+    sweepPad = id;
+    if (pad.gate) heldPad = id;   // it stops when the button or the pointer leaves it
+    else if (entering && model.isPadLooping (id)) return;   // a sweep only starts sounds: a loop goes on as it is
+    model.triggerPadAction (id, entering);
 }
 
 // ---------------------------------------------------------------- right button: menu and sound copy (guide §3)
@@ -864,12 +854,12 @@ void ArenaComponent::openContextMenu (Pad& pad, Point<int> screenPos)
     const auto ids = model.soundTargets (pad.id);
     const bool multi = ids.size() > 1;
     const int id = pad.id;
-    bool allMuted = true, allRev = true, allLoop = true, allLockPan = true, allLockPitch = true, allMomentary = true;
+    bool allMuted = true, allRev = true, allLoop = true, allLockPan = true, allLockPitch = true, allGate = true;
     int commonSample = -1;
     for (int pid : ids)
         if (auto* p = model.getPad (pid))
         {
-            allMuted &= p->muted; allRev &= p->reverse; allLoop &= p->loop; allMomentary &= p->momentary;
+            allMuted &= p->muted; allRev &= p->reverse; allLoop &= p->loop; allGate &= p->gate;
             allLockPan &= p->lockPan; allLockPitch &= p->lockPitch;
             commonSample = commonSample == -1 ? p->sampleId : (commonSample == p->sampleId ? commonSample : -2);
         }
@@ -887,18 +877,16 @@ void ArenaComponent::openContextMenu (Pad& pad, Point<int> screenPos)
     for (size_t i = 0; i < model.library.size(); ++i)
         sounds.addItem (1000 + (int) i, model.library[i]->name, true, model.library[i]->id == commonSample);
     m.addSubMenu ("sound", sounds, ! model.library.empty());
+    m.addItem (10, "gate", true, allGate);
     m.addItem (4, "loop", true, allLoop);
     m.addSeparator();
     // Lauki's own items for the pad, then clone and delete
     if (! multi)
     {
-        const bool looping = model.isPadLooping (id);
-        // a momentary pad cannot be left sounding from a menu
-        m.addItem (5, looping ? "stop loop" : (pad.loop ? "start loop" : "trigger"), looping || ! pad.momentary);
+        // whatever the mode; a gate pad cannot be left sounding from a menu
+        const bool sounding = model.isPadSounding (id);
+        m.addItem (5, sounding ? "stop pad" : "start pad", sounding || ! pad.gate);
     }
-    m.addItem (10, "momentary", true, allMomentary);
-    const bool allLocked = allLockPan && allLockPitch;
-    m.addItem (6, "lock position", true, allLocked);
     m.addItem (11, "lock pan", true, allLockPan);
     m.addItem (12, "lock pitch", true, allLockPitch);
     m.addItem (7, "clone " + what);
@@ -910,7 +898,7 @@ void ArenaComponent::openContextMenu (Pad& pad, Point<int> screenPos)
 
     SafePointer<ArenaComponent> safe (this);
     m.showMenuAsync (PopupMenu::Options().withTargetScreenArea ({ screenPos.x, screenPos.y, 1, 1 }).withMinimumWidth (190),
-                     [safe, id, ids, allMuted, allRev, allLoop, allLocked, allLockPan, allLockPitch, allMomentary, multi, playing] (int r)
+                     [safe, id, ids, allMuted, allRev, allLoop, allLockPan, allLockPitch, allGate, multi, playing] (int r)
                      {
                          if (safe == nullptr || r == 0) return;
                          auto& md = safe->model;
@@ -932,8 +920,11 @@ void ArenaComponent::openContextMenu (Pad& pad, Point<int> screenPos)
                                  for (int pid : alive) if (auto* p = md.getPad (pid)) md.setPadLoop (*p, ! allLoop);
                                  md.notifySelection();
                                  break;
-                             case 5: if (md.isPadLooping (id)) md.stopLoop (id); else if (md.getPad (id) != nullptr) md.triggerPadAction (id); break;
-                             case 10: md.setPadsMomentary (alive, ! allMomentary); break;
+                             case 5:
+                                 if (md.isPadSounding (id)) { md.stopLoop (id); md.stopVoice (id); md.padsChanged ({ id }); }
+                                 else md.triggerPadAction (id);
+                                 break;
+                             case 10: md.setPadsGate (alive, ! allGate); break;
                              case 11: case 12:
                              {
                                  const bool pan = r == 11, on = ! (pan ? allLockPan : allLockPitch);
@@ -943,12 +934,6 @@ void ArenaComponent::openContextMenu (Pad& pad, Point<int> screenPos)
                                  safe->showToast (String (pan ? "Pan " : "Pitch ") + (on ? "locked" : "unlocked") + (multi ? " on " + String ((int) alive.size()) + " pads" : String()));
                                  break;
                              }
-                             case 6:
-                                 for (int pid : alive) if (auto* p = md.getPad (pid)) p->setLocked (! allLocked);
-                                 md.padsChanged (alive);
-                                 md.notifySelection();
-                                 safe->showToast ((multi ? String ((int) alive.size()) + " pads" : String ("Pad")) + (allLocked ? " unlocked" : " locked"));
-                                 break;
                              case 7: md.clonePads (alive, (FIXED_PAD_SIZE + 8) / safe->bounds().halfW); break;
                              case 8:
                              {

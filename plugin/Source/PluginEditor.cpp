@@ -27,26 +27,29 @@ GET STARTED
 - Under the Sample menu: Load Sample(s); delete (click twice) removes the sample shown in the menu from the library, and the pads that use it stop and become empty; delete all (click twice) empties the library.
 
 PLAYING
-- With Loop on (the default), a click starts the loop and another click stops it. A looping pad has a green border, a red playhead and fills with colour over each cycle; the colour depends on where the pad is.
-- With Loop off, a click plays the region once and the pad flashes. Retrigger on cuts the previous sound of that pad; off lets them overlap.
-- Gap adds silence after each repetition of a loop (a bar on the right of the pad shows it): pads with different gaps make rhythms that shift against each other.
-- Detune (up to +/- 12 st) makes the pitch dance around the pad's place: a new random detune every time the pad starts and at every repetition of its loop. The pad does not move. With the Scale and Harmonic grids it jumps between their notes. It goes well with Gap.
-- Momentary on: the pad sounds only while you press it, and stops when you let go or leave it. Momentary pads are round.
-- Drag across pads to play them in a sweep.
-- Up to 12 pads sound at the same time: when a 13th starts, the oldest one stops.
+- GATE, LOOP and REVERSE say how a press plays the pad, as the three buttons of the Boss SP-303:
+- LOOP on (the default): a click starts the loop and another click stops it. LOOP off: the region plays once, and a click while it sounds cuts it and starts it again.
+- GATE on: the pad sounds only while you press it, and stops when you let go or leave it (with LOOP it repeats meanwhile). These pads are round. GATE off: letting go does nothing.
+- REVERSE on: the same, played backwards.
+- A pad has one sound at a time. While it sounds, a red playhead crosses it (from right to left in reverse) and it fills with colour, which depends on where the pad is; a looping pad has a green border too.
+- Gap adds silence after each repetition of a loop (0: none). The pad grows to the right, and the playhead crosses that piece too: pads with different gaps make rhythms that shift against each other.
+- Detune (up to +/- 100 cents) makes the pitch dance around the pad's place: a new random detune every time the pad starts and at every repetition of its loop. The pad does not move. With the Scale and Harmonic grids it stays around the note that sounds. It goes well with Gap.
+- Drag across pads to play them in a sweep. It only starts sounds: a loop that is on stays on. A pad with GATE sounds while the pointer is on it.
+- Up to 64 pads sound at the same time: the next one stops the oldest.
+- The first time, Lauki comes with a sound on every pad. It is a sample like any other: load yours over it, or delete it.
 - Stop (the button in the top bar, or Space) silences everything and remembers the loops that were on; Play starts them again. A click on a pad always sounds, also after Stop. Esc never stops the sound.
-- MIDI: note 36 plays pad 1, 37 pad 2... (like a click; a momentary pad sounds until the note ends); CC 120/123 stops everything.
+- MIDI: note 36 plays pad 1, 37 pad 2... (like a click; a pad with GATE sounds until the note ends); CC 120/123 stops everything.
 
 PAD MENU (RIGHT-CLICK) AND COPYING SOUNDS
-- Right-click a pad (Ctrl + click on a Mac) for its menu; it acts on all the selected pads when the pad is one of them. The sound: mute / unmute, reverse sound, import sound... (a file for these pads), sound (pick one from the library), loop. Then start / stop the pad, momentary, lock position (or only its pan or its pitch), clone (the copies appear next to the originals) and delete. Last, stop / play, the same as the button in the top bar.
+- Right-click a pad (Ctrl + click on a Mac) for its menu; it acts on all the selected pads when the pad is one of them. The sound: mute / unmute, reverse sound, import sound... (a file for these pads), sound (pick one from the library), gate, loop. Then start / stop the pad (in any mode; with GATE, only stop), lock pan, lock pitch, clone (the copies appear next to the originals) and delete. Last, stop / play, the same as the button in the top bar.
 - Right-click empty space for new pad here.
-- Copy a pad's sound to another: drag from it with the right button (Ctrl + drag on a Mac) and let go over the other pad. The sample, its region and reverse are copied. With Shift, all of it: also the volume, loop, gap, detune, retrigger and momentary. The other pad keeps its place, its mute and its locks. A label next to the pointer says copy sound or copy all; from a pad without a sample it is always copy all. Let go over a selected pad and every selected pad gets it; let go anywhere else (or press Esc) and nothing happens.
+- Copy a pad's sound to another: drag from it with the right button (Ctrl + drag on a Mac) and let go over the other pad. The sample, its region and reverse are copied. With Shift, all of it: also the volume, gate, loop, gap and detune. The other pad keeps its place, its mute and its locks. A label next to the pointer says copy sound or copy all; from a pad without a sample it is always copy all. Let go over a selected pad and every selected pad gets it; let go anywhere else (or press Esc) and nothing happens.
 - Drop audio files from the file manager on a pad: that pad gets the first file (or all the selected pads, when it is one of them); every file goes to the library.
 
 MOVING PADS
 - Ctrl + drag (Cmd on a Mac) moves a pad, or all the selected pads when it is one of them; it makes no sound. Dragging with the middle mouse button does the same. Esc while dragging puts them back.
 - While dragging, guide lines and a label show the exact pitch and pan. Moving a looping pad changes its sound live.
-- Lock a pad so it can't be moved by accident. Lock axis locks only its PAN or its PITCH: the pad moves along the other, also with Scramble and Reset Positions (for example, new pans with the same notes). Scramble shuffles the selected pads inside the area they cover (or all pads across the arena if none are selected); Reset Positions puts the selected pads (or all of them if none are selected) back on the initial grid of rows and columns. Locked pads stay put.
+- Lock a pad so it can't be moved by accident: its PAN, its PITCH or both. With one of them the pad still moves along the other, also with Scramble and Reset Positions (for example, new pans with the same notes). Scramble shuffles the selected pads inside the area they cover (or all pads across the arena if none are selected); Reset Positions puts the selected pads (or all of them if none are selected) back on the initial grid of rows and columns. Locked pads stay put.
 
 SELECTING
 - Click selects a pad and plays it. Shift / Ctrl / Cmd + click adds or removes pads without sound; drag on empty space to box-select (with those keys it adds to the selection).
@@ -55,7 +58,7 @@ SELECTING
 
 PAD PANEL
 - Region: the part of the sample the pad plays. Drag the dark handles to set Start and End, drag the blue band to move it, and press Full or double-click to reset.
-- Vol. (-60 to +6 dB), Retrigger, Reverse, Detune (random, in semitones; double-click: off), Loop with its Gap (0 to 4 s of silence after each repetition; double-click: off), Mute (silent, the volume is kept; a muted pad has a grey border), Lock, Momentary and Lock axis (only the pan or only the pitch).
+- Vol. (-60 to +6 dB), GATE | LOOP | REVERSE (with several pads, a short line under a name: on in some of them), Gap (0 to 4 s of silence after each repetition, for loops; double-click: off), Detune (random, in cents; double-click: off), Mute (silent, the volume is kept; a muted pad has a grey border) and Lock (PAN, PITCH or both).
 
 SAMPLING, SESSIONS, SETTINGS
 - These three cards fold: click their title line (the triangle). Closed, SAMPLING keeps its meter and state, SESSIONS the name of the session and SETTINGS the scale or grid. The first time SAMPLING and SESSIONS are closed; then they stay as you leave them. R samples with the card open or closed.

@@ -143,8 +143,22 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
   - Menus with the ixi look; `stop` / `play` in both; right-drag with Shift copies all (`Model::copyAll`), with a label at the pointer.
   - Tests: plugin_tests cases 23 to 26, dsp_tests (scales). `ArenaComponent::buttonIsDown` can be replaced, so that drags are tested without a real mouse.
 
+- **Part 2 of the owner's list** (branch `sp303`, `notes/lauki.md` of the guide). It replaces what is said above of Retrigger, Momentary, the 12 pads and the +/-12 st:
+  - **Gate, Loop, Reverse** as the Boss SP-303: `MultiToggle` [GATE | LOOP | REVERSE] in the Pad card. Loop on: a press starts it, another stops it. Loop off: it plays once, a press while it sounds cuts it and starts again. Gate: only while pressed (mouse or MIDI note), drawn round. One sound per pad, no layers: `LaukiDSP::trigger` releases what sounds of the pad. Retrigger is gone; Momentary is Gate (`Pad::gate`, `gate` in the sessions; `momentary` is read, `retrigger` ignored). Changing the mode while it sounds: Loop off stops the loop, Gate on stops the pad, Loop on lets the one-shot end, Reverse goes on.
+  - A sweep only starts sounds (a loop that is on stays on); no trail limit. Pad menu: `start pad` / `stop pad` in any mode (with Gate only stop), `gate`, `loop`, `lock pan`, `lock pitch`.
+  - 64 pads at once (`MAX_ACTIVE_PADS`), the next one stops the oldest; 128 voices, so that the pads that fade out have theirs. 64 stereo loops: 4.8 % of a core at 48 kHz (10.5 % at 96 kHz) here.
+  - The playhead is drawn in every mode (`Status::shotPhase` for the one-shots), unless Pad animation is off. In reverse it runs from right to left, in the gap too.
+  - Gap: the pad becomes a rectangle, with a light piece as high as it (part of the pad for the mouse). In the panel it has its own row, with no switch (0 is off), and is off without Loop.
+  - Detune: up to +/-100 cents, added after the pitch grid. Sessions with more are limited.
+  - Lock: only [PAN | PITCH], both = the old Lock (`locked` in the sessions, as before).
+  - `new pad here` is newer than v0.3.2 (24 Dec), so the released app does not have it.
+  - **A sound inside the app** (guide §4): `Model::addBuiltInSound`, in the library and on every pad when there is no saved state. Its path in the sessions is `builtin:<name>`; an older version, or one without that sound, takes it for a missing sample. Deleted, it does not come back. For several files loaded at once, a pad that still has it counts as empty.
+  - The four presets: `retrigger` out, `gate` in 4 Extreme, its detune 1 (100 cents).
+
 ## Pending
-- Part 2 of the owner's list (`notes/lauki.md` of the guide): Gate / Loop / Reverse as the SP-303, Gap, playhead, detune in cents, Pan and Pitch lock, 64 pads at once, "new pad here" (it opens with a real right-click under Xvfb; until now in dark colours). `docs/screenshot.png` is from v0.1.0: a new one when the panel of part 2 is done.
+- **The sound inside the app** is a generated one for tests (`plugin/Resources/test_sound.wav`, "Test sound"): **not to be released**. The owner
+  chooses the real one and confirms that it may be distributed; then change the file, `BUILT_IN_NAME` in `Model.cpp` and `CMakeLists.txt`.
+  After the merge, propose the code for `templates/` (guide §4, SYNC.md).
 - v0.3.2 released (2026-12-22, https://github.com/enrike/Lauki/releases/tag/v0.3.2). The first tag was again created before the version bump was merged (deleted and recreated on main; CLAUDE.md now has the release rule). The macOS job of the tag build was cancelled once for lack of a GitHub macOS runner; re-running the failed jobs worked.
 - v0.3.1 released (2026-12-17, https://github.com/enrike/Lauki/releases/tag/v0.3.1): multi-pad sound changes, pad flash on every start, upper-case file patterns, Windows pluginval unzip fix, blue selection frame, shared ixi look. macOS unsigned. Other sessions told about the shared look.
 - v0.3.0 released (2026-12-09, https://github.com/enrike/Lauki/releases/tag/v0.3.0): SAMPLING card, input bus, compact panel, Background | Hide Guides row, Pad name/Trigger removed, JACK on Linux, Load Sample(s) | delete | delete all in the Pad card, SETTINGS & SESSIONS card. macOS unsigned. The help text in v0.3.0 still described delete all samples in Settings: fixed on branch `help-update`.
