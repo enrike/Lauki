@@ -131,12 +131,12 @@ struct Runner : private Timer
             MemoryBlock withIt; proc->getStateInformation (withIt);
             struct T : lauki::Model::Listener { String last; void toast (const String& t, bool) override { last = t; } } t;
             {
-                LaukiProcessor p; p.setStateInformation (withIt.getData(), (int) withIt.getSize());
+                auto pOwn = std::make_unique<LaukiProcessor>(); auto& p = *pOwn; p.setStateInformation (withIt.getData(), (int) withIt.getSize());
                 check (p.model.library.size() == 1 && p.model.pads[5].sampleId == p.model.library.front()->id && ! p.model.pads[5].pending, "a state with it finds it in the app");
                 p.model.addListener (&t);
                 p.model.deleteAllSamples();
                 MemoryBlock without; p.getStateInformation (without);
-                LaukiProcessor q; q.model.addListener (&t); t.last.clear(); q.setStateInformation (without.getData(), (int) without.getSize());
+                auto qOwn = std::make_unique<LaukiProcessor>(); auto& q = *qOwn; q.model.addListener (&t); t.last.clear(); q.setStateInformation (without.getData(), (int) without.getSize());
                 check (q.model.library.empty() && q.model.pads[5].sampleId == 0 && ! t.last.contains ("Deleted"), "deleted: it does not come back at the next start");
                 String err;
                 check (q.model.applySessionJson (js, err) && q.model.library.size() == 1 && q.model.pads[5].sampleId > 0 && ! t.last.contains ("issing"), "...only with a session that uses it: " + t.last);
@@ -443,14 +443,14 @@ struct Runner : private Timer
                         ses.appendChild (t, nullptr);
                     }
                     old.appendChild (ses, nullptr);
-                    LaukiProcessor p6;
+                    auto p6Own = std::make_unique<LaukiProcessor>(); auto& p6 = *p6Own;
                     p6.model.fromValueTree (old);
                     const auto names = p6.model.sessionStore.displayNames();
                     check (names.size() == 7 && names[0] == "1 Calm" && names.contains ("zeta") && names.contains ("alpha") && names.contains ("alpha (2)")
                                && p6.model.activeSession() >= 0 && names[p6.model.activeSession()] == "alpha",
                            "a v0.3.2 state opens with the same sessions and the same one selected: " + names.joinIntoString (", "));
                     MemoryBlock mb6; p6.getStateInformation (mb6);
-                    LaukiProcessor p7; p7.setStateInformation (mb6.getData(), (int) mb6.getSize());
+                    auto p7Own = std::make_unique<LaukiProcessor>(); auto& p7 = *p7Own; p7.setStateInformation (mb6.getData(), (int) mb6.getSize());
                     check (p7.model.sessionStore.displayNames() == names && p7.model.activeSession() == p6.model.activeSession(),
                            "written again in the common format, it reads back the same");
                 }
@@ -678,7 +678,7 @@ struct Runner : private Timer
                        && std::abs (m.library.back()->duration - lauki::kRecMaxSeconds) < 0.001, "at the limit it stops by itself and loads the sample");
                 // state round trip of the card's settings
                 MemoryBlock mb; proc->getStateInformation (mb);
-                LaukiProcessor p3; p3.setStateInformation (mb.getData(), (int) mb.getSize());
+                auto p3Own = std::make_unique<LaukiProcessor>(); auto& p3 = *p3Own; p3.setStateInformation (mb.getData(), (int) mb.getSize());
                 check (p3.model.recSource() == lauki::RecSource::Output && p3.model.recIntoPad
                        && std::abs (p3.model.recThresholdDb() + 30.0f) < 0.01f, "SAMPLING settings kept in the plugin state");
 
@@ -764,7 +764,7 @@ struct Runner : private Timer
                     m.setPadsMuted ({ a.id }, false);
                     check (render (10, *proc) > 0.01f, "unmute brings it back");
                     { MemoryBlock mb; m.setPadsMuted ({ a.id }, true); proc->getStateInformation (mb);
-                      LaukiProcessor p4; p4.setStateInformation (mb.getData(), (int) mb.getSize());
+                      auto p4Own = std::make_unique<LaukiProcessor>(); auto& p4 = *p4Own; p4.setStateInformation (mb.getData(), (int) mb.getSize());
                       check (! p4.model.pads.empty() && p4.model.pads[0].muted, "mute kept in the plugin state"); m.setPadsMuted ({ a.id }, false); }
                     m.stopAll(); render (4, *proc);
 
@@ -887,7 +887,7 @@ struct Runner : private Timer
                     a.loopGap = 0.5f; a.detune = 0.25f; m.padsChanged ({ id });
                     {
                         MemoryBlock mb; proc->getStateInformation (mb);
-                        LaukiProcessor p4; p4.setStateInformation (mb.getData(), (int) mb.getSize());
+                        auto p4Own = std::make_unique<LaukiProcessor>(); auto& p4 = *p4Own; p4.setStateInformation (mb.getData(), (int) mb.getSize());
                         const auto& q = p4.model.pads;
                         check (q.size() == m.pads.size() && q[0].gate && std::abs (q[0].loopGap - 0.5f) < 1e-4f && std::abs (q[0].detune - 0.25f) < 1e-4f && q[3].detune == 0 && q[1].lockPan && ! q[1].lockPitch
                                    && ! q[2].lockPan && q[2].lockPitch && ! q[3].gate && q[3].loopGap == 0,
@@ -972,7 +972,7 @@ struct Runner : private Timer
                                 for (auto* ch : c.getChildren()) if (auto* r = findIc (*ch)) return r;
                                 return nullptr;
                             };
-                            LaukiProcessor fresh;
+                            auto freshOwn = std::make_unique<LaukiProcessor>(); auto& fresh = *freshOwn;
                             check (fresh.model.foldSampling && fresh.model.foldSessions && ! fresh.model.foldSettings,
                                    "first time: SAMPLING and SESSIONS closed, SETTINGS open");
                             if (auto* ic = findIc (*ed))
@@ -1031,9 +1031,9 @@ struct Runner : private Timer
                                     m.removeListener (&toasts);
                                 }
                                 MemoryBlock mb; proc->getStateInformation (mb);
-                                LaukiProcessor p5; p5.setStateInformation (mb.getData(), (int) mb.getSize());
+                                auto p5Own = std::make_unique<LaukiProcessor>(); auto& p5 = *p5Own; p5.setStateInformation (mb.getData(), (int) mb.getSize());
                                 const String js = JSON::toString (m.toSessionJson());
-                                check (! p5.model.foldSampling && ! p5.model.foldSessions && ! js.contains ("fold"),
+                                check (! p5.model.foldSampling && ! p5.model.foldSessions && ! js.contains ("\"fold"),   // a key: the path of a sample may have it (/var/folders on macOS)
                                        "folds kept in the plugin state, not in the session");
                                 const int openH = ic->idealHeight();
                                 ic->toggleFold (2);
@@ -1110,7 +1110,7 @@ struct Runner : private Timer
             {
                 m.stopAll();
                 {   // Presets (guide §5): four sessions inside the app, without samples
-                    LaukiProcessor fresh;
+                    auto freshOwn = std::make_unique<LaukiProcessor>(); auto& fresh = *freshOwn;
                     fresh.prepareToPlay (48000, 512);
                     check (fresh.model.applySession (2), "first start: a preset");
                     fresh.model.triggerPadAction (fresh.model.pads[2].id, true);
@@ -1161,11 +1161,11 @@ struct Runner : private Timer
                     // a removed preset stays removed after save / restore
                     m.removeSession (presetIdx[0]);
                     MemoryBlock mb; proc->getStateInformation (mb);
-                    LaukiProcessor p8; p8.setStateInformation (mb.getData(), (int) mb.getSize());
+                    auto p8Own = std::make_unique<LaukiProcessor>(); auto& p8 = *p8Own; p8.setStateInformation (mb.getData(), (int) mb.getSize());
                     check (! p8.model.sessionStore.displayNames().contains ("1 Calm") && p8.model.sessionStore.displayNames().contains ("2 Rhythm"),
                            "a removed preset stays removed after save / restore");
                     // with nothing loaded, the toast says so
-                    LaukiProcessor empty; empty.model.deleteAllSamples();
+                    auto emptyOwn = std::make_unique<LaukiProcessor>(); auto& empty = *emptyOwn; empty.model.deleteAllSamples();
                     struct T : lauki::Model::Listener { String last; bool error = false; void toast (const String& t, bool e) override { last = t; error = e; } } t2;
                     empty.model.addListener (&t2);
                     empty.model.applySession (0);
@@ -1303,6 +1303,7 @@ struct Runner : private Timer
                 const int a = m.pads[0].id, b = m.pads[1].id, shot = m.pads[2].id, c = m.pads[3].id;
                 auto pump = [&] (int n) { render (n, *proc); ed->createComponentSnapshot ({ 0, 0, 8, 8 }); };
 
+                bar.tick();   // the editor's timer may not have run since the stop
                 check (button ("Play") != nullptr && button ("Stop") == nullptr, "in silence the button says Play");
                 m.triggerPadAction (a); m.triggerPadAction (b); m.triggerPadAction (shot);
                 key (space);
@@ -1596,7 +1597,7 @@ struct Runner : private Timer
                     auto* o = js["pads"][0].getDynamicObject();
                     check (! o->hasProperty ("retrigger") && ! o->hasProperty ("momentary"), "sessions do not write the old names");
                     o->setProperty ("retrigger", true); o->setProperty ("momentary", true); o->setProperty ("detune", 7.0); o->setProperty ("locked", true); o->setProperty ("loop", true); o->removeProperty ("gate");
-                    LaukiProcessor old; String err;
+                    auto oldOwn = std::make_unique<LaukiProcessor>(); auto& old = *oldOwn; String err;
                     check (old.model.applySessionJson (js, err) && old.model.pads[0].gate && old.model.pads[0].loop && old.model.pads[0].detune == 1.0f && old.model.pads[0].locked(),
                            "a session of v0.3.2 opens: momentary -> Gate, detune limited, locked " + err);
                     const auto back = old.model.toSessionJson();
@@ -1621,9 +1622,10 @@ struct Runner : private Timer
                 auto *panelB = button ("Hide Panel"), *fullB = button ("Full Screen");
                 check (panelB != nullptr && fullB != nullptr && panelB->getButtonText().isEmpty() && fullB->getButtonText().isEmpty()
                            && fullB->getRight() == bar.getWidth() - 14 && panelB->getRight() == fullB->getX() - 8 && panelB->getWidth() == 32, "Panel and Full Screen: icons, the last two of the bar");
-                for (int w : { 760, 900, 1000, 1200 })
+                for (int w : { 730, 760, 900, 1000, 1200 })
                 {
-                    ed->setSize (w, 700);
+                    ed->setSize (std::max (w, 760), 700);
+                    if (w < 760) bar.setSize (w, bar.getHeight());   // narrower than the window lets: as with the wider fonts of macOS
                     bool ok = true; int left_ = 0;
                     for (auto* ch : bar.getChildren()) if (ch->isVisible())
                     {
@@ -1633,6 +1635,7 @@ struct Runner : private Timer
                     }
                     check (ok && fullB->isVisible() && panelB->isVisible() && (button ("Play") != nullptr || button ("Stop") != nullptr), "top bar at " + String (w) + ": nothing overlaps (" + String (left_) + " parts)");
                     snapshot ("bar_" + String (w) + ".png");
+                    if (w < 760) ed->resized();
                 }
                 ed->setSize (1280, 950);
                 m.removeListener (&toasts);

@@ -233,7 +233,7 @@ void TopBar::resized()
     versionW = (int) std::ceil (ixi::ui::textWidth (uiFont (11.0f), "v" + String (LAUKI_VERSION))) + 10;
     // master box: [status][vu][L][R][Vol slider value]
     int mw = 56 + 124 + 2 * 66 + 26 + 76 + 50 + 8 * 6;
-    // in a narrow window the buttons stay and the numbers go, one after the other: the peaks, the Vol value, the status
+    // in a narrow window the buttons stay and the numbers go, one after the other: the peaks, the Vol value, the status, the word Vol
     const int room = getWidth() - (14 + titleW + versionW + logo->idealWidth() + 8 + 78 + 128 + 52 + 2 * ixi::ui::kIconButtonWidth + 6 * 8 + 14);
     auto showIfRoom = [&] (int w, std::initializer_list<Component*> cs)
     {
@@ -244,6 +244,9 @@ void TopBar::resized()
     showIfRoom (2 * (66 + 6), { &peakL, &peakR });
     showIfRoom (50 + 6, { &volValue });
     showIfRoom (56 + 6, { &stateBadge });
+    showIfRoom (26 + 6, { &volLabel });
+    const int tight = jlimit (0, 40, mw - room);   // and last, wide fonts take it from the slider
+    mw -= tight;
     place (fullBtn, ixi::ui::kIconButtonWidth);
     place (panelBtn, ixi::ui::kIconButtonWidth);
     place (helpBtn, 52);
@@ -257,7 +260,7 @@ void TopBar::resized()
     put (peakL, 66, 20);
     put (peakR, 66, 20);
     put (volLabel, 26, 20);
-    put (masterVol, 76, 20);
+    put (masterVol, 76 - tight, 20);
     put (volValue, 50, 20);
     place (playBtn, 78);
     auto left = getLocalBounds().withTrimmedLeft (14 + titleW + versionW);

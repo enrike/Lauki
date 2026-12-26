@@ -106,6 +106,9 @@ if(LAUKI_BUILD_TESTS)
     target_sources(lauki_plugin_tests PRIVATE
         plugin/tests/plugin_tests.cpp
         ${LAUKI_SOURCES})
+    if(NOT MSVC)   # a processor (200 KB) goes on the heap: MSVC adds up the locals of a function and Windows gives 1 MB of stack
+        set_source_files_properties(plugin/tests/plugin_tests.cpp PROPERTIES COMPILE_OPTIONS "-Werror=frame-larger-than=200000")
+    endif()
     juce_generate_juce_header(lauki_plugin_tests)
     target_compile_definitions(lauki_plugin_tests PRIVATE ${LAUKI_DEFINITIONS} JUCE_STANDALONE_APPLICATION=1)
     target_link_libraries(lauki_plugin_tests PRIVATE LaukiAssets
