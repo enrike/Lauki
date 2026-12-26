@@ -888,11 +888,12 @@ void InspectorContent::resized()
     int bx = tx + tw;
     const int mw = multiLabel.getText().isEmpty() ? 0 : (int) GlyphArrangement::getStringWidth (multiLabel.getFont(), multiLabel.getText()) + 6;
     multiLabel.setBounds (bx, y, mw, 15); bx += mw + 4;
-    const int sbw = std::min (iw / 2, sourceBadge.idealWidth());
-    sourceBadge.setBounds (ix + iw - sbw, y, sbw, 15);
     if (loopingTag.isVisible()) { loopingTag.setBounds (bx, y, loopingTag.idealWidth(), 15); bx += loopingTag.idealWidth() + 4; }
     for (auto* t : { &loopingTag, &reverseTag, &mutedTag, &lockedTag })
         if (t != &loopingTag && t->isVisible()) { t->setBounds (bx, y, t->idealWidth(), 15); bx += t->idealWidth() + 4; }
+    // the name of the sample takes what the states leave (it is in the Sample menu too), and goes when that is too little
+    const int sbw = std::min ({ iw / 2, sourceBadge.idealWidth(), ix + iw - bx });
+    sourceBadge.setBounds (ix + iw - std::max (0, sbw), y, sbw < 40 ? 0 : sbw, 15);
     y += 15 + 6;
     sampleLbl.setBounds (ix, y, 46, 24);
     sampleBox.setBounds (ix + 52, y, iw - 52, 24);

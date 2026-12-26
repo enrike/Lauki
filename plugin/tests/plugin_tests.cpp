@@ -1547,6 +1547,24 @@ struct Runner : private Timer
                     press (mode, 0); press (mode, 1); press (lock, 0); press (lock, 1);
                     check (! p1.gate && ! p2.loop && ! p1.lockPan && ! p1.lockPitch, "and off again");
 
+                    // the title row: the states of the pad and the name of its sample never overlap
+                    p1.loop = p1.reverse = p1.muted = true; p1.gate = false; p1.lockPan = true;
+                    for (int states = 4; states >= 1; --states)
+                    {
+                        if (states == 3) p1.lockPan = false;
+                        if (states == 2) p1.muted = false;
+                        if (states == 1) p1.reverse = false;
+                        m.setSelection ({ p1.id }, p1.id); m.triggerPadAction (p1.id, true); m.padsChanged ({ p1.id }); ic.tick();
+                        auto badges = findAll<lauki::Badge> (ic);
+                        int overlaps = 0, inRow = 0;
+                        for (auto* a : badges) for (auto* b : badges)
+                            if (a != b && a->isVisible() && b->isVisible() && a->getY() == b->getY() && a->getY() < 30) { ++inRow; overlaps += a->getBounds().intersects (b->getBounds()) ? 1 : 0; }
+                        check (inRow > 0 && overlaps == 0, "title row of a pad with " + String (states) + " states: no overlap");
+                        if (states == 4) snapshot ("editor_badges4.png");
+                        if (states == 2) snapshot ("editor_badges2.png");
+                    }
+                    m.stopAll(); p1.reverse = false;
+
                     // sessions of before: momentary is Gate, retrigger goes, the detune stays inside +/-100 cents
                     auto js = JSON::parse (JSON::toString (m.toSessionJson()));
                     auto* o = js["pads"][0].getDynamicObject();
