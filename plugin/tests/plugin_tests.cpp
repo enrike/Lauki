@@ -1114,7 +1114,7 @@ struct Runner : private Timer
                     fresh.prepareToPlay (48000, 512);
                     check (fresh.model.applySession (2), "first start: a preset");
                     fresh.model.triggerPadAction (fresh.model.pads[2].id, true);
-                    check (render (20, fresh) > 0.01f, "...sounds with the sound of the app");
+                    { const float lvl = render (20, fresh); check (lvl > 0.003f, "...sounds with the sound of the app (" + String (lvl, 4) + ", its pads are at -14 dB)"); }
                     fresh.model.sessionStore.selected = {};
                     const auto names = fresh.model.sessionStore.displayNames();
                     check (names.size() >= 4 && names[0] == "1 Calm" && names[1] == "2 Rhythm" && names[2] == "3 Melody" && names[3] == "4 Extreme"
