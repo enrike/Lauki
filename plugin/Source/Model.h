@@ -196,6 +196,10 @@ public:
     void stopLoop (int id);
     void stopVoice (int id);
     void stopAll();
+    /** The Play / Stop button and Space (guide §3): Stop silences everything and remembers the loops that were on,
+        Play starts them again. A click on a pad always sounds, whatever this says. */
+    bool isPlaying() const { return hasActivity(); }
+    void togglePlay();
     void selectPad (int id);
     void togglePadSelection (int id);
     void setSelection (std::set<int> ids, int primary);
@@ -304,6 +308,7 @@ private:
     SampleItem* findSampleForRef (const SampleRef& ref);
     void restorePads (const juce::var& padsVar, int selectedIndex, bool loadMissing = true,
                       const juce::File& sessionFile = {}, const juce::var& librarySamples = {});
+    std::vector<int> stoppedLoops;                // pads whose loops Stop silenced: Play starts them again
     int imageJobs = 0, imageRequest = 0;
     void setImage (const ixi::BackImage::Picture&);
     juce::var imageToJson() const;

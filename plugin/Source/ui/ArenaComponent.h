@@ -20,20 +20,18 @@ public:
     void showToast (const juce::String& s, bool isError = false);
     const ixi::Toast& getToast() const { return toastComp; }
 
-    // move mode (M, Space, Move button)
-    bool isMoveMode() const { return spaceHeld || moveToggle; }
-    void toggleMoveMode() { moveToggle = ! moveToggle; moveModeChanged(); }
-    void setSpaceHeld (bool held);
-    std::function<void (bool)> onMoveModeChanged;
-
     // item gestures shared by the ixi apps (guide §3)
-    bool cancelSoundDrag();                                       // Esc: true when a right-button drag was cancelled
+    bool cancelDrag();                                            // Esc: true when something was being dragged; it goes back
+    bool cancelSoundDrag();                                       // the right-button drag
+    /** A mouse button is really down. On Linux the release may get lost, so the system is asked (the tests replace it). */
+    std::function<bool()> buttonIsDown = [] { return juce::ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown(); };
     void setDropTargets (std::vector<int> ids, juce::String label);   // audio files dragged over a pad
     std::function<void (std::vector<int>)> onImportSound;         // "import sound..." in the pad menu
     int padIdAt (juce::Point<float> pt) { auto* p = padAt (pt); return p != nullptr ? p->id : -1; }
 
     void randomise();                   // Scramble button
     void cloneSelected (int id);
+    void endMove();                     // a move ends where it is
     void releaseHeld();                 // the momentary pad under the button stops
     void invalidateGrid() { gridImage = {}; repaint(); }
 
@@ -65,9 +63,8 @@ private:
     void buildGrid();
     void paintPad (juce::Graphics&, const Pad&, double now);
     void repaintPad (const Pad& p);
-    void moveModeChanged();
 
-    void startDrag (const juce::MouseEvent&, Pad& p);
+    void startDrag (juce::Point<float> from, Pad& p);
     void activateInSweep (Pad& p, bool forceStart);
     void openContextMenu (Pad& p, juce::Point<int> screenPos);
     void openFieldMenu (juce::Point<float> pt, juce::Point<int> screenPos);
@@ -85,12 +82,15 @@ private:
     bool gridGuides = true;
 
     // interaction
-    bool spaceHeld = false, moveToggle = false;
+    // Ctrl (Cmd on a Mac) or the middle button pressed on a pad: a drag moves it, a click without moving selects at mouse up
+    int movePress = -1;
+    bool movePressToggles = false;
+    juce::Point<float> movePressPos;
     bool sweeping = false, marquee = false;
     int draggingId = -1;
     juce::Point<float> dragOffset, marqueeStart, marqueeEnd, mousePos;
-    std::set<int> marqueeBase;
-    std::unordered_map<int, juce::Point<float>> groupStart;
+    std::set<int> marqueeBase, marqueeBefore;           // what the box adds to; what was selected before it (Esc)
+    std::unordered_map<int, juce::Point<float>> groupStart, groupBefore;   // pixels where the drag starts; x, y before it (Esc)
     std::vector<int> sweepTrail;
     int heldPad = -1, heldUpTicks = 0;                  // momentary pad pressed with the mouse
     bool fieldMenuArmed = false;                        // right button pressed on empty space: its menu opens at mouse up

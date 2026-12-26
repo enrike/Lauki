@@ -53,7 +53,6 @@ public:
     int idealHeight() const { return contentHeight; }
     std::function<void()> onToggleGuides, onLoadSamples, onLoadImage, onSaveSession, onLoadSession;
     void setGuidesText (bool visible) { guidesBtn.setButtonText (visible ? "Hide Guides (G)" : "Show Guides (G)"); }
-    void setMoveMode (bool on);
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -111,7 +110,7 @@ private:
     std::vector<juce::Colour> padCols;           // the colour of the selected pad(s), before the PADS title (one to three)
     std::vector<juce::Colour> currentPadCols();
     juce::Rectangle<int> padColsArea;
-    juce::TextButton newBtn { "+ New Pad" }, killBtn { "Kill Pad" }, moveBtn { "Move (M)" }, stopAllBtn { "Stop All (Esc)" },
+    juce::TextButton newBtn { "+ New Pad" }, killBtn { "Kill Pad" },
                      randBtn { "Scramble" }, resetBtn { "Reset Positions" };
 
     // Sampling card
@@ -166,6 +165,9 @@ public:
         viewport.setScrollBarsShown (true, false);
         viewport.setScrollBarThickness (8);
         addAndMakeVisible (viewport);
+        // a click on the panel must not give the keys to its first menu (guide §10)
+        setMouseClickGrabsKeyboardFocus (false);
+        viewport.setMouseClickGrabsKeyboardFocus (false);
     }
     void paint (juce::Graphics& g) override { g.fillAll (Pal::panel); }
     void resized() override

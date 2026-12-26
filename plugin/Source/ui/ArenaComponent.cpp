@@ -2,6 +2,12 @@
 
 namespace lauki
 {
+
+#if JUCE_MAC
+static const char* const moveKeyName = "Cmd";
+#else
+static const char* const moveKeyName = "Ctrl";
+#endif
 using namespace juce;
 
 static constexpr double FLASH_MS = 140, RING_MS = 420;
@@ -491,13 +497,13 @@ void ArenaComponent::tick()
     // a right-button press whose release never arrived (no button down for a few ticks): nothing happens
     if (soundSrc >= 0)
     {
-        if (ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown()) lostUpTicks = 0;
+        if (buttonIsDown()) lostUpTicks = 0;
         else if (++lostUpTicks >= 3) cancelSoundDrag();
     }
     // a momentary pad whose release never arrived does not go on sounding
     if (heldPad >= 0)
     {
-        if (ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown()) heldUpTicks = 0;
+        if (buttonIsDown()) heldUpTicks = 0;
         else if (++heldUpTicks >= 3) releaseHeld();
     }
     // flashes / rings
@@ -532,20 +538,6 @@ void ArenaComponent::tick()
     }
 }
 
-// ---------------------------------------------------------------- move mode
-void ArenaComponent::setSpaceHeld (bool held)
-{
-    if (held == spaceHeld) return;
-    spaceHeld = held;
-    moveModeChanged();
-}
-
-void ArenaComponent::moveModeChanged()
-{
-    setMouseCursor (isMoveMode() ? MouseCursor::DraggingHandCursor : MouseCursor::NormalCursor);
-    if (onMoveModeChanged) onMoveModeChanged (isMoveMode());
-}
-
 // ---------------------------------------------------------------- mouse
 void ArenaComponent::mouseMove (const MouseEvent& e) { mousePos = e.position; }
 
@@ -562,9 +554,10 @@ String ArenaComponent::getTooltip()
 void ArenaComponent::mouseDown (const MouseEvent& e)
 {
     // A new click always starts from scratch: if the previous button release never arrived (it can get
-    // lost with touchpads on Linux), a stale drag must not carry on as if move mode were on.
+    // lost with touchpads on Linux), a stale drag must not carry on.
     cancelSoundDrag();
     fieldMenuArmed = false;
+    movePress = -1;
     if (draggingId >= 0 || sweeping || marquee || heldPad >= 0) mouseUp (e);
     mousePos = e.position;
     Pad* pad = padAt (e.position);
@@ -580,28 +573,21 @@ void ArenaComponent::mouseDown (const MouseEvent& e)
             lostUpTicks = 0;
             return;
         }
-        const bool multi = e.mods.isShiftDown() || e.mods.isCtrlDown() || e.mods.isCommandDown();
         // Middle-button drag also moves pads. JUCE keeps the button state from window events, and a
-        // missed release (seen with touchpads on Linux) would leave "middle down" stuck = move mode for
+        // missed release (seen with touchpads on Linux) would leave "middle down" stuck = moving pads for
         // good. So only trust it for a click that is not a left click and when the system confirms it.
-        const bool middleDrag = e.mods.isMiddleButtonDown() && ! e.mods.isLeftButtonDown()
-                                && ModifierKeys::getCurrentModifiersRealtime().isMiddleButtonDown();
-        const bool wantsMove = isMoveMode() || middleDrag;
-        if (multi)
+        const bool middle = e.mods.isMiddleButtonDown() && ! e.mods.isLeftButtonDown()
+                            && ModifierKeys::getCurrentModifiersRealtime().isMiddleButtonDown();
+        if (e.mods.isCommandDown() || middle)   // Ctrl; Cmd on a Mac, where Ctrl + click is the right button
         {
-            model.togglePadSelection (pad->id);
-            if (wantsMove && model.selectedIds.count (pad->id)) startDrag (e, *pad);
+            movePress = pad->id;
+            movePressPos = e.position;
+            movePressToggles = ! middle;
             return;
         }
-        if (wantsMove && model.selectedIds.count (pad->id) && model.selectedIds.size() > 1)
-        {
-            model.setSelection (model.selectedIds, pad->id);
-            startDrag (e, *pad);
-            return;
-        }
+        if (e.mods.isShiftDown()) { model.togglePadSelection (pad->id); return; }
         model.selectPad (pad->id);
-        if (wantsMove) startDrag (e, *pad);
-        else if (e.mods.isLeftButtonDown())
+        if (e.mods.isLeftButtonDown())
         {
             sweeping = true;
             sweepTrail.clear();
@@ -616,6 +602,7 @@ void ArenaComponent::mouseDown (const MouseEvent& e)
     marquee = true;
     marqueeStart = marqueeEnd = e.position;
     const bool additive = e.mods.isShiftDown() || e.mods.isCtrlDown() || e.mods.isCommandDown();
+    marqueeBefore = model.selectedIds;
     marqueeBase = additive ? model.selectedIds : std::set<int> {};
     if (! additive) model.setSelection ({}, model.selectedPadId);
 }
@@ -625,7 +612,7 @@ void ArenaComponent::mouseDrag (const MouseEvent& e)
     // Ask the system whether a button is really down: if the release was lost, end the drag here
     if (soundSrc >= 0)
     {
-        if (! ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown()) { cancelSoundDrag(); return; }
+        if (! buttonIsDown()) { cancelSoundDrag(); return; }
         mousePos = e.position;
         if (! soundDragging && e.position.getDistanceFrom (soundPressPos) < 4.0f) return;   // still a click
         if (! soundDragging) { soundDragging = true; setMouseCursor (MouseCursor::CopyingCursor); }
@@ -634,8 +621,14 @@ void ArenaComponent::mouseDrag (const MouseEvent& e)
         return;
     }
     if (e.position.getDistanceFrom (fieldPressPos) >= 4.0f) fieldMenuArmed = false;
-    if (! ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown()) { mouseUp (e); return; }
+    if (! buttonIsDown()) { mouseUp (e); return; }
     mousePos = e.position;
+    if (movePress >= 0)
+    {
+        if (e.position.getDistanceFrom (movePressPos) < 4.0f) return;   // still a click
+        const int id = std::exchange (movePress, -1);
+        if (auto* p = model.getPad (id)) startDrag (movePressPos, *p);
+    }
     if (sweeping && draggingId < 0)
     {
         auto* p = padAt (e.position);
@@ -691,6 +684,12 @@ void ArenaComponent::mouseUp (const MouseEvent& e)
         else if (! targets.empty()) model.copySound (src, targets);
         return;
     }
+    if (movePress >= 0)   // Ctrl / Cmd + click: in or out of the selection
+    {
+        const int id = std::exchange (movePress, -1);
+        if (model.getPad (id) != nullptr) { if (movePressToggles) model.togglePadSelection (id); else model.selectPad (id); }
+        return;
+    }
     releaseHeld();
     if (sweeping) { sweeping = false; sweepTrail.clear(); }
     const bool fieldMenu = fieldMenuArmed && e.position.getDistanceFrom (fieldPressPos) < 4.0f;
@@ -700,9 +699,9 @@ void ArenaComponent::mouseUp (const MouseEvent& e)
         marquee = false;
         repaint();
         if (model.selectedIds.size() > 1)
-            showToast (String ((int) model.selectedIds.size()) + " pads selected (Move mode + drag to move them, or edit properties for all)");
+            showToast (String ((int) model.selectedIds.size()) + " pads selected (" + String (moveKeyName) + " + drag to move them, or edit properties for all)");
     }
-    if (draggingId >= 0) { draggingId = -1; groupStart.clear(); repaint(); }
+    if (draggingId >= 0) endMove();
     if (fieldMenu) openFieldMenu (e.position, e.getScreenPosition());
 }
 
@@ -715,20 +714,54 @@ void ArenaComponent::releaseHeld()
     model.stopVoice (id);
 }
 
-void ArenaComponent::startDrag (const MouseEvent& e, Pad& pad)
+void ArenaComponent::endMove()
+{
+    draggingId = -1;
+    groupStart.clear();
+    groupBefore.clear();
+    setMouseCursor (MouseCursor::NormalCursor);
+    repaint();
+}
+
+bool ArenaComponent::cancelDrag()
+{
+    if (cancelSoundDrag()) return true;
+    if (movePress >= 0) { movePress = -1; return true; }
+    if (draggingId >= 0)
+    {
+        std::vector<int> ids;
+        for (auto& [id, xy] : groupBefore)
+            if (auto* p = model.getPad (id)) { p->x = xy.x; p->y = xy.y; ids.push_back (id); }
+        model.padsChanged (ids);
+        endMove();
+        return true;
+    }
+    if (marquee)
+    {
+        marquee = false;
+        model.setSelection (marqueeBefore, model.selectedPadId);
+        repaint();
+        return true;
+    }
+    return sweeping;   // a sweep goes on: Esc never stops the sound
+}
+
+void ArenaComponent::startDrag (Point<float> from, Pad& pad)
 {
     if (pad.locked()) { showToast ("\"" + pad.name + "\" is locked " + String::fromUTF8 ("\xc2\xb7") + " unlock it to move"); return; }
     if (! model.selectedIds.count (pad.id)) model.setSelection ({ pad.id }, pad.id);
     draggingId = pad.id;
     const auto c = normToPixel (pad.x, pad.y);
-    dragOffset = e.position - c;
+    dragOffset = from - c;
     groupStart.clear();
+    groupBefore.clear();
+    setMouseCursor (MouseCursor::DraggingHandCursor);
     int locked = 0;
     for (int id : model.selectedIds)
         if (auto* p = model.getPad (id))
         {
             if (p->locked()) ++locked;
-            else groupStart[id] = normToPixel (p->x, p->y);
+            else { groupStart[id] = normToPixel (p->x, p->y); groupBefore[id] = { p->x, p->y }; }
         }
     if (locked > 0)
         showToast (String (locked) + " locked pad" + (locked == 1 ? " stays" : "s stay") + " in place");
@@ -769,7 +802,7 @@ bool ArenaComponent::cancelSoundDrag()
     soundDragging = false;
     soundDropTargets.clear();
     lostUpTicks = 0;
-    setMouseCursor (isMoveMode() ? MouseCursor::DraggingHandCursor : MouseCursor::NormalCursor);
+    setMouseCursor (MouseCursor::NormalCursor);
     repaint();
     return true;
 }

@@ -916,6 +916,7 @@ struct Runner : private Timer
                         check (ed->isFullScreenMode() && visibleIn < visibleBefore && arenaFull >= 1, "V: full screen, only the arena (bar and panel hidden)");
                         snapshot ("editor_fullscreen.png");
                         ed->keyPressed (KeyPress (KeyPress::escapeKey));
+                        ed->keyStateChanged (false);
                         {   // Cards that fold: SAMPLING and SESSIONS closed the first time, SETTINGS open; plugin state, not sessions
                             std::function<lauki::InspectorContent* (Component&)> findIc = [&] (Component& c) -> lauki::InspectorContent*
                             {
@@ -999,6 +1000,7 @@ struct Runner : private Timer
                         {   // the Pad card on ALL PADS (amber), then on 3 pads with mixed switches
                             const auto selBefore = m.selectedIds; const int primBefore = m.selectedPadId;
                             ed->keyPressed (KeyPress (KeyPress::escapeKey));
+                        ed->keyStateChanged (false);
                             m.setSelection ({}, -1);
                             snapshot ("editor_allpads.png");
                             m.pads[4].reverse = true; m.padsChanged ({ m.pads[4].id });
@@ -1009,6 +1011,7 @@ struct Runner : private Timer
                             ed->keyStateChanged (false);
                         }
                         ed->keyPressed (KeyPress (KeyPress::escapeKey));
+                        ed->keyStateChanged (false);
                         check (! ed->isFullScreenMode() && m.isPadLooping (lp.id), "first Esc leaves full screen and the loop goes on");
                         ed->keyPressed (KeyPress (KeyPress::F11Key));
                         check (ed->isFullScreenMode(), "F11: full screen");
@@ -1223,6 +1226,139 @@ struct Runner : private Timer
                            && m.toSessionJson()["global"]["image"]["path"].toString() == imageFile.getFullPathName(), "image not found: an error, and the link stays: " + toasts.last);
                 m.newSession();
                 check (! m.hasFieldImage(), "new session removes it");
+                m.importAudioFiles ({ wavA });
+                ++step; return;
+            }
+            case 26:
+            {
+                if (! waitFor (! m.library.empty(), "a sound for the next tests")) return;
+                m.stopAll();
+                // ---- Play / Stop, moving pads and Esc (guide §3)
+                auto* ed = dynamic_cast<LaukiEditor*> (editor.get());
+                auto& arena = *findComp<lauki::ArenaComponent> (*ed);
+                auto& bar = *findComp<lauki::TopBar> (*ed);
+                arena.buttonIsDown = [] { return true; };   // there is no real mouse here
+                auto key = [&] (KeyPress k) { ed->keyPressed (k); ed->keyStateChanged (false); };
+                const KeyPress esc (KeyPress::escapeKey), space (KeyPress::spaceKey, ModifierKeys(), ' ');
+                auto button = [&] (const String& title) -> Button*
+                {
+                    for (auto* c : bar.getChildren()) if (auto* b = dynamic_cast<Button*> (c)) if (b->getTitle() == title || b->getButtonText() == title) return b;
+                    return nullptr;
+                };
+                const int smp = m.library.front()->id;
+                for (int i = 0; i < 6; ++i) { auto& p = m.pads[(size_t) i]; p.sampleId = smp; p.loop = i != 2; p.muted = false; p.momentary = false; p.setLocked (false); m.padsChanged ({ p.id }); }
+                const int a = m.pads[0].id, b = m.pads[1].id, shot = m.pads[2].id, c = m.pads[3].id;
+                auto pump = [&] (int n) { render (n, *proc); ed->createComponentSnapshot ({ 0, 0, 8, 8 }); };
+
+                check (button ("Play") != nullptr && button ("Stop") == nullptr, "in silence the button says Play");
+                m.triggerPadAction (a); m.triggerPadAction (b); m.triggerPadAction (shot);
+                key (space);
+                check (! m.isPlaying() && render (30, *proc) >= 0 && render (6, *proc) < 1.0e-4f, "Space stops everything");
+                key (space);
+                check (m.isPadLooping (a) && m.isPadLooping (b) && ! m.isPadSounding (shot) && render (10, *proc) > 0.01f, "Space again: the loops that were on, not the one-shot");
+                check (button ("Stop") != nullptr, "while something sounds the button says Stop");
+                snapshot ("editor_playstop.png");
+                ed->keyPressed (space); ed->keyPressed (space); ed->keyPressed (space); ed->keyStateChanged (false);
+                check (! m.isPlaying(), "Space held (key repeat): only once");
+                m.triggerPadAction (c);
+                check (m.isPadLooping (c), "a click on a pad sounds after Stop");
+                if (auto* pb = button ("Play")) pb->onClick(); else { bar.tick(); if (auto* sb = button ("Stop")) sb->onClick(); }
+                check (! m.isPlaying(), "the button stops too");
+                key (space);
+                check (m.isPadLooping (c) && ! m.isPadLooping (a), "Play starts the loops of the last Stop, not the earlier ones");
+                key (space);
+                m.setSelection ({ c }, c); m.deleteSelectedPads();
+                toasts.last.clear();
+                key (space);
+                check (! m.isPlaying() && toasts.last.startsWith ("Nothing to play again"), "the remembered pad was deleted: a message, no sound");
+
+                // Ctrl / Cmd + drag moves; without moving it selects
+                m.resetPadPositions();
+                m.setSelection ({}, a);
+                auto centre = [&] (int id)
+                {
+                    for (float py = 0; py < (float) arena.getHeight(); py += 4)
+                        for (float px = 0; px < (float) arena.getWidth(); px += 4)
+                            if (arena.padIdAt ({ px, py }) == id) return Point<float> (px + 8, py + 8);
+                    return Point<float>();
+                };
+                auto ev = [&] (Point<float> pt, int flags)
+                {
+                    return MouseEvent (Desktop::getInstance().getMainMouseSource(), pt, ModifierKeys (flags), 0, 0, 0, 0, 0, &arena, &arena, Time::getCurrentTime(), pt, Time::getCurrentTime(), 1, false);
+                };
+                const int ctrl = ModifierKeys::commandModifier | ModifierKeys::leftButtonModifier, left = ModifierKeys::leftButtonModifier;
+                const auto pa = centre (a), pb = centre (b);
+                auto x = [&] (int id) { return m.getPad (id)->x; };
+                arena.mouseDown (ev (pa, ctrl));
+                const bool notYet = m.selectedIds.empty();
+                arena.mouseDrag (ev (pa.translated (2, 0), ctrl)); arena.mouseUp (ev (pa.translated (2, 0), ctrl));
+                check (notYet && m.selectedIds == std::set<int> { a } && ! m.isPlaying(), "Ctrl + click selects at mouse up, without sound");
+                arena.mouseDown (ev (pb, ctrl)); arena.mouseUp (ev (pb, ctrl));
+                check (m.selectedIds == std::set<int> ({ a, b }), "Ctrl + click adds");
+                const float xa = x (a), xb = x (b), xs = x (shot);
+                arena.mouseDown (ev (pa, ctrl)); arena.mouseDrag (ev (pa.translated (30, 12), ctrl)); arena.mouseUp (ev (pa.translated (30, 12), ctrl));
+                check (x (a) > xa && std::abs ((x (a) - xa) - (x (b) - xb)) < 1e-4f && x (shot) == xs && m.selectedIds.size() == 2 && ! m.isPlaying(),
+                       "Ctrl + drag on a selected pad moves the whole selection, without sound");
+                const float xa2 = x (a);
+                arena.mouseDown (ev (centre (a), ctrl)); arena.mouseDrag (ev (centre (a).translated (60, 0), ctrl));
+                const bool moving = x (a) > xa2;
+                key (esc);
+                check (moving && std::abs (x (a) - xa2) < 1e-6f && m.selectedIds.size() == 2, "Esc while moving: back where they were, still selected");
+                arena.mouseUp (ev (pa, ctrl));
+                const float xs2 = x (shot);
+                const auto ps = centre (shot);
+                arena.mouseDown (ev (ps, ctrl)); arena.mouseDrag (ev (ps.translated (0, 20), ctrl)); arena.mouseUp (ev (ps, ctrl));
+                check (m.selectedIds == std::set<int> { shot } && std::abs (x (shot) - xs2) < 1e-4f, "Ctrl + drag on a pad that is not selected moves only that one");
+                m.getPad (shot)->setLocked (true); toasts.last.clear();
+                const float ys = m.getPad (shot)->y;
+                arena.mouseDown (ev (centre (shot), ctrl)); arena.mouseDrag (ev (centre (shot).translated (0, 40), ctrl)); arena.mouseUp (ev (ps, ctrl));
+                check (m.getPad (shot)->y == ys && toasts.last.isEmpty(), "a locked pad does not move");
+                m.getPad (shot)->setLocked (false);
+
+                // Esc: one thing at a time, and it never stops the sound
+                m.stopAll(); m.triggerPadAction (a, true);
+                m.setSelection ({ a, b }, a);
+                ed->keyPressed (KeyPress ('h', ModifierKeys(), 'h')); key (KeyPress ('v', ModifierKeys(), 'v'));   // V does nothing under Help
+                if (! ed->isFullScreenMode()) { key (esc); key (KeyPress ('v', ModifierKeys(), 'v')); }
+                check (ed->isFullScreenMode() && m.selectedIds.size() == 2, "Esc closes Help and keeps the selection");
+                ed->keyPressed (esc); ed->keyPressed (esc); ed->keyPressed (esc);
+                check (! ed->isFullScreenMode() && m.selectedIds.size() == 2, "Esc held leaves full screen, and nothing else");
+                ed->keyStateChanged (false);
+                arena.mouseDown (ev ({ 2, 2 }, left)); arena.mouseDrag (ev ({ (float) arena.getWidth(), (float) arena.getHeight() }, left));
+                const bool boxed = m.selectedIds.size() > 2;
+                key (esc);
+                check (boxed && m.selectedIds.size() == 2, "Esc while box-selecting: the selection of before");
+                arena.mouseUp (ev ({ 2, 2 }, 0));
+                key (esc);
+                check (m.selectedIds.empty(), "Esc clears the selection");
+                for (int i = 0; i < 5; ++i) key (esc);
+                check (m.isPadLooping (a) && render (10, *proc) > 0.01f, "Esc many times: it goes on sounding");
+                key (KeyPress ('m', ModifierKeys(), 'm'));
+                arena.mouseDown (ev (centre (b), left));
+                const float xb2 = x (b);
+                arena.mouseDrag (ev (centre (b).translated (40, 0), left)); arena.mouseUp (ev (pb, 0));
+                check (x (b) == xb2, "there is no move mode any more");
+                m.stopAll();
+                pump (4);
+
+                // the top bar: the two icons are the last, the numbers go first in a narrow window
+                auto *panelB = button ("Hide Panel"), *fullB = button ("Full Screen");
+                check (panelB != nullptr && fullB != nullptr && panelB->getButtonText().isEmpty() && fullB->getButtonText().isEmpty()
+                           && fullB->getRight() == bar.getWidth() - 14 && panelB->getRight() == fullB->getX() - 8 && panelB->getWidth() == 32, "Panel and Full Screen: icons, the last two of the bar");
+                for (int w : { 760, 900, 1000, 1200 })
+                {
+                    ed->setSize (w, 700);
+                    bool ok = true; int left_ = 0;
+                    for (auto* ch : bar.getChildren()) if (ch->isVisible())
+                    {
+                        ok &= bar.getLocalBounds().contains (ch->getBounds()) && ! ch->getBounds().isEmpty();
+                        for (auto* o : bar.getChildren()) if (o != ch && o->isVisible()) ok &= ! o->getBounds().intersects (ch->getBounds());
+                        ++left_;
+                    }
+                    check (ok && fullB->isVisible() && panelB->isVisible() && (button ("Play") != nullptr || button ("Stop") != nullptr), "top bar at " + String (w) + ": nothing overlaps (" + String (left_) + " parts)");
+                    snapshot ("bar_" + String (w) + ".png");
+                }
+                ed->setSize (1280, 950);
                 m.removeListener (&toasts);
                 step = 40; return;
             }

@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "ui/HeldKeys.h"
 #include "ixi/standalone/FullScreen.h"
 
 #if JUCE_LINUX || JUCE_BSD
@@ -8,44 +9,12 @@
 using namespace juce;
 using namespace lauki;
 
-static constexpr double SPACE_TAP_MAX_MS = 300;
-
-// Is Space physically down right now?
-// On Linux JUCE only remembers the key events it received, so a lost key-up (seen with touchpads on KDE)
-// left Space "held" and move mode stuck on. There we ask the X server itself (libX11 is already loaded by JUCE).
-static bool isSpaceReallyDown()
-{
-   #if JUCE_LINUX || JUCE_BSD
-    struct X
-    {
-        using OpenFn = void* (*) (const char*);
-        using KeymapFn = int (*) (void*, char*);
-        using KeycodeFn = unsigned char (*) (void*, unsigned long);
-        void* display = nullptr;
-        KeymapFn queryKeymap = nullptr;
-        int keycode = 0;
-        X()
-        {
-            void* lib = dlopen ("libX11.so.6", RTLD_LAZY | RTLD_NOLOAD);
-            if (lib == nullptr) return;
-            auto open = (OpenFn) dlsym (lib, "XOpenDisplay");
-            auto toKeycode = (KeycodeFn) dlsym (lib, "XKeysymToKeycode");
-            queryKeymap = (KeymapFn) dlsym (lib, "XQueryKeymap");
-            if (open == nullptr || toKeycode == nullptr || queryKeymap == nullptr) return;
-            display = open (nullptr);
-            if (display != nullptr) keycode = toKeycode (display, 0x20 /* XK_space */);
-        }
-    };
-    static X x;
-    if (x.display != nullptr && x.keycode > 0)
-    {
-        char keys[32] = {};
-        x.queryKeymap (x.display, keys);
-        return (keys[x.keycode >> 3] & (1 << (x.keycode & 7))) != 0;
-    }
-   #endif
-    return KeyPress::isKeyCurrentlyDown (KeyPress::spaceKey);
-}
+// for isKeyReallyDown: X keysyms on Linux (JUCE's codes for these keys are its own there)
+#if JUCE_LINUX || JUCE_BSD
+static constexpr int escapeSym = 0xff1b, f11Sym = 0xffc8;
+#else
+static const int escapeSym = KeyPress::escapeKey, f11Sym = KeyPress::F11Key;
+#endif
 
 // ---------------------------------------------------------------- help
 static const char* HELP_TEXT = R"(THE IDEA
@@ -65,7 +34,7 @@ PLAYING
 - Momentary on: the pad sounds only while you press it, and stops when you let go or leave it. Momentary pads are round.
 - Drag across pads to play them in a sweep.
 - Up to 12 pads sound at the same time: when a 13th starts, the oldest one stops.
-- Stop All (Esc) silences everything.
+- Stop (the button in the top bar, or Space) silences everything and remembers the loops that were on; Play starts them again. A click on a pad always sounds, also after Stop. Esc never stops the sound.
 - MIDI: note 36 plays pad 1, 37 pad 2... (like a click; a momentary pad sounds until the note ends); CC 120/123 stops everything.
 
 PAD MENU (RIGHT-CLICK) AND COPYING SOUNDS
@@ -75,13 +44,13 @@ PAD MENU (RIGHT-CLICK) AND COPYING SOUNDS
 - Drop audio files from the file manager on a pad: that pad gets the first file (or all the selected pads, when it is one of them); every file goes to the library.
 
 MOVING PADS
-- Turn move mode on with M, the Move button or a short tap on Space, then drag. You can also hold Space while dragging, or drag with the middle mouse button.
+- Ctrl + drag (Cmd on a Mac) moves a pad, or all the selected pads when it is one of them; it makes no sound. Dragging with the middle mouse button does the same. Esc while dragging puts them back.
 - While dragging, guide lines and a label show the exact pitch and pan. Moving a looping pad changes its sound live.
 - Lock a pad so it can't be moved by accident. Lock axis locks only its PAN or its PITCH: the pad moves along the other, also with Scramble and Reset Positions (for example, new pans with the same notes). Scramble shuffles the selected pads inside the area they cover (or all pads across the arena if none are selected); Reset Positions puts the selected pads (or all of them if none are selected) back on the initial grid of rows and columns. Locked pads stay put.
 
 SELECTING
-- Click selects a pad. Shift / Ctrl / Cmd + click adds or removes pads; drag on empty space to box-select (with those keys it adds to the selection).
-- Selected pads have a blue frame around them. The PADS card in the right panel acts on the selected pads, or on ALL PADS when none is selected; its badge says PAD #N, 3 PADS or ALL PADS (amber when it is every pad, so you see it before touching anything). With several pads Vol. moves them all keeping their differences (the slider shows the loudest; double-click: all back to the default), a switch that differs between them lights neither side and a click sets them all, and Sample assigns the sound to all. Before the title, the colour of the selected pad (or of the two or three selected). Region needs a selected pad. PAD CONTROL has the same badge: Kill Pad deletes the selected pads at once, or, with none selected, all of them after a second click (Sure?); two quick clicks never delete all. Load Sample(s) and recording into a pad keep going to the pad you click next. In move mode, selected pads move together.
+- Click selects a pad and plays it. Shift / Ctrl / Cmd + click adds or removes pads without sound; drag on empty space to box-select (with those keys it adds to the selection).
+- Selected pads have a blue frame around them. The PADS card in the right panel acts on the selected pads, or on ALL PADS when none is selected; its badge says PAD #N, 3 PADS or ALL PADS (amber when it is every pad, so you see it before touching anything). With several pads Vol. moves them all keeping their differences (the slider shows the loudest; double-click: all back to the default), a switch that differs between them lights neither side and a click sets them all, and Sample assigns the sound to all. Before the title, the colour of the selected pad (or of the two or three selected). Region needs a selected pad. PAD CONTROL has the same badge: Kill Pad deletes the selected pads at once, or, with none selected, all of them after a second click (Sure?); two quick clicks never delete all. Load Sample(s) and recording into a pad keep going to the pad you click next. Ctrl / Cmd + drag on a selected pad moves them all. Esc clears the selection.
 - Del or Backspace removes the selected pads (never all of them when none is selected).
 
 PAD PANEL
@@ -111,13 +80,13 @@ SESSIONS, SETTINGS, TOP BAR
 - Pitch Range sets the pitch at the bottom and top edges (-36 to +36 st; double-click to reset to +/-12). Grid sets what a dragged pad sticks to (pitch only, never pan): Off = free, Cents = the tick marks on the left, Scale = the notes of the chosen scale, Harmonic = the harmonic series (h1, h2, h3...) of the lowest pitch of the range. With Scale and Harmonic every pad also plays on the grid, wherever it is (the scale's root is each sample's own pitch, 0 st). Background changes the arena colour and Guides (G) shows or hides the grid, the ruler and the axis labels.
 - Image puts a picture of yours (PNG or JPG) behind the field: a score, a graphic score, a map or a photo to play over. Load Image chooses it, or drop the file on the window; the x removes it. It is only seen: it never changes the sound, and G does not hide it. Amount is how much of it is seen over the background colour (double-click: 35 %). Fit: Stretch shows the whole image, and each pad stays on the same point of it when the window changes size; Crop fills the field and keeps its proportions. Sessions link the image, like the samples: keep the file, or put it next to the .json.
 - Loop crossfade smooths the jump at the loop point (5 ms). Pad animation off saves CPU on slow computers (looping pads keep their green border).
-- Top bar: the ixi logo opens www.ixi-audio.net; activity badge; L/R meters in dBFS with peak values (red above 0 dB, click to reset); master Vol; Rec WAV records the master output (24-bit stereo) to Music/Lauki until you press Stop Rec (if no audio arrived, nothing is saved). Full Screen (V or F11) leaves only the arena, for playing live or projecting; Esc, V or F11 bring the bar and the panel back (the first Esc does not stop the sound), and an Exit Full Screen button appears when the pointer is near the top. In a plugin the arena fills the plugin window.
+- Top bar: the ixi logo opens www.ixi-audio.net; Play / Stop; activity badge; L/R meters in dBFS with peak values (red above 0 dB, click to reset); master Vol; Rec WAV records the master output (24-bit stereo) to Music/Lauki until you press Stop Rec (if no audio arrived, nothing is saved). The panel button hides or shows the panel. The full screen button (V or F11) leaves only the arena, for playing live or projecting; Esc, V or F11 bring the bar and the panel back, and an Exit Full Screen button appears when the pointer is near the top. In a plugin the arena fills the plugin window.
 
 SHORTCUTS
-M / tap Space ........ Move mode on / off
-Hold Space ........... Move pads while held
+Space ................ Play / Stop
+Ctrl (Cmd) + drag .... Move the pad, or all the selected ones
 Del / Backspace ...... Kill selected pad(s)
-Esc .................. Stop all sounds (closes this help, cancels a right-button drag or leaves full screen first)
+Esc .................. Cancels a drag, closes this help, leaves a text box or full screen, or clears the selection. It never stops the sound
 G .................... Show / hide guides
 V / F11 .............. Full screen: only the arena (Esc, V or F11: back)
 R .................... Sampling on / off (SAMPLING card)
@@ -186,7 +155,6 @@ LaukiEditor::LaukiEditor (LaukiProcessor& p)
     exitFullBtn.setWantsKeyboardFocus (false);
     addChildComponent (exitFullBtn);
     arena.onImportSound = [this] (std::vector<int> ids) { importSoundFor (std::move (ids)); };
-    arena.onMoveModeChanged = [this] (bool on) { topBar.setMoveMode (on); inspector.content.setMoveMode (on); topBar.resized(); };
     auto& c = inspector.content;
     c.onToggleGuides = [this] { toggleGuides(); };
     c.onLoadSamples = [this] { chooseSamples(); };
@@ -194,7 +162,6 @@ LaukiEditor::LaukiEditor (LaukiProcessor& p)
     c.onSaveSession = [this] { saveSession(); };
     c.onLoadSession = [this] { loadSession(); };
 
-    addMouseListener (&pointerWatch, true);
     setWantsKeyboardFocus (true);
     setResizable (true, true);
     setResizeLimits (760, 480, 4000, 3000);
@@ -247,7 +214,6 @@ void LaukiEditor::parentHierarchyChanged()
 
 LaukiEditor::~LaukiEditor()
 {
-    removeMouseListener (&pointerWatch);
     setLookAndFeel (nullptr);
 }
 
@@ -322,8 +288,10 @@ void LaukiEditor::timerCallback()
     if (! windowMaximised && ! fullScreen && Desktop::getInstance().getKioskModeComponent() == nullptr)
         if (auto* w = findParentComponentOfClass<DocumentWindow>())
             if (! w->isFullScreen()) windowRestoreBounds = w->getBounds();
-    // a missed Space key-up (focus change...) must not leave move mode stuck on
-    if (spaceDown && ! isSpaceReallyDown()) releaseSpace (false);
+    releaseKeys();   // a missed key-up (focus change...) must not leave a key "held"
+    // an Esc that closed a menu or a dialog did not come here; still held, its repeats would, as a new press
+    if (escDown || ! isKeyReallyDown (escapeSym)) escTicks = 0;
+    else if (++escTicks >= 2) escDown = true;
     // full screen: the way out shows while the pointer is near the top and nothing is being dragged
     if (fullScreen)
     {
@@ -358,11 +326,17 @@ bool LaukiEditor::keyPressed (const KeyPress& k)
     const auto mods = k.getModifiers();
     if (k == KeyPress::escapeKey)
     {
+        // guide §3 "Esc never stops the sound": each press does one thing, the first that applies
+        if (escDown) return true;                // held down: it does not go on to the next one
+        escDown = true;
+        if (arena.cancelDrag()) return true;
+        if (Desktop::getInstance().getMainMouseSource().isDragging()) return true;   // a slider in use: the pads it acts on stay
         if (help.isVisible()) { help.setVisible (false); return true; }
-        if (arena.cancelSoundDrag()) return true;   // a right-button drag: cancelled, nothing else
-        if (fullScreen) { setFullScreenMode (false); return true; }   // leaving full screen does not cut the sound
-        unfocusAllComponents();
-        model.stopAll();
+        const bool inTextBox = dynamic_cast<TextEditor*> (Component::getCurrentlyFocusedComponent()) != nullptr;
+        grabKeyboardFocus();   // out of a menu or a text box; with no focus at all the keys would not get here (guide §10)
+        if (inTextBox) return true;
+        if (fullScreen) { setFullScreenMode (false); return true; }
+        model.setSelection ({}, model.selectedPadId);   // as a click on empty space
         return true;
     }
     // text fields keep their keys
@@ -373,24 +347,18 @@ bool LaukiEditor::keyPressed (const KeyPress& k)
         if (ch == 'h' || ch == 'H' || ch == '?') { help.setVisible (false); return true; }
         return false;
     }
-    // V / F11 held: the key repeats; only the first press toggles (fullKeyHeld, cleared in keyStateChanged)
-    if (k.getKeyCode() == KeyPress::F11Key) { if (! fullKeyHeld) { fullKeyHeld = true; setFullScreenMode (! fullScreen); } return true; }
+    // V / F11 held: the key repeats; only the first press toggles (fullKey, cleared in releaseKeys)
+    auto toggleFull = [this] (int sym) { if (fullKey != sym) { fullKey = sym; setFullScreenMode (! fullScreen); } };
+    if (k.getKeyCode() == KeyPress::F11Key) { toggleFull (f11Sym); return true; }
     if (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown()) return false;
-    if (ch == 'v' || ch == 'V') { if (! fullKeyHeld) { fullKeyHeld = true; setFullScreenMode (! fullScreen); } return true; }
+    if (ch == 'v' || ch == 'V') { toggleFull ('v'); return true; }
     if (ch == 'h' || ch == 'H' || ch == '?') { help.setVisible (true); help.toFront (false); return true; }
     if (k == KeyPress::deleteKey || k == KeyPress::backspaceKey) { model.deleteSelectedPads(); return true; }
-    if (ch == 'm' || ch == 'M') { arena.toggleMoveMode(); return true; }
     if (ch == 'g' || ch == 'G') { toggleGuides(); return true; }
     if (ch == 'r' || ch == 'R') { model.toggleRecorder(); return true; }
     if (k.getKeyCode() == KeyPress::spaceKey)
     {
-        if (! spaceDown)
-        {
-            spaceDown = true;
-            spaceUsedWithPointer = false;
-            spaceDownAt = Time::getMillisecondCounterHiRes();
-            arena.setSpaceHeld (true);
-        }
+        if (! spaceDown) { spaceDown = true; model.togglePlay(); topBar.tick(); }   // auto-repeat does not toggle again
         return true;
     }
     return false;
@@ -398,24 +366,15 @@ bool LaukiEditor::keyPressed (const KeyPress& k)
 
 bool LaukiEditor::keyStateChanged (bool)
 {
-    if (fullKeyHeld && ! KeyPress::isKeyCurrentlyDown ('v') && ! KeyPress::isKeyCurrentlyDown ('V')
-                    && ! KeyPress::isKeyCurrentlyDown (KeyPress::F11Key))
-        fullKeyHeld = false;
-    if (spaceDown && ! KeyPress::isKeyCurrentlyDown (KeyPress::spaceKey) && ! isSpaceReallyDown())
-    {
-        releaseSpace (true);
-        return true;
-    }
+    releaseKeys();
     return false;
 }
 
-void LaukiEditor::releaseSpace (bool mayBeTap)
+void LaukiEditor::releaseKeys()
 {
-    spaceDown = false;
-    arena.setSpaceHeld (false);
-    // a tap toggles move mode; a release noticed late (timer) never does
-    const bool tap = mayBeTap && ! spaceUsedWithPointer && Time::getMillisecondCounterHiRes() - spaceDownAt < SPACE_TAP_MAX_MS;
-    if (tap) arena.toggleMoveMode();
+    if (fullKey != 0 && ! isKeyReallyDown (fullKey)) fullKey = 0;
+    if (spaceDown && ! isKeyReallyDown (' ')) spaceDown = false;
+    if (escDown && ! isKeyReallyDown (escapeSym)) escDown = false;
 }
 
 // ---------------------------------------------------------------- files

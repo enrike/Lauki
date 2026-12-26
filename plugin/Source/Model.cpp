@@ -453,6 +453,24 @@ void Model::stopAll()
     listeners.call ([&ids] (Listener& l) { l.padsChanged (ids); });
 }
 
+void Model::togglePlay()
+{
+    if (isPlaying())
+    {
+        // with only one-shots sounding, the loops of the last time stay remembered
+        std::vector<int> loopsOn;
+        for (auto& p : pads) if (isPadLooping (p.id) && ! p.momentary) loopsOn.push_back (p.id);
+        if (! loopsOn.empty()) stoppedLoops = std::move (loopsOn);
+        stopAll();
+        return;
+    }
+    std::vector<int> ids;                 // a pad may have been deleted, left without sound or taken out of Loop since then
+    for (int id : stoppedLoops)
+        if (auto* p = getPad (id); p != nullptr && p->loop && getSample (p->sampleId) != nullptr) ids.push_back (id);
+    if (ids.empty()) { notifyToast ("Nothing to play again: click a pad. Stop remembers the loops that are on."); return; }
+    for (int id : ids) triggerPadAction (id, true);
+}
+
 void Model::selectPad (int id)
 {
     if (selectedPadId == id && selectedIds.size() == 1 && selectedIds.count (id)) return;
@@ -1283,6 +1301,7 @@ File Model::resolveSampleFile (const SampleRef& ref, const File& sessionFile)
 void Model::restorePads (const var& padsVar, int selectedIndex, bool loadMissing, const File& sessionFile, const var& librarySamples)
 {
     stopAll();
+    stoppedLoops.clear();
     // A session without "samples" (a preset) keeps the user's sound (guide §5): pad i keeps the sound of the pad
     // that was i-th, a pad that had none takes the active sample.
     const bool keepSounds = librarySamples.isVoid();
@@ -1448,6 +1467,7 @@ void Model::addSavedSession (const File& file, const var& data)
 void Model::newSession()
 {
     stopAll();                             // samples stay loaded; delete all samples empties the library
+    stoppedLoops.clear();
     armedSampleId = 0; armedSkipPadId = -1;
     populateInitialGrid();                 // empty pads with default fields on the initial grid
     resetToDefault();

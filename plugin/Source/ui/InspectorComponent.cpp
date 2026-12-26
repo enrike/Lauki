@@ -242,24 +242,19 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     // Pad Control
     setBtnStyle (newBtn, BtnStyle::Dark);
     setBtnStyle (killBtn, BtnStyle::Danger);
-    setBtnStyle (stopAllBtn, BtnStyle::Danger);
     killBtn.setTooltip ("Kill the selected pad(s), or all pads when none is selected (asks first). Del: only the selected ones. Also in the right-click menu");
     addAndMakeVisible (controlBadge);
     addChildComponent (sessTag);
     addChildComponent (settingsTag);
     for (auto* c : std::initializer_list<Component*> { &recMeter, &recBadge, &sessTag, &settingsTag })
         c->addMouseListener (this, false);   // a click anywhere on the title line folds the card
-    moveBtn.setTooltip ("Toggle move mode (M or tap Space), then drag pads. Holding Space or middle-click also works");
-    stopAllBtn.setTooltip ("Stop all active loops and sounds (Esc). Also in the right-click menu");
     randBtn.setTooltip ("Scramble the locations inside the selected pads' region, or across the whole arena if none are selected (locked pads stay in place)");
     resetBtn.setTooltip ("Put the selected pads (or all of them if none are selected) back on the initial grid (locked pads stay in place)");
     newBtn.onClick = [this] { model.addNewPad(); };
     killBtn.onClick = [this] { killPressed(); };
-    moveBtn.onClick = [this] { arena.toggleMoveMode(); };
-    stopAllBtn.onClick = [this] { model.stopAll(); };
     randBtn.onClick = [this] { arena.randomise(); };
     resetBtn.onClick = [this] { model.resetPadPositions(); };
-    for (auto* b : { &newBtn, &killBtn, &moveBtn, &stopAllBtn, &randBtn, &resetBtn }) addAndMakeVisible (b);
+    for (auto* b : { &newBtn, &killBtn, &randBtn, &resetBtn }) addAndMakeVisible (b);
 
     // Sampling
     addAndMakeVisible (recBadge);
@@ -436,6 +431,15 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     resized();
     syncFromModel();
     syncParams();
+
+    // the parts that take no keys (background, labels, switches): a click on them leaves the focus where it was. If not,
+    // JUCE gives it to the panel's first menu, which takes the arrows and Return (guide §10)
+    std::function<void (Component&)> keepFocus = [&] (Component& c)
+    {
+        if (! c.getWantsKeyboardFocus()) c.setMouseClickGrabsKeyboardFocus (false);
+        for (auto* child : c.getChildren()) keepFocus (*child);
+    };
+    keepFocus (*this);
 }
 
 InspectorContent::~InspectorContent() { model.removeListener (this); }
@@ -746,11 +750,6 @@ void InspectorContent::mouseDoubleClick (const MouseEvent& e)
     syncParams();
 }
 
-void InspectorContent::setMoveMode (bool on)
-{
-    setBtnStyle (moveBtn, on ? BtnStyle::Active : BtnStyle::Normal);
-}
-
 void InspectorContent::syncRecorder()
 {
     const ScopedValueSetter<bool> svs (updating, true);
@@ -983,7 +982,6 @@ void InspectorContent::resized()
         y += btnH + btnGap;
     };
     grid2 (newBtn, killBtn);
-    grid2 (moveBtn, stopAllBtn);
     grid2 (randBtn, resetBtn);
     y += cardPad - btnGap;
     cards.push_back ({ x0, top, cw, y - top });
