@@ -1634,8 +1634,8 @@ struct Runner : private Timer
                         ++left_;
                     }
                     check (ok && fullB->isVisible() && panelB->isVisible() && (button ("Play") != nullptr || button ("Stop") != nullptr), "top bar at " + String (w) + ": nothing overlaps (" + String (left_) + " parts)");
-                    if (w < 760) ed->resized();
                     snapshot ("bar_" + String (w) + ".png");
+                    if (w < 760) ed->resized();
                 }
                 ed->setSize (1280, 950);
                 m.removeListener (&toasts);

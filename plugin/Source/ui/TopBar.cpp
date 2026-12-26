@@ -245,6 +245,8 @@ void TopBar::resized()
     showIfRoom (50 + 6, { &volValue });
     showIfRoom (56 + 6, { &stateBadge });
     showIfRoom (26 + 6, { &volLabel });
+    const int tight = jlimit (0, 40, mw - room);   // and last, wide fonts take it from the slider
+    mw -= tight;
     place (fullBtn, ixi::ui::kIconButtonWidth);
     place (panelBtn, ixi::ui::kIconButtonWidth);
     place (helpBtn, 52);
@@ -258,7 +260,7 @@ void TopBar::resized()
     put (peakL, 66, 20);
     put (peakR, 66, 20);
     put (volLabel, 26, 20);
-    put (masterVol, 76, 20);
+    put (masterVol, 76 - tight, 20);
     put (volValue, 50, 20);
     place (playBtn, 78);
     auto left = getLocalBounds().withTrimmedLeft (14 + titleW + versionW);
