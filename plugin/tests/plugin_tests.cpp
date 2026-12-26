@@ -111,22 +111,22 @@ struct Runner : private Timer
         proc->prepareToPlay (48000, 512);
         {   // the first start: the sound inside the app, on every pad, and nothing sounding
             auto& m = proc->model;
-            check (m.library.size() == 1 && m.library.front()->name == "Test sound" && m.library.front()->duration > 0.5, "first start: a sound in the library");
+            check (m.library.size() == 1 && m.library.front()->name == "brickslow" && m.library.front()->duration > 0.5, "first start: a sound in the library");
             bool all = ! m.pads.empty();
             for (auto& p : m.pads) all &= p.sampleId == m.library.front()->id;
             const float before = render (20, *proc);
             m.triggerPadAction (m.pads.front().id);
             const float after = render (40, *proc);
-            check (all && before == 0.0f && after > 0.05f && after < 0.5f, "first start: silent, and a click on any pad sounds, at a moderate level (" + String (after, 3) + ")");
+            check (all && before == 0.0f && after > 0.02f && after < 0.3f, "first start: silent, and a click on any pad sounds, at a moderate level (" + String (after, 3) + ")");
             m.stopAll(); render (10, *proc);
             m.togglePlay();
-            check (render (40, *proc) > 0.05f, "first start: Play sounds too");
+            check (render (40, *proc) > 0.02f, "first start: Play sounds too");
             m.stopAll(); render (10, *proc);
 
             // kept as built in, with no file
             const auto js = m.toSessionJson();
             const auto path = js["samples"][0]["path"].toString();
-            check (path == "builtin:Test sound" && js["pads"][0]["sample"]["path"].toString() == path, "a session writes it as built in: " + path);
+            check (path == "builtin:brickslow" && js["pads"][0]["sample"]["path"].toString() == path, "a session writes it as built in: " + path);
             check (! File::isAbsolutePath (path) && ! File::isAbsolutePath ("builtin:Some later sound"), "an older version does not take its path for a file");
             MemoryBlock withIt; proc->getStateInformation (withIt);
             struct T : lauki::Model::Listener { String last; void toast (const String& t, bool) override { last = t; } } t;
@@ -141,7 +141,7 @@ struct Runner : private Timer
                 String err;
                 check (q.model.applySessionJson (js, err) && q.model.library.size() == 1 && q.model.pads[5].sampleId > 0 && ! t.last.contains ("issing"), "...only with a session that uses it: " + t.last);
                 // one that this version does not have: missing, and it says so
-                auto later = JSON::parse (JSON::toString (js).replace ("Test sound", "Some later sound"));
+                auto later = JSON::parse (JSON::toString (js).replace ("brickslow", "Some later sound"));
                 q.model.deleteAllSamples();
                 check (q.model.applySessionJson (later, err) && q.model.library.empty() && q.model.pads[5].pending && t.last.contains ("Some later sound"), "a sound of another version is a missing sample, by name: " + t.last);
                 q.model.removeListener (&t); p.model.removeListener (&t);
@@ -1114,7 +1114,7 @@ struct Runner : private Timer
                     fresh.prepareToPlay (48000, 512);
                     check (fresh.model.applySession (2), "first start: a preset");
                     fresh.model.triggerPadAction (fresh.model.pads[2].id, true);
-                    check (render (20, fresh) > 0.01f, "...sounds with the sound of the app");
+                    { const float lvl = render (20, fresh); check (lvl > 0.003f, "...sounds with the sound of the app (" + String (lvl, 4) + ", its pads are at -14 dB)"); }
                     fresh.model.sessionStore.selected = {};
                     const auto names = fresh.model.sessionStore.displayNames();
                     check (names.size() >= 4 && names[0] == "1 Calm" && names[1] == "2 Rhythm" && names[2] == "3 Melody" && names[3] == "4 Extreme"
