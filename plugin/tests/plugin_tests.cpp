@@ -1720,7 +1720,7 @@ struct Runner : private Timer
                 lb = label();
                 check (lb == nullptr || lb->getBounds().isEmpty(), "SETTINGS closed: no label out of its place");
                 ct.toggleFold (2);
-                m.stopAll(); peakOf (3000);   // it comes back slowly after many peaks
+                m.stopAll(); peakOf (100);   // 1 s: the volume is still coming back, but nothing sounds
                 ct.tick(); Thread::sleep (1050); peakOf (4); ct.tick();
                 check (label() == nullptr, "in silence: nothing next to its name");
                 // off comes back with the state; a state or a session from before it: on

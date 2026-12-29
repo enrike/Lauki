@@ -23,7 +23,7 @@ public:
 
     std::atomic<bool> on { true };           // the switch in SETTINGS; from any thread
 
-    /** For the interface: how much it has turned the output down since the last call, at the most, in dB: 0 or less. Any thread, but only one reader. */
+    /** For the interface: how much it has turned the output down since the last call, at the most, in dB: 0 or less, and 0 in silence. Any thread, but only one reader. */
     float takeReductionDb() noexcept { return 20.0f * std::log10 (std::max (1.0e-6f, lowest.exchange (1.0f, std::memory_order_relaxed))); }
 
     /** How many samples there are in the 3 ms. The sound comes out one less than this late: latency(). */
@@ -83,7 +83,7 @@ public:
             g[k] = (long long) (gain * (double) unit);                       // rounded down: never more than asked for
             sum += g[k];
             const double a = (double) sum / (double) (N * unit);
-            low = std::min (low, (float) a);
+            if (quiet < N) low = std::min (low, (float) a);                  // in silence it still recovers, for 15 s or so, but it turns nothing down
             l[k] = inL;
             r[k] = inR;
             L[i] = (float) (l[o] * a);
