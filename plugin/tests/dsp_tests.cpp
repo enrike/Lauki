@@ -55,6 +55,7 @@ struct Rig
             std::vector<MidiEvent> ev;
             if (o == 0) ev = midi;
             dsp->process (L.data() + o, R.data() + o, n, prm, ev.data(), (int) ev.size());
+            dsp->meter (L.data() + o, R.data() + o, n);
         }
     }
     int voicesOn() { int c = 0; for (int p = 0; p < MAX_PADS; ++p) c += dsp->status.loopPhase[p] >= 0 ? 1 : 0; return c; }
@@ -118,6 +119,35 @@ int main (int argc, char** argv)
         r.render (L, R, iSR); const double j = maxJump (L, 1000, iSR);
         ok (xf ? j < 0.02 : j > 0.1, std::string ("loop crossfade ") + (xf ? "ON -> no click" : "OFF -> click (original)"), "jump=" + std::to_string (j));
     }
+    // Loop crossfade: it takes no time from the loop. A pulse in the middle of the region, 100 passes: always at the exact sample
+    for (int rev = 0; rev < 2; ++rev) for (double sec : { 0.5, 0.02 }) for (int whole = 0; whole < 2; ++whole)
+    {
+        const int n = (int) std::lround (sec * SR), from = whole ? 0 : n / 2, total = whole ? n : n * 2;
+        std::vector<float> p ((size_t) total, 0.0f); p[(size_t) (from + n / 2)] = 1;
+        Rig r; r.prm.loopXfade = true; r.sample (1, p, {}, SR); Rig::PadCfg c; c.loop = 1; c.rev = rev;
+        c.ts = (float) from / (float) total; c.te = (float) (from + n) / (float) total; r.pad (0, c); r.trig (0);
+        r.render (L, R, n * 102);
+        std::vector<int> at; for (int i = 1; i + 1 < n * 102; ++i) if (L[(size_t) i] > 0.2f && L[(size_t) i] >= L[(size_t) i - 1] && L[(size_t) i] > L[(size_t) i + 1]) at.push_back (i);
+        const int off = at.size() > 100 ? at[100] - at[0] - n * 100 : 99999;
+        ok (at.size() == 102 && std::abs (off) <= 1, "loop crossfade: 100 passes of " + std::to_string ((int) (sec * 1000)) + " ms keep time" + (whole ? ", whole sample" : "") + (rev ? ", reverse" : ""), "off by " + std::to_string (off));
+    }
+    for (int rev = 0; rev < 2; ++rev)   // the whole sample: nothing comes after its end, it is read back
+    {
+        std::vector<float> ramp ((size_t) iSR / 4); for (size_t i = 0; i < ramp.size(); ++i) ramp[i] = (float) (-0.9 + 1.8 * (double) i / (double) ramp.size());
+        Rig r; r.prm.loopXfade = true; r.sample (1, ramp, {}, SR); Rig::PadCfg c; c.loop = 1; c.rev = rev; r.pad (0, c); r.trig (0);
+        r.render (L, R, iSR); const double j = maxJump (L, 1000, iSR);
+        ok (j < 0.02, std::string ("loop crossfade of a whole sample: no click") + (rev ? ", reverse" : ""), "jump=" + std::to_string (j));
+    }
+    { // a NaN from the host, in the master or in the pitch range: the sound goes on, with the last good value
+      Rig r; r.sample (1, sine (441, SR, 1), {}, SR); Rig::PadCfg c; c.loop = 1; r.pad (0, c); r.trig (0); r.render (L, R, 4096);
+      const float nan = std::nanf (""); r.prm.masterDb = r.prm.pitchMin = r.prm.pitchMax = nan; r.render (L, R, iSR / 4);
+      bool finite = true; for (float x : L) finite &= std::isfinite (x);
+      ok (finite && approx (zc (L, 0, iSR / 4) * 4, 441, 8) && maxJump (L, 0, iSR / 4) < 0.06, "a NaN in Vol and Pitch Range changes nothing");
+      r.prm = {}; r.render (L, R, iSR / 4); float mx = 0; for (float x : L) mx = std::max (mx, x);
+      ok (approx (mx, kSqrtHalf, 0.01), "...and nothing stays of it"); }
+    { Rig r; r.dsp->prepare (0); r.sample (1, sine (441, 44100, 1), {}, 44100); r.pad (0, {}); r.trig (0); r.render (L, R, 11025);
+      bool finite = true; for (float x : L) finite &= std::isfinite (x);
+      ok (finite && approx (zc (L, 0, 11025) * 4, 441, 8), "prepared with 0 Hz: as 44100"); }
     { std::vector<float> ramp ((size_t) iSR); for (int i = 0; i < iSR; ++i) ramp[(size_t) i] = (float) (i / SR);
       Rig r; r.sample (1, ramp, {}, SR); Rig::PadCfg c; c.rev = 1; c.ts = 0.5f; r.pad (0, c); r.trig (0); r.render (L, R, iSR);
       const double a = L[1000] / kSqrtHalf, b = L[10000] / kSqrtHalf;

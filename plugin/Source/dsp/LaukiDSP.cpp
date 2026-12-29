@@ -29,6 +29,14 @@ inline float hermite (const float* s, int len, double pos) noexcept
     return ((c3 * f + c2) * f + c1) * f + x1;
 }
 
+// After the end of the sample (or before its start) there is nothing: it is read back, as in a mirror
+inline double mirrored (double pos, int len) noexcept
+{
+    if (pos > len - 0.5) pos = 2.0 * len - 1.0 - pos;
+    else if (pos < -0.5) pos = -1.0 - pos;
+    return std::clamp (pos, 0.0, (double) (len - 1));
+}
+
 // StereoPannerNode law as a 2x2 matrix: L = a·inL + b·inR, R = c·inL + d·inR
 inline void panMatrix (float x, bool stereo, float* m) noexcept
 {
@@ -90,7 +98,7 @@ LaukiDSP::LaukiDSP()
 
 void LaukiDSP::prepare (double sampleRate) noexcept
 {
-    sr = sampleRate;
+    sr = sampleRate > 0 ? sampleRate : 44100.0;   // some hosts call with 0 Hz at first
     kPad = (float) (1.0 - std::exp (-CHUNK / (TAU_PAD * sr)));
     kMaster = (float) (1.0 - std::exp (-1.0 / (TAU_MASTER * sr)));
     attStep = (float) (1.0 / (ATTACK_S * sr));
@@ -301,6 +309,7 @@ void LaukiDSP::startVoice (int slot, const SampleData* d, bool isLoop, float pha
     vAtt[v] = 0; vRel[v] = 1; vRls[v] = 0;
     vDk[v] = 1; vDkDir[v] = 0;
     vGapPos[v] = -1; vGapOn[v] = 0;
+    vTailLeft[v] = 0;
     vRnd[v] = nextRandom();
     vStart[v] = std::clamp (phase, 0.0f, 0.9999f);
 }
@@ -382,14 +391,14 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
         const bool rls = vRls[v] == 1;
         const float relMul = vRelMul[v];
 
-        // Silence between repetitions. Whether this repetition ends in a gap (fade out) or wraps (crossfade)
+        // Silence between repetitions. Whether this repetition ends in a gap (fade out) or wraps
         // is not changed in its last milliseconds, where the switch would click.
         double gapPos = vGapPos[v];
         bool gapOn = vGapOn[v] != 0;
         const double xfadeN = (loop && xfadeOn) ? std::min (XFADE_S * d->sr, XFADE_MAX_FRAC * L) : 0.0;
-        const double edge = std::max (xfadeN, r0 * endFadeN) + std::max (r0, r1) * m;
+        const double edge = r0 * endFadeN + std::max (r0, r1) * m;
         if (gapPos >= 0 || (end - pos) * dir > edge) gapOn = gapN > 0;
-        const double X = gapOn ? 0.0 : xfadeN;
+        double tailPos = vTailPos[v], tailStep = vTailStep[v], tailLeft = vTailLeft[v], tailLen = vTailLen[v];
 
         // Playhead outside the region (the region changed): 2 ms fade and
         // loop → jump to the start / one-shot → end.
@@ -445,17 +454,16 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
             double dist = (end - pos) * dir;
             float sL = hermite (s0, len, pos);
             float sR = stereo ? hermite (s1, len, pos) : sL;
-            if (loop && ! gapOn)
+            if (tailLeft > 0)   // equal-power crossfade: the pass that ended, under the start of this one
             {
-                if (dist < X) // equal-power crossfade tail → head
-                {
-                    const double t = 1.0 - dist / X, hp = head0 + dir * (X - dist);
-                    const float fo = (float) std::cos (t * HALF_PI), fi = (float) std::sin (t * HALF_PI);
-                    sL = sL * fo + hermite (s0, len, hp) * fi;
-                    sR = stereo ? sR * fo + hermite (s1, len, hp) * fi : sL;
-                }
+                const double t = 1.0 - tailLeft / tailLen, tp = mirrored (tailPos, len);
+                const float fo = (float) std::cos (t * HALF_PI), fi = (float) std::sin (t * HALF_PI);
+                sL = sL * fi + hermite (s0, len, tp) * fo;
+                sR = stereo ? sR * fi + hermite (s1, len, tp) * fo : sL;
+                tailPos += tailStep;
+                tailLeft -= std::abs (tailStep);
             }
-            else if (dkDir == 0)
+            if ((! loop || gapOn) && dkDir == 0)
             {
                 const double fadeN = loop ? std::min (r * endFadeN, 0.25 * L) : r * endFadeN;
                 if (dist < fadeN) env *= (float) (dist / fadeN);
@@ -477,10 +485,11 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
                 else if (loop)
                 {
                     gapOn = gapN > 0;   // from the next repetition on
-                    const double L2 = L - X;
                     double over = -dist;
-                    if (L2 > 0 && over >= L2) over = std::fmod (over, L2);
-                    pos = head0 + dir * (X + over);
+                    if (over >= L) over = std::fmod (over, L);
+                    tailLen = xfadeN; tailLeft = xfadeN - over;   // it goes on where it was, at its own speed
+                    tailPos = pos; tailStep = r * dir;
+                    pos = head0 + dir * over;                     // no time is lost: the crossfade is after the loop point
                     newRepetition();
                 }
                 else if (dkDir == 0) { alive = false; break; }
@@ -489,13 +498,20 @@ void LaukiDSP::renderVoice (int v, float* outL, float* outR, int n, const Params
         if (! alive) { kill (v); return; }
         vPos[v] = pos; vAtt[v] = att; vRel[v] = rel; vDk[v] = dk; vDkDir[v] = (int8_t) dkDir;
         vGapPos[v] = gapPos; vGapOn[v] = gapOn ? 1 : 0;
+        vTailPos[v] = tailPos; vTailStep[v] = tailStep; vTailLeft[v] = tailLeft; vTailLen[v] = tailLen;
     }
 }
 
 // ------------------------------------------------------------------ processBlock
-void LaukiDSP::process (float* outL, float* outR, int n, const Params& prm,
+void LaukiDSP::process (float* outL, float* outR, int n, const Params& given,
                         const MidiEvent* midi, int numMidi) noexcept
 {
+    // A NaN from the host must not get into what glides (the master, the rate of a voice): it would never come out again
+    Params prm = given;
+    auto number = [] (float& x, float last) { if (! std::isfinite (x)) x = last; };
+    number (prm.masterDb, good.masterDb); number (prm.pitchMin, good.pitchMin); number (prm.pitchMax, good.pitchMax);
+    good = prm;
+
     Command c;
     while (queue.pop (c)) handle (c);
 
@@ -526,28 +542,37 @@ void LaukiDSP::process (float* outL, float* outR, int n, const Params& prm,
     }
     while (ev < numMidi) { midiEvent (midi[ev].b0, midi[ev].b1, midi[ev].b2); ++ev; }
 
-    // Master (per-sample one-pole) + meters
-    float mg = mGain, pl = pkL, pr = pkR;
+    // Master (per-sample one-pole)
+    float mg = mGain;
     for (int i = 0; i < n; ++i)
     {
         mg += kMaster * (mT - mg);
-        const float l = outL[i] * mg, r = outR[i] * mg;
-        outL[i] = l; outR[i] = r;
-        const float al = std::abs (l), ar = std::abs (r);
-        if (al > pl) pl = al;
-        if (ar > pr) pr = ar;
+        outL[i] *= mg; outR[i] *= mg;
     }
-    mGain = mg; pkL = pl; pkR = pr;
+    mGain = mg;
 
     // Status to the UI
     statusCount += n;
     if (statusDirty || statusCount >= statusEvery)
     {
-        if (statusDirty || any || lastActive || pl > 0 || pr > 0) publishStatus();
+        if (statusDirty || any || lastActive) publishStatus();
         lastActive = any;
         statusDirty = false;
         statusCount = 0;
     }
+}
+
+void LaukiDSP::meter (const float* L, const float* R, int n) noexcept
+{
+    auto keep = [n] (const float* x, std::atomic<float>& peak)
+    {
+        float top = 0;
+        for (int i = 0; i < n; ++i) top = std::max (top, std::abs (x[i]));
+        float cur = peak.load (relaxed);   // the maximum since the last read: the UI does exchange(0)
+        while (top > cur && ! peak.compare_exchange_weak (cur, top, relaxed)) {}
+    };
+    keep (L, status.peakL);
+    keep (R != nullptr ? R : L, status.peakR);
 }
 
 void LaukiDSP::publishStatus() noexcept
@@ -601,12 +626,6 @@ void LaukiDSP::publishStatus() noexcept
         status.oneShot[p].store (stOne[p], relaxed);
         status.shotPhase[p].store (stShot[p], relaxed);
     }
-    // maximum since the last read: the UI does exchange(0)
-    float cur = status.peakL.load (relaxed);
-    while (pkL > cur && ! status.peakL.compare_exchange_weak (cur, pkL, relaxed)) {}
-    cur = status.peakR.load (relaxed);
-    while (pkR > cur && ! status.peakR.compare_exchange_weak (cur, pkR, relaxed)) {}
-    pkL = 0; pkR = 0;
     status.retiredRefs.store (retired, relaxed);
     status.cseq.store (cseq, relaxed);
     status.serial.fetch_add (1, std::memory_order_release);
