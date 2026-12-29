@@ -991,7 +991,7 @@ struct Runner : private Timer
                             {
                                 const int closedH = ic->idealHeight();
                                 snapshot ("editor_folded.png");
-                                ic->toggleFold (0); ic->toggleFold (1);
+                                ic->toggleFold ("sampling"); ic->toggleFold ("sessions");
                                 check (! m.foldSampling && ! m.foldSessions && ic->idealHeight() > closedH + 150, "a click on the title opens the card: the panel grows");
                                 snapshot ("editor_unfolded.png");
                                 {   // sliders (guide §3): pixel by pixel, and 1 apart when two slider rows follow each other
@@ -1048,9 +1048,9 @@ struct Runner : private Timer
                                 check (! p5.model.foldSampling && ! p5.model.foldSessions && ! js.contains ("\"fold"),   // a key: the path of a sample may have it (/var/folders on macOS)
                                        "folds kept in the plugin state, not in the session");
                                 const int openH = ic->idealHeight();
-                                ic->toggleFold (2);
+                                ic->toggleFold ("settings");
                                 check (m.foldSettings && ic->idealHeight() < openH - 150, "SETTINGS folds too");
-                                ic->toggleFold (0); ic->toggleFold (1); ic->toggleFold (2);
+                                ic->toggleFold ("sampling"); ic->toggleFold ("sessions"); ic->toggleFold ("settings");
                                 check (m.foldSampling && m.foldSessions && ! m.foldSettings, "back to the first-time folds");
                             }
                             else check (false, "inspector found");
@@ -1702,7 +1702,7 @@ struct Runner : private Timer
                     const bool read = rd != nullptr && rd->read (&w, 0, w.getNumSamples(), 0, true, true);
                     check (read && std::abs (w.getMagnitude (0, w.getNumSamples()) - on) < 1e-3f, "Rec WAV records after the limiter");
                 }
-                if (ct.isFolded (2)) ct.toggleFold (2);
+                if (! ct.cards.isOpen ("settings")) ct.toggleFold ("settings");
                 Thread::sleep (1050);   // the label shows the most of the last second
                 ct.tick(); peakOf (10); Thread::sleep (1050); ct.tick();
                 auto label = [&]() -> lauki::Badge* { for (auto* b : findAll<lauki::Badge> (ct)) if (b->isVisible() && b->getTooltip().startsWith ("The limiter is working")) return b; return nullptr; };
@@ -1716,10 +1716,10 @@ struct Runner : private Timer
                     check (alone, "and it touches nothing");
                 }
                 snapshot ("limiter.png");
-                ct.toggleFold (2);
+                ct.toggleFold ("settings");
                 lb = label();
                 check (lb == nullptr || lb->getBounds().isEmpty(), "SETTINGS closed: no label out of its place");
-                ct.toggleFold (2);
+                ct.toggleFold ("settings");
                 m.stopAll(); peakOf (100);   // 1 s: the volume is still coming back, but nothing sounds
                 ct.tick(); Thread::sleep (1050); peakOf (4); ct.tick();
                 check (label() == nullptr, "in silence: nothing next to its name");
@@ -1744,7 +1744,7 @@ struct Runner : private Timer
                 for (auto* sl : findAll<Slider> (*ed)) { ++sliders; wheel += sl->isScrollWheelEnabled() ? 1 : 0; }
                 {
                     const auto was = ed->getBounds();
-                    for (int k = 0; k < 3; ++k) if (ct.isFolded (k)) ct.toggleFold (k);
+                    for (auto& n : ct.cards.getShown()) if (! ct.cards.isOpen (n)) ct.toggleFold (n);
                     ed->setSize (was.getWidth(), 560);
                     auto* view = ct.findParentComponentOfClass<Viewport>();
                     int turned = 0, moved = 0, changed = 0;
@@ -1916,6 +1916,106 @@ struct Runner : private Timer
                     // a preset leaves few pads; new session stays as it was: empty pads
                     m.newSession();
                     check (m.pads.size() == slots.size() && m.pads[5].sampleId == 0, "new session: the same field, empty");
+                }
+                // ---- the cards of the panel move, and all of them fold (guide §3)
+                {
+                    auto* ed = dynamic_cast<LaukiEditor*> (editor.get());
+                    auto& ct = *findAll<lauki::InspectorContent> (*ed).front();
+                    auto* view = ct.findParentComponentOfClass<Viewport>();
+                    const auto was = ed->getBounds();
+                    ed->setSize (was.getWidth(), 1100);   // no scrolling meanwhile
+                    const StringArray all { "pad", "control", "sampling", "sessions", "settings" };
+                    auto openNow = [&] { StringArray o; for (auto& n : all) if (ct.cards.isOpen (n)) o.add (n); return o.joinIntoString (" "); };
+                    auto order = [&] { return ct.cards.getShown().joinIntoString (" "); };
+                    auto event = [&] (Component* c, Point<float> p, Point<float> from, int clicks, bool moved)
+                    {
+                        const auto t = Time::getCurrentTime();
+                        return MouseEvent (Desktop::getInstance().getMainMouseSource(), p, ModifierKeys (ModifierKeys::leftButtonModifier), 0, 0, 0, 0, 0, c, c, t, from, t, clicks, moved);
+                    };
+                    int pointer = 0; ct.cards.pointerY = [&pointer] { return pointer; };
+                    auto take = [&] (const String& n, int to)
+                    {
+                        pointer = to;
+                        auto* g = ct.cards.getGrip (n);
+                        g->mouseDown (event (g, { 36, 9 }, { 36, 9 }, 1, false)); g->mouseDrag (event (g, { 36, 60 }, { 36, 9 }, 1, true));
+                    };
+                    auto drop = [&] (const String& n) { auto* g = ct.cards.getGrip (n); g->mouseUp (event (g, { 36, 60 }, { 36, 9 }, 1, true)); };
+                    auto dbl = [&] (const String& n) { auto* g = ct.cards.getGrip (n); g->mouseDoubleClick (event (g, { 36, 9 }, { 36, 9 }, 2, false)); };
+                    // every card inside the panel, one after another, 6 apart; its widgets inside it; nothing visible outside a card
+                    auto tidy = [&]
+                    {
+                        int y = 6; bool ok = true;
+                        for (auto& n : ct.cards.getShown()) { const auto b = ct.cards.getBounds (n); ok &= b.getY() == y && b.getHeight() >= 30; y = b.getBottom() + 6; }
+                        ok &= ct.idealHeight() == y;
+                        for (auto* c : ct.getChildren())
+                        {
+                            if (! c->isVisible() || c->getBounds().isEmpty()) continue;
+                            bool grip = false, inside = false;
+                            for (auto& n : all) { grip |= c == ct.cards.getGrip (n); inside |= ct.cards.getBounds (n).contains (c->getBounds()); }
+                            ok &= grip || inside;
+                        }
+                        return ok;
+                    };
+                    m.fillField();
+                    if (! m.foldSampling) ct.toggleFold ("sampling");
+                    if (! m.foldSessions) ct.toggleFold ("sessions");
+                    check (order() == all.joinIntoString (" ") && openNow() == "pad control settings" && tidy(), "the cards: the app's own first, the general ones below: " + order() + " (open: " + openNow() + ")");
+                    m.setSelection ({ m.pads[7].id }, m.pads[7].id);
+                    const int full = ct.idealHeight();
+                    for (auto& n : { "pad", "control", "settings" }) ct.toggleFold (n);
+                    check (openNow().isEmpty() && ct.idealHeight() == 6 + 5 * 36 && tidy(), "all of them fold: " + String (full) + " px, closed " + String (ct.idealHeight()));
+                    snapshot ("cards_closed.png");
+                    auto shows = [&] (const String& card, const String& text) { for (auto* b : findAll<lauki::Badge> (ct)) if (b->isVisible() && ct.cards.getBounds (card).contains (b->getBounds()) && ! b->getBounds().isEmpty() && b->getText().contains (text)) return true; return false; };
+                    check (shows ("pad", m.getSample (m.pads[7].sampleId)->name.substring (0, 8)) && shows ("control", "PAD #8"), "closed, PAD tells its sample and PAD CONTROL its pads");
+                    dbl ("pad"); check (openNow() == "pad", "double-click on the bar opens the card");
+                    // a click on the title line, or on a badge there
+                    {
+                        const auto p = ct.cards.getBounds ("control").getTopLeft().toFloat() + Point<float> (30, 14);
+                        ct.mouseDown (event (&ct, p, p, 1, false)); check (openNow() == "pad control", "a click on the title of PAD CONTROL opens it");
+                        const auto q = ct.cards.getBounds ("control").getCentre().toFloat();
+                        ct.mouseDown (event (&ct, q, q, 1, false)); check (openNow() == "pad control", "...and one on its body does nothing");
+                    }
+                    ct.toggleFold ("settings");
+                    // the drag
+                    take ("settings", ct.cards.getBounds ("pad").getY() + 5);
+                    snapshot ("cards_drag.png");
+                    check (order() == all.joinIntoString (" "), "nothing moves until the card is dropped");
+                    ed->keyPressed (KeyPress (KeyPress::escapeKey)); ed->keyStateChanged (false);
+                    drop ("settings");
+                    check (order() == all.joinIntoString (" ") && m.cardOrder.isEmpty() && ! m.selectedIds.empty(), "Esc leaves the card where it was, and the pads selected");
+                    take ("settings", ct.cards.getBounds ("pad").getY() + 5); drop ("settings");
+                    check (order() == "settings pad control sampling sessions" && m.cardOrder == ct.cards.getShown() && tidy(), "SETTINGS dragged to the top: " + order());
+                    take ("pad", ct.idealHeight() + 20); drop ("pad");
+                    check (order() == "settings control sampling sessions pad" && tidy(), "PAD dragged to the end: " + order());
+                    snapshot ("cards_moved.png");
+                    // the state of the app, not the sessions
+                    const auto js2 = JSON::toString (m.toSessionJson());
+                    check (! js2.contains ("cardOrder") && ! js2.contains ("\"fold"), "the order is not in the session");
+                    MemoryBlock moved; proc->getStateInformation (moved);
+                    m.newSession();
+                    check (order() == "settings control sampling sessions pad", "new session leaves the panel as it is");
+                    m.fillField();
+                    check (order() == all.joinIntoString (" ") && openNow() == "pad control settings" && m.cardOrder.isEmpty() && tidy(), "reset to default: the first order, open what is open the first time");
+                    proc->setStateInformation (moved.getData(), (int) moved.getSize());
+                    check (order() == "settings control sampling sessions pad" && openNow() == "pad control settings" && tidy(), "a state brings order and folds to the open panel: " + order());
+                    {   // a state from v0.4.0: its three folds, no order
+                        auto root = ValueTree::fromXml (*AudioProcessor::getXmlFromBinary (moved.getData(), (int) moved.getSize()));
+                        auto mt = root.getChildWithName ("MODEL").isValid() ? root.getChildWithName ("MODEL") : root;
+                        const bool found = mt.hasProperty ("cardOrder");
+                        for (auto* p : { "cardOrder", "foldPad", "foldControl" }) mt.removeProperty (p, nullptr);
+                        mt.setProperty ("foldSampling", false, nullptr); mt.setProperty ("foldSettings", true, nullptr);
+                        MemoryBlock old; AudioProcessor::copyXmlToBinary (*root.createXml(), old);
+                        proc->setStateInformation (old.getData(), (int) old.getSize());
+                        check (found && order() == all.joinIntoString (" ") && openNow() == "pad control sampling" && tidy(), "a state of v0.4.0 keeps its three folds: " + openNow());
+                        mt.setProperty ("cardOrder", "sessions,gone,pad,pad", nullptr);
+                        AudioProcessor::copyXmlToBinary (*root.createXml(), old);
+                        proc->setStateInformation (old.getData(), (int) old.getSize());
+                        check (ct.cards.getShown().size() == 5 && order().startsWith ("sessions") && tidy(), "an order with unknown or missing cards loses none: " + order());
+                    }
+                    m.fillField();
+                    ct.cards.pointerY = nullptr;
+                    ed->setBounds (was);
+                    if (view != nullptr) view->setViewPosition (0, 0);
                 }
                 // ---- three things that made NaN in another app's engine: 0 Hz, a parameter that is NaN, a sample with huge values
                 m.newSession();

@@ -1597,10 +1597,12 @@ void Model::fillField()
             if (p.sampleId == 0 && ! p.pending) { p.sampleId = item->id; p.name = item->name.substring (0, 20); }
     }
     if (getPad (selectedPadId) == nullptr) { selectedPadId = pads.front().id; selectedIds = { selectedPadId }; }
+    cardOrder.clear();                     // the panel: the order of the app, and open what is open the first time
+    foldPad = foldControl = foldSettings = false;
     syncPads();
     listeners.call ([] (Listener& l) { l.padsStructureChanged(); l.libraryChanged(); l.selectionChanged(); });
     resetToDefault();                      // the settings, and every pad on its place of the grid
-    notifyToast ("Reset to default: settings, and the field full of pads (samples, pad sounds and sessions kept).");
+    notifyToast ("Reset to default: settings, panel, and the field full of pads (samples, pad sounds and sessions kept).");
 }
 
 void Model::resetToDefault()
@@ -1752,9 +1754,12 @@ ValueTree Model::toValueTree() const
 {
     ValueTree v ("MODEL");
     v.setProperty ("guidesVisible", guidesVisible, nullptr);
+    v.setProperty ("foldPad", foldPad, nullptr);
+    v.setProperty ("foldControl", foldControl, nullptr);
     v.setProperty ("foldSampling", foldSampling, nullptr);
     v.setProperty ("foldSessions", foldSessions, nullptr);
     v.setProperty ("foldSettings", foldSettings, nullptr);
+    if (! cardOrder.isEmpty()) v.setProperty ("cardOrder", cardOrder.joinIntoString (","), nullptr);
     v.setProperty ("recSource", kRecSourceIds[(int) recSource()], nullptr);
     v.setProperty ("recThreshold", recThresholdDb(), nullptr);
     for (int i = 0; i < kNumRecSources; ++i)
@@ -1780,9 +1785,12 @@ void Model::fromValueTree (const ValueTree& v)
 {
     if (! v.hasType ("MODEL")) return;
     guidesVisible = (bool) v.getProperty ("guidesVisible", true);
+    foldPad = (bool) v.getProperty ("foldPad", false);
+    foldControl = (bool) v.getProperty ("foldControl", false);
     foldSampling = (bool) v.getProperty ("foldSampling", true);
     foldSessions = (bool) v.getProperty ("foldSessions", true);
     foldSettings = (bool) v.getProperty ("foldSettings", false);
+    cardOrder = StringArray::fromTokens (v.getProperty ("cardOrder").toString(), ",", {});
     if (! isRecorderActive())
     {
         const String id = v.getProperty ("recSource", kRecSourceIds[(int) RecSource::Input12]).toString();

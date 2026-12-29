@@ -1,4 +1,4 @@
-// Lauki — right panel: Pads, Pad Control, Sampling, Sessions, Settings (the last three fold)
+// Lauki — right panel: Pads, Pad Control, Sampling, Sessions, Settings (cards that move and fold)
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -6,6 +6,7 @@
 #include "LaukiLookAndFeel.h"
 #include "../ixi/session/SessionRow.h"
 #include "../ixi/ui/RegionEditor.h"
+#include "../ixi/ui/CardStack.h"
 #include "ConfirmButton.h"
 
 namespace lauki
@@ -62,12 +63,13 @@ public:
     void setGuidesText (bool visible) { guidesBtn.setButtonText (visible ? "Hide Guides (G)" : "Show Guides (G)"); }
 
     void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics& g) override { cards.paintOver (g); }
     void resized() override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
-    bool toggleFold (int card);        // 0 SAMPLING, 1 SESSIONS, 2 SETTINGS (also for the tests)
-    bool isFolded (int card) const;
+    void toggleFold (const juce::String& card);   // "pad", "control", "sampling", "sessions", "settings"
+    ixi::ui::CardStack cards { *this };
 
 private:
     void padsStructureChanged() override { syncFromModel(); }
@@ -162,13 +164,20 @@ private:
     void placeLimiterPill();
     juce::TextButton guidesBtn { "Hide Guides (G)" };
 
-    std::vector<juce::Rectangle<int>> cards;
-    juce::Rectangle<int> foldHeads[3];             // the title lines of SAMPLING, SESSIONS, SETTINGS: a click folds / opens
+    // Each places its card at the top left corner given, and returns its bottom
+    int layOutPad (juce::Rectangle<int>);
+    int layOutControl (juce::Rectangle<int>);
+    int layOutSampling (juce::Rectangle<int>);
+    int layOutSessions (juce::Rectangle<int>);
+    int layOutSettings (juce::Rectangle<int>);
+    void layOutRow (ToggleRow&, int ix, int iw, int& y);
+    int sep (int y);
+    void addCards();
+    void relayout();                               // the height of the panel may be another
     Badge sessTag, settingsTag;                    // what a closed SESSIONS / SETTINGS still tells
-    int foldAt (juce::Point<int> p) const;
+    juce::String cardTitleAt (juce::Point<int> p) const;   // the title line of a card: a click opens or closes it
     void updateFoldTags();
     void applyRelativeVolume (float shown);
-    std::vector<int> separators;
     int contentHeight = 800;
     int lastPadState = -1;
     bool updating = false;

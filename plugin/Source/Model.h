@@ -128,8 +128,13 @@ public:
     int lastSelectedSampleId = 0;
     int armedSampleId = 0, armedSkipPadId = -1;   // sound just imported: goes to the next pad clicked
     bool guidesVisible = true, padAnimation = true;
-    // Cards that fold (ixi-juce-guide §3): SAMPLING, SESSIONS, SETTINGS. Plugin state only, not the session files.
-    bool foldSampling = true, foldSessions = true, foldSettings = false;
+    // The cards of the panel (ixi-juce-guide §3): all fold, and the user puts them in order. Plugin state only, not the session files.
+    bool foldPad = false, foldControl = false, foldSampling = true, foldSessions = true, foldSettings = false;
+    bool& fold (const juce::String& card)
+    {
+        return card == "pad" ? foldPad : card == "control" ? foldControl : card == "sampling" ? foldSampling : card == "sessions" ? foldSessions : foldSettings;
+    }
+    juce::StringArray cardOrder;                  // empty: the order of the app
     juce::Colour background { 0xffffffff };
 
     // The user's image behind the field (guide §3, as SpinDrum): linked in the session, never copied; it does not touch the sound
@@ -280,7 +285,7 @@ public:
     juce::String sessionSampleName() const;                // the sample the suggested name is made from
     void notifySessions() { listeners.call ([] (Listener& l) { l.sessionsChanged(); }); }
     void resetToDefault();                                 // params, settings and pad layout; keeps samples and sessions
-    void fillField();                                      // reset to default: the pads that are missing on the initial grid come back, and none is left without a sound
+    void fillField();                                      // reset to default: the cards of the panel as the first time, the pads that are missing on the initial grid come back, and none is left without a sound
     void newSession();                                     // empty pads, defaults; keeps the samples and the menu
     void removeSession (int index);                        // from the menu only (the file stays)
     /** States written before the common session code (v0.3.2 and earlier) keep the menu in a SESSIONS child
