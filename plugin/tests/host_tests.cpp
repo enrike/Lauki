@@ -209,6 +209,7 @@ struct Runner : private Timer
                         run (8, bs, nullptr, &finite);
                     }
                 check (finite, "silence without NaN at 44.1/96/48 kHz and blocks 64/1023/512");
+                check (inst->getLatencySamples() == 143, "latency told to the host: the limiter's 3 ms (" + String (inst->getLatencySamples()) + " samples)");
                 // parameters through the host
                 for (auto* p : inst->getParameters()) { p->setValueNotifyingHost (1.0f); p->setValueNotifyingHost (p->getDefaultValue()); }
                 MemoryBlock hosted;
