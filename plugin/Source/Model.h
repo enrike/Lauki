@@ -280,6 +280,7 @@ public:
     juce::String sessionSampleName() const;                // the sample the suggested name is made from
     void notifySessions() { listeners.call ([] (Listener& l) { l.sessionsChanged(); }); }
     void resetToDefault();                                 // params, settings and pad layout; keeps samples and sessions
+    void fillField();                                      // reset to default: the pads that are missing on the initial grid come back, and none is left without a sound
     void newSession();                                     // empty pads, defaults; keeps the samples and the menu
     void removeSession (int index);                        // from the menu only (the file stays)
     /** States written before the common session code (v0.3.2 and earlier) keep the menu in a SESSIONS child

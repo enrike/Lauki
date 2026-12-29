@@ -1579,6 +1579,30 @@ String Model::suggestedSessionName() const
     return sessionStore.suggestedFileName (sessionSampleName());   // lauki-<sample>-<date>.json, as every app
 }
 
+void Model::fillField()
+{
+    const auto slots = initialGridSlots();
+    while (pads.size() < slots.size())
+    {
+        const auto pt = slots[pads.size()];
+        createPad ("Pad " + String (nextPadId), pt.x, pt.y);
+    }
+    // the last sample chosen, or any there is, or the one that comes with Lauki. A pad whose sample is missing keeps waiting for it
+    SampleItem* item = getSample (lastSelectedSampleId);
+    if (item == nullptr) item = ! library.empty() ? library.front().get() : addBuiltInSound();
+    if (item != nullptr)
+    {
+        lastSelectedSampleId = item->id;
+        for (auto& p : pads)
+            if (p.sampleId == 0 && ! p.pending) { p.sampleId = item->id; p.name = item->name.substring (0, 20); }
+    }
+    if (getPad (selectedPadId) == nullptr) { selectedPadId = pads.front().id; selectedIds = { selectedPadId }; }
+    syncPads();
+    listeners.call ([] (Listener& l) { l.padsStructureChanged(); l.libraryChanged(); l.selectionChanged(); });
+    resetToDefault();                      // the settings, and every pad on its place of the grid
+    notifyToast ("Reset to default: settings, and the field full of pads (samples, pad sounds and sessions kept).");
+}
+
 void Model::resetToDefault()
 {
     for (const auto& d : PARAMS)

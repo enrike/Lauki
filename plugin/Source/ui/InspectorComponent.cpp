@@ -326,8 +326,8 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     sessionRow.onNew    = [this] { model.newSession(); };
     sessionRow.setNewSessionTooltip ("Start from scratch: empty pads and the default settings (the loaded samples, saved sessions and the list are kept)");
     addAndMakeVisible (sessionRow);
-    resetDefaultBtn.setTooltip ("Back to the default settings and pad layout (keeps the samples and the session list)");
-    resetDefaultBtn.onConfirm = [this] { model.resetToDefault(); };
+    resetDefaultBtn.setTooltip ("Back to the default settings, with the field full of pads, each with a sound (keeps the samples, the sounds of the pads and the session list)");
+    resetDefaultBtn.onConfirm = [this] { model.fillField(); };
     addAndMakeVisible (resetDefaultBtn);
 
     styleLabel (pitchLbl, 11, false, Pal::text2);

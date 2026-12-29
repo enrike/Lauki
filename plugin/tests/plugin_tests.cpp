@@ -1878,6 +1878,45 @@ struct Runner : private Timer
                 if (! waitFor (! m.isRecorderActive(), "the rate changed while waiting")) return;
                 check (toasts.error && toasts.last.contains ("sample rate changed"), "also while waiting for Start at");
                 m.setRecThresholdDb (lauki::kRecThresholdOff);
+                // ---- reset to default: the field full again, every pad with a sound, those that had one keep theirs
+                {
+                    auto* reset = [&]() -> lauki::ConfirmButton* { for (auto* b : findAll<lauki::ConfirmButton> (*editor)) if (b->getButtonText() == "reset to default") return b; return nullptr; }();
+                    const auto slots = lauki::Model::initialGridSlots();
+                    auto good = [&]
+                    {
+                        bool ok = m.pads.size() == slots.size() && m.getPad (m.selectedPadId) != nullptr;
+                        std::set<int> ids;
+                        for (size_t i = 0; ok && i < m.pads.size(); ++i)
+                            ok &= std::abs (m.pads[i].x - slots[i].x) < 1e-6f && std::abs (m.pads[i].y - slots[i].y) < 1e-6f && m.getSample (m.pads[i].sampleId) != nullptr && ids.insert (m.pads[i].id).second;
+                        return ok;
+                    };
+                    m.newSession();
+                    const int first = m.library.back()->id, last = m.library.front()->id;   // the back one is a silent recording
+                    std::vector<int> gone; for (size_t i = 3; i < m.pads.size(); ++i) gone.push_back (m.pads[i].id);
+                    m.removePads (gone);
+                    m.pads[0].sampleId = first; m.pads[0].loopGap = 1; m.pads[0].x = 0.9f; m.pads[2].pending = lauki::SampleRef { "lost", 1.0, "lost.wav" }; m.padsChanged ({ m.pads[0].id });
+                    m.lastSelectedSampleId = last;
+                    check (reset != nullptr && reset->onConfirm != nullptr && first != last && m.pads.size() == 3, "reset to default: 3 pads left");
+                    if (reset != nullptr) reset->onConfirm();
+                    const bool waits = m.pads[2].sampleId == 0; m.pads[2].pending.reset(); m.pads[2].sampleId = last;
+                    check (good() && waits && m.pads[0].sampleId == first && m.pads[0].loopGap == 1 && m.pads[1].sampleId == last && m.pads.back().sampleId == last,
+                           "reset to default: the field full of pads, each with a sound: " + toasts.last);
+                    render (400, *proc);
+                    m.triggerPadAction (m.pads.back().id, true);
+                    check (render (40, *proc) > 1e-4f, "...and one that came back sounds");
+                    m.stopAll(); render (20, *proc);
+                    m.resetToDefault();
+                    // no pads and no samples at all: the sound that comes with Lauki
+                    auto oOwn = std::make_unique<LaukiProcessor>(); auto& o = oOwn->model;
+                    std::vector<int> all; for (auto& p : o.pads) all.push_back (p.id);
+                    o.removePads (all); o.deleteAllSamples(); o.fillField();
+                    bool built = o.pads.size() == slots.size() && o.library.size() == 1;
+                    for (auto& p : o.pads) built &= p.sampleId == o.library.front()->id;
+                    check (built, "with nothing left, reset to default brings the pads and the sound of the first start");
+                    // a preset leaves few pads; new session stays as it was: empty pads
+                    m.newSession();
+                    check (m.pads.size() == slots.size() && m.pads[5].sampleId == 0, "new session: the same field, empty");
+                }
                 // ---- three things that made NaN in another app's engine: 0 Hz, a parameter that is NaN, a sample with huge values
                 m.newSession();
                 auto finite = [&] (LaukiProcessor& p) { bool ok = true; for (int k = 0; k < 60; ++k) { render (1, p); for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) ok &= std::isfinite (buf.getSample (c, i)); } return ok; };

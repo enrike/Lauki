@@ -164,6 +164,8 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
   - Loop crossfade: `vTail...` in LaukiDSP. Before, 100 passes of 0.5 s were 0.5 s short; now exact, also with the region at the end of the sample (read back, as in a mirror).
   - SAMPLING and Rec WAV end when the sample rate changes; the race of Start at (`compare_exchange`); R held counts once; a pending state is kept until it is applied;
     a NaN from the host in Vol or Pitch Range leaves nothing; 0 Hz is 44100; `SessionStore.h` up to date; CI `concurrency` for each kind of run.
+  - `reset to default` fills the field again (owner, 29 Dec 2026: a way back to the original Lauki): `Model::fillField`, the missing pads of the initial grid and a sound on the
+    empty ones. `new session` stays as it was, with empty pads.
   - Checked, nothing to do: no `startTimerHz` while the mouse moves, and the sliders over several pads read their value before the loop.
 
 ## Pending
