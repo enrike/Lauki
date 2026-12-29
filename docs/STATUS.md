@@ -168,7 +168,7 @@ Goal: port `lauki.html` (ixi-audio's spatial sampler) to JUCE/CMake. Standalone 
     empty ones. `new session` stays as it was, with empty pads.
   - Checked, nothing to do: no `startTimerHz` while the mouse moves, and the sliders over several pads read their value before the loop.
 
-- **Cards that move, and all of them fold** (owner, 29 Dec 2026: in every app; guide §3, `SYNC.md` row 40; branch `movable-cards`, for the owner to try on Linux). Lauki is the
+- **Cards that move, and all of them fold** (owner, 29 Dec 2026: in every app; guide §3, `SYNC.md` row 40; branch `movable-cards`, tried by the owner on Linux: all OK). Lauki is the
   first with the template `ixi/ui/CardStack.h`. The panel is still one component: each card is a function (`layOutPad`, ...) and `addCards` gives them to the stack.
   - Order when it opens: Pad, PAD CONTROL; below, the general ones: SAMPLING, SESSIONS, SETTINGS. The names in the state (`pad`, `control`, `sampling`, `sessions`, `settings`) never change.
   - Plugin state: `cardOrder` (only if it is another than the app's), `foldPad`, `foldControl` and the three folds of before. Not in the sessions; `new session` leaves the panel as it is.
