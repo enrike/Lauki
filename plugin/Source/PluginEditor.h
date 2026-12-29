@@ -69,14 +69,14 @@ private:
 
     bool inspectorVisible = true, dragging = false, draggingImage = false, focusedOnce = false;
     void releaseKeys();                          // forgets the keys that are not down any more
-    bool spaceDown = false, escDown = false;     // held: one press does one thing
+    bool spaceDown = false, escDown = false, recDown = false;     // held: one press does one thing
     int escTicks = 0;                            // timer ticks with an Esc down that did not come here
     int fullKey = 0;                             // V or F11 while held (keysym)
     bool fullScreen = false;
     juce::TextButton exitFullBtn { "Exit Full Screen" };
     bool windowMaximised = false;              // Standalone window maximised with our button
     juce::Rectangle<int> windowRestoreBounds;
-    float lastPitchMin = 1e9f, lastPitchMax = 1e9f, lastXfade = -1, lastGrid = -1, lastScale = -1;
+    float lastPitchMin = 1e9f, lastPitchMax = 1e9f, lastXfade = -1, lastLimiter = -1, lastGrid = -1, lastScale = -1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LaukiEditor)
 };

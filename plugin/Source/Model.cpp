@@ -1303,6 +1303,7 @@ var Model::toSessionJson() const
     global->setProperty ("pitchGrid", kPitchGridIds[(int) pitchGrid()]);             // native only
     global->setProperty ("scale", kScales[scaleIndex()].id);
     global->setProperty ("loopXfade", apvts.getRawParameterValue ("loopXfade")->load() >= 0.5f);
+    global->setProperty ("limiter", apvts.getRawParameterValue ("limiter")->load() >= 0.5f);   // native only
     global->setProperty ("padAnimation", padAnimation);
     root->setProperty ("global", var (global.release()));
     auto params = std::make_unique<DynamicObject>();
@@ -1508,6 +1509,7 @@ bool Model::applySessionJson (const var& data, String& error, const File& sessio
     setParam (apvts, "pitchMax", (float) pmax);
     setParam (apvts, "masterVolume", (float) clampNum (g["masterVolumeDb"], -60, 6, 0));
     setParam (apvts, "loopXfade", (bool) g["loopXfade"] ? 1.0f : 0.0f);
+    setParam (apvts, "limiter", g["limiter"].isVoid() || (bool) g["limiter"] ? 1.0f : 0.0f);   // older sessions: on
     background = hexToColour (g["backgroundColor"].toString(), Colours::white);
     // a preset (no `samples`) keeps the user's image, as it keeps the sounds
     if (! data["samples"].isVoid() || g.hasProperty ("image")) imageFromJson (g["image"], sessionFile);
@@ -1679,6 +1681,15 @@ void Model::stopRecorder()
         loadFilesAsync ({ f }, recIntoPad ? LoadKind::RecordingIntoPad : LoadKind::Recording);
     else if (wasWaiting)
         notifyToast ("Nothing recorded: the signal never reached the Start at level.");
+}
+
+void Model::stopRecorderIfRateChanged()
+{
+    if (! recorder.rateChanged()) return;
+    const File f = recorder.stop();
+    notifyRecorder();
+    if (f.existsAsFile()) loadFilesAsync ({ f }, recIntoPad ? LoadKind::RecordingIntoPad : LoadKind::Recording);
+    notifyToast (String ("Sampling stopped: the sample rate changed.") + (f.existsAsFile() ? " What there was is saved." : ""), true);
 }
 
 // ---------------------------------------------------------------- plugin state

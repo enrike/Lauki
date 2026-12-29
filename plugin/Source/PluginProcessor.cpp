@@ -24,6 +24,8 @@ LaukiProcessor::LaukiProcessor()
     pPitchGrid = apvts.getRawParameterValue ("pitchGrid");
     pScale = apvts.getRawParameterValue ("scale");
     pXfade    = apvts.getRawParameterValue ("loopXfade");
+    pLimiter  = apvts.getRawParameterValue ("limiter");
+    model.takeLimiterDb = [this] { return limiter.takeReductionDb(); };
     midiEvents.reserve (4096);
     writerThread.startThread();
     if (auto* mm = MessageManager::getInstanceWithoutCreating(); mm != nullptr && mm->isThisTheMessageThread())
@@ -46,11 +48,15 @@ LaukiProcessor::~LaukiProcessor()
 
 void LaukiProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    currentSampleRate = sampleRate;
+    sampleRate = sampleRate > 0 ? sampleRate : 44100.0;   // some hosts call with 0 Hz at first
+    const bool another = ! exactlyEqual (currentSampleRate.exchange (sampleRate), sampleRate);
     midiEvents.reserve ((size_t) std::max (4096, samplesPerBlock));
     monoScratch.setSize (2, std::max (1, samplesPerBlock) * 2, false, true, false);
     dsp.prepare (sampleRate);
+    limiter.prepare (sampleRate);
+    setLatencySamples (ixi::Limiter::latency (sampleRate));   // the same with the limiter off
     model.recorder.prepare (sampleRate, samplesPerBlock);
+    if (another && (recording.load() || model.recorder.rateChanged())) triggerAsyncUpdate();   // maybe not the message thread
 }
 
 void LaukiProcessor::releaseResources() {}
@@ -104,9 +110,14 @@ void LaukiProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         dsp.process (sL, sR, n, p, midiEvents.data(), (int) midiEvents.size());
         for (int i = 0; i < n; ++i) L[i] = 0.5f * (sL[i] + sR[i]);
     }
+    limiter.on.store (pLimiter->load (std::memory_order_relaxed) >= 0.5f, std::memory_order_relaxed);
+    limiter.process (L, R, n);   // after Vol, before the meters, SAMPLING and Rec WAV
+    dsp.meter (L, R, n);
     model.recorder.process (L, R, n);
 
-    if (recording.load (std::memory_order_relaxed))
+    // a file goes on only at the rate of its header, or it would play at another pitch
+    if (recording.load (std::memory_order_relaxed)
+        && exactlyEqual (recordingRate.load (std::memory_order_relaxed), currentSampleRate.load (std::memory_order_relaxed)))
     {
         const SpinLock::ScopedTryLockType lock (writerLock);
         if (lock.isLocked() && threadedWriter != nullptr)
@@ -128,9 +139,10 @@ bool LaukiProcessor::startRecording (File& fileOut, String& error)
                  .getNonexistentSibling();
     std::unique_ptr<OutputStream> stream = std::make_unique<FileOutputStream> (fileOut);
     if (static_cast<FileOutputStream*> (stream.get())->failedToOpen()) { error = "Cannot write " + fileOut.getFullPathName(); return false; }
+    const double rate = currentSampleRate.load();
     WavAudioFormat wav;
     auto writer = wav.createWriterFor (stream, AudioFormatWriterOptions{}
-                                                   .withSampleRate (currentSampleRate)
+                                                   .withSampleRate (rate)
                                                    .withNumChannels (2)
                                                    .withBitsPerSample (24));
     if (writer == nullptr) { error = "Cannot create WAV writer"; return false; }
@@ -140,6 +152,8 @@ bool LaukiProcessor::startRecording (File& fileOut, String& error)
         threadedWriter = std::move (tw);
     }
     recordedSamples = 0;
+    recordFile = fileOut;
+    recordingRate = rate;
     recording = true;
     return true;
 }
@@ -158,7 +172,16 @@ int64 LaukiProcessor::stopRecording()
 
 double LaukiProcessor::recordingSeconds() const
 {
-    return (double) recordedSamples.load() / currentSampleRate;
+    return (double) recordedSamples.load() / recordingRate.load();
+}
+
+void LaukiProcessor::endRecordingsOfAnotherRate()
+{
+    model.stopRecorderIfRateChanged();
+    if (! recording.load() || exactlyEqual (recordingRate.load(), currentSampleRate.load())) return;
+    const bool any = stopRecording() > 0;
+    if (! any) recordFile.deleteFile();
+    model.notifyToast ("Rec WAV stopped: the sample rate changed." + (any ? " Saved: " + recordFile.getFileName() : String()), true);
 }
 
 // ---------------------------------------------------------------- state
@@ -220,25 +243,42 @@ void LaukiProcessor::setStateInformation (const void* data, int sizeInBytes)
     const auto mm = ixi::TimedMessageLock::ifNeeded();
     if (mm == nullptr || mm->isLocked())
     {
-        { const ScopedLock sl (stateCacheLock); hasPendingState = false; pendingState.reset(); }
+        uint32 mine;
+        {   // pending while it is applied, here too: another thread that asks meanwhile must not get the old cache
+            const ScopedLock sl (stateCacheLock);
+            mine = ++stateCounter; pendingState.replaceAll (data, (size_t) sizeInBytes); hasPendingState = true;
+        }
         readState (data, sizeInBytes);
         refreshStateCache();
+        forgetPendingState (mine);
         return;
     }
-    { const ScopedLock sl (stateCacheLock); pendingState.replaceAll (data, (size_t) sizeInBytes); hasPendingState = true; }
+    { const ScopedLock sl (stateCacheLock); ++stateCounter; pendingState.replaceAll (data, (size_t) sizeInBytes); hasPendingState = true; }
     triggerAsyncUpdate();
 }
 
 void LaukiProcessor::handleAsyncUpdate()
 {
+    endRecordingsOfAnotherRate();
     MemoryBlock mb;
+    uint32 mine = 0;
+    bool pending = false;
     {
         const ScopedLock sl (stateCacheLock);
-        if (! hasPendingState) { mb.reset(); }
-        else { mb = std::move (pendingState); pendingState.reset(); hasPendingState = false; }
+        pending = hasPendingState;
+        if (pending) { mb = pendingState; mine = stateCounter; }   // a copy: until the cache is new, getState needs it
     }
-    if (mb.getSize() > 0) readState (mb.getData(), (int) mb.getSize());
-    refreshStateCache();
+    if (pending) readState (mb.getData(), (int) mb.getSize());
+    refreshStateCache();                                           // also asked for by a constructor off the message thread
+    if (pending) forgetPendingState (mine);
+}
+
+void LaukiProcessor::forgetPendingState (uint32 applied)      // only after refreshStateCache()
+{
+    const ScopedLock sl (stateCacheLock);
+    if (applied != stateCounter) return;                       // another state came meanwhile, with its own async update
+    hasPendingState = false;
+    pendingState.reset();
 }
 
 AudioProcessorEditor* LaukiProcessor::createEditor() { return new LaukiEditor (*this); }

@@ -41,6 +41,8 @@ public:
     std::function<bool (const juce::var&, const juce::File&)> apply;          // apply a session (file = where it came from)
     std::function<bool (const juce::var&)> looksValid;                         // extra checks (required keys), optional
 
+    juce::StringArray olderNames;   // names the app had before: their sessions open too. Set it before addPreset / fromState
+
     // ---- list -------------------------------------------------------------------------
     juce::CriticalSection lock;
     std::map<juce::String, Entry> sessions;   // ordered by file name, as shown in the combo
@@ -87,7 +89,8 @@ public:
     {
         if (! v.isObject()) return false;
         const auto app = v["app"];
-        if (app.isString() && ! app.toString().equalsIgnoreCase (appName)) return false;   // another app's session
+        if (app.isString() && ! app.toString().equalsIgnoreCase (appName) && ! olderNames.contains (app.toString(), true))
+            return false;   // another app's session
         return looksValid == nullptr || looksValid (v);
     }
 
@@ -122,7 +125,9 @@ public:
         if (key.isEmpty()) return {};
         const bool wasPreset = sessions[key].preset;
         sessions.erase (key);
-        if (presets.count (key) > 0) removedPresets.addIfNotAlreadyThere (key);
+        if (wasPreset) removedPresets.addIfNotAlreadyThere (key);
+        else if (presets.count (key) > 0 && ! removedPresets.contains (key))
+            sessions[key] = { juce::File(), presets[key], true };   // a file of the user with the preset's name had taken its place: it comes back
         if (selected == key) selected = {};
         if (wasPreset) return "Removed the preset \"" + niceName (key) + "\" from the list.";
         return "Removed \"" + niceName (key) + "\" from the list (the file is kept).";
@@ -145,10 +150,17 @@ public:
         return appName.toLowerCase() + "-" + clean + "-" + juce::Time::getCurrentTime().formatted ("%Y-%m-%dT%H-%M-%S") + ".json";
     }
 
+    /** On Linux JUCE gives the dialog (zenity 4.1.2 or later) no file name when the folder is not there, for instance without a Documents folder. */
+    static void useFolderThatExists (juce::File& folder)
+    {
+        if (! folder.isDirectory()) folder = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+    }
+
     /** Save dialog; on success the file joins the list and becomes the current session. */
     void saveWithDialog (std::unique_ptr<juce::FileChooser>& chooser, juce::File& lastDirectory,
                          const juce::String& sampleName, std::function<void (const juce::String& message)> done)
     {
+        useFolderThatExists (lastDirectory);
         chooser = std::make_unique<juce::FileChooser> ("Save " + appName + " session",
                                                        lastDirectory.getChildFile (suggestedFileName (sampleName)), "*.json;*.JSON");   // upper case too: README §10
         chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
@@ -206,6 +218,7 @@ public:
     void importWithDialog (std::unique_ptr<juce::FileChooser>& chooser, juce::File& lastDirectory,
                            std::function<void (int indexToSelect, const juce::String& message)> done)
     {
+        useFolderThatExists (lastDirectory);
         chooser = std::make_unique<juce::FileChooser> ("Import " + appName + " session(s)", lastDirectory, "*.json;*.JSON");
         chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
                                   | juce::FileBrowserComponent::canSelectMultipleItems,

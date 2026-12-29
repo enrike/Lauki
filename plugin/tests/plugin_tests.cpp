@@ -7,6 +7,7 @@
 #include "../Source/PluginEditor.h"
 #include "../Source/ixi/ui/ReselectComboBox.h"
 #include "../Source/ui/ConfirmButton.h"
+#include <thread>
 
 using namespace juce;
 
@@ -57,6 +58,17 @@ template <typename T> static std::vector<T*> findAll (Component& c)
     return out;
 }
 
+static void writeFloat (const File& f, const std::function<float (int)>& at)   // 1 s, mono, 48 kHz, 32-bit float
+{
+    f.deleteFile();
+    std::unique_ptr<OutputStream> os = std::make_unique<FileOutputStream> (f);
+    auto w = WavAudioFormat().createWriterFor (os, AudioFormatWriterOptions {}.withSampleRate (48000).withNumChannels (1).withBitsPerSample (32)
+                                                       .withSampleFormat (AudioFormatWriterOptions::SampleFormat::floatingPoint));
+    AudioBuffer<float> b (1, 48000);
+    for (int i = 0; i < 48000; ++i) b.setSample (0, i, at (i));
+    w->writeFromAudioSampleBuffer (b, 0, 48000);
+}
+
 struct Runner : private Timer
 {
     File dir, shots;
@@ -68,7 +80,7 @@ struct Runner : private Timer
     File wavA, wavB, rec, recDir;
     MemoryBlock state;
     std::function<void()> onDone;
-    File sessDir, sessFile, longWav, imageFile;
+    File sessDir, sessFile, longWav, imageFile, rateFile;
     int libBefore = 0, dropPad = -1, loopPad = -1, rounds = 0;
     Array<float> levels;
     struct ToastCatcher : lauki::Model::Listener { String last; bool error = false; void toast (const String& t, bool e) override { last = t; error = e; } } toasts;
@@ -1141,10 +1153,13 @@ struct Runner : private Timer
                     for (int k : presetIdx)
                     {
                         check (m.applySession (k), "preset " + m.sessionStore.keyAt (k) + " applied");
+                        const bool limited = proc->apvts.getRawParameterValue ("limiter")->load() > 0.5f;
+                        proc->apvts.getParameter ("limiter")->setValueNotifyingHost (0.0f);   // or this test would always pass
                         bool allSound = true;
                         for (auto& pd : m.pads) allSound &= m.getSample (pd.sampleId) != nullptr;
                         check (m.library.size() == libBefore && allSound && (firstSample == 0 || m.pads.front().sampleId == firstSample),
                                "preset " + m.sessionStore.keyAt (k) + ": samples kept, every pad sounds: " + toasts.last);
+                        check (limited, "...and it opens with the limiter on");
                         // every pad at once: the test samples are at -6 dBFS, so the peak is doubled for a full-scale sample
                         for (auto& pd : m.pads) m.triggerPadAction (pd.id, true);
                         float peak = 0;
@@ -1638,6 +1653,272 @@ struct Runner : private Timer
                     if (w < 760) ed->resized();
                 }
                 ed->setSize (1280, 950);
+                m.newSession();
+                m.deleteAllSamples();
+                {   // loud: a full-scale square, 1 s
+                    const File f = dir.getChildFile ("loud.wav");
+                    writeFloat (f, [] (int i) { return (i / 50) % 2 == 0 ? 1.0f : -1.0f; });
+                    m.importAudioFiles ({ f });
+                }
+                step = 30; return;
+            }
+            case 30:
+            {
+                if (! waitFor (m.library.size() == 1, "the limiter's sample")) return;
+                auto* ed = dynamic_cast<LaukiEditor*> (editor.get());
+                auto& ct = *findComp<lauki::InspectorContent> (*ed);
+                auto param = [&] (const char* id) { return proc->apvts.getRawParameterValue (id)->load(); };
+                auto set = [&] (const char* id, float v) { auto* p = proc->apvts.getParameter (id); p->setValueNotifyingHost (p->convertTo0to1 (v)); };
+                auto peakOf = [&] (int blocks = 100) { float pk = 0; for (int k = 0; k < blocks; ++k) { render (1, *proc); pk = std::max (pk, buf.getMagnitude (0, 512)); } return pk; };
+                // ---- the limiter at the output (ixi guide §6)
+                m.stopAll(); render (40, *proc);
+                const int late = ixi::Limiter::latency (48000);
+                check (param ("limiter") > 0.5f && proc->getLatencySamples() == late, "the limiter is on by default, 3 ms late (" + String (late) + ")");
+                for (int i = 0; i < 4; ++i)
+                {
+                    auto& p = m.pads[(size_t) i]; p.sampleId = m.library.front()->id; p.loop = true; p.gate = p.muted = p.reverse = false; p.volumeDb = -3; p.x = 0; p.y = 0; p.detune = p.loopGap = 0;
+                    m.padsChanged ({ p.id }); m.triggerPadAction (p.id, true);
+                }
+                set ("limiter", 0.0f);
+                peakOf (60);
+                const float off = peakOf();
+                check (off > 1.5f && proc->getLatencySamples() == late, "off: four loud pads go over 0 dBFS (" + String (off, 2) + ")");
+                check (! (bool) m.toSessionJson()["global"]["limiter"], "the session says off");
+                MemoryBlock offState; proc->getStateInformation (offState);
+                set ("limiter", 1.0f);
+                peakOf (400);
+                float l = 0, r = 0;
+                m.takePeaks (l, r);
+                File out; String err;
+                check (proc->startRecording (out, err), "Rec WAV on " + err);
+                const float on = peakOf();
+                proc->stopRecording();
+                m.takePeaks (l, r);
+                check (on <= 1.0f && on > 0.5f, "on: the output stays at 0 dBFS (" + String (on, 4) + ")");
+                check (std::abs (std::max (l, r) - on) < 1e-6f, "the meters show what comes out");
+                {
+                    std::unique_ptr<AudioFormatReader> rd (WavAudioFormat().createReaderFor (out.createInputStream().release(), true));
+                    AudioBuffer<float> w (2, 100 * 512);
+                    const bool read = rd != nullptr && rd->read (&w, 0, w.getNumSamples(), 0, true, true);
+                    check (read && std::abs (w.getMagnitude (0, w.getNumSamples()) - on) < 1e-3f, "Rec WAV records after the limiter");
+                }
+                if (ct.isFolded (2)) ct.toggleFold (2);
+                Thread::sleep (1050);   // the label shows the most of the last second
+                ct.tick(); peakOf (10); Thread::sleep (1050); ct.tick();
+                auto label = [&]() -> lauki::Badge* { for (auto* b : findAll<lauki::Badge> (ct)) if (b->isVisible() && b->getTooltip().startsWith ("The limiter is working")) return b; return nullptr; };
+                auto* lb = label();
+                check (lb != nullptr && lb->getText().endsWith (" dB") && std::abs (lb->getText().getFloatValue() + Decibels::gainToDecibels (off)) < 2.0f,
+                       "the panel says how much the limiter takes off: " + (lb != nullptr ? lb->getText() : String ("nothing")) + " (" + String (-Decibels::gainToDecibels (off), 1) + " dB)");
+                if (lb != nullptr)
+                {
+                    bool alone = ! lb->getBounds().isEmpty() && ct.getLocalBounds().contains (lb->getBounds());
+                    for (auto* ch : ct.getChildren()) if (ch != lb && ch->isVisible()) alone &= ! ch->getBounds().intersects (lb->getBounds());
+                    check (alone, "and it touches nothing");
+                }
+                snapshot ("limiter.png");
+                ct.toggleFold (2);
+                lb = label();
+                check (lb == nullptr || lb->getBounds().isEmpty(), "SETTINGS closed: no label out of its place");
+                ct.toggleFold (2);
+                m.stopAll(); peakOf (3000);   // it comes back slowly after many peaks
+                ct.tick(); Thread::sleep (1050); peakOf (4); ct.tick();
+                check (label() == nullptr, "in silence: nothing next to its name");
+                // off comes back with the state; a state or a session from before it: on
+                proc->setStateInformation (offState.getData(), (int) offState.getSize());
+                check (param ("limiter") < 0.5f, "off comes back with the plugin state");
+                {
+                    auto root = ValueTree::fromXml (*AudioProcessor::getXmlFromBinary (offState.getData(), (int) offState.getSize()));
+                    auto ps = root.getChildWithName (proc->apvts.state.getType());
+                    ps.removeChild (ps.getChildWithProperty ("id", "limiter"), nullptr);
+                    MemoryBlock old; AudioProcessor::copyXmlToBinary (*root.createXml(), old);
+                    proc->setStateInformation (old.getData(), (int) old.getSize());
+                    check (param ("limiter") > 0.5f, "a state from before the limiter: on");
+                }
+                set ("limiter", 0.0f);
+                auto js = JSON::parse (JSON::toString (m.toSessionJson()));
+                js["global"].getDynamicObject()->removeProperty ("limiter");
+                check (m.applySessionJson (js, err) && param ("limiter") > 0.5f, "a session from before the limiter: on");
+
+                // ---- the wheel over a slider scrolls the panel and changes no value (guide §3)
+                int wheel = 0, sliders = 0;
+                for (auto* sl : findAll<Slider> (*ed)) { ++sliders; wheel += sl->isScrollWheelEnabled() ? 1 : 0; }
+                {
+                    const auto was = ed->getBounds();
+                    for (int k = 0; k < 3; ++k) if (ct.isFolded (k)) ct.toggleFold (k);
+                    ed->setSize (was.getWidth(), 560);
+                    auto* view = ct.findParentComponentOfClass<Viewport>();
+                    int turned = 0, moved = 0, changed = 0;
+                    for (auto* sl : findAll<Slider> (ct)) if (sl->isVisible() && ! sl->getBounds().isEmpty() && view != nullptr)
+                    {
+                        view->setViewPosition (0, 0);
+                        auto value = [&] { return sl->isTwoValue() ? sl->getMinValue() + sl->getMaxValue() * 1000 : sl->getValue(); };
+                        const double before = value();
+                        MouseWheelDetails w; w.deltaX = 0.0f; w.deltaY = -0.5f; w.isReversed = w.isSmooth = w.isInertial = false;
+                        const auto pt = sl->getLocalBounds().getCentre().toFloat();
+                        sl->mouseWheelMove (MouseEvent (Desktop::getInstance().getMainMouseSource(), pt, ModifierKeys(), 0, 0, 0, 0, 0, sl, sl, Time::getCurrentTime(), pt, Time::getCurrentTime(), 1, false), w);
+                        ++turned; moved += view->getViewPositionY() > 0 ? 1 : 0; changed += std::abs (value() - before) > 1e-9 ? 1 : 0;
+                    }
+                    check (wheel == 0 && turned >= 5 && moved == turned && changed == 0,
+                           "the wheel over the panel's " + String (turned) + " sliders scrolls it (" + String (moved) + "), no value changes (" + String (changed) + "); " + String (sliders) + " sliders in all");
+                    if (view != nullptr) view->setViewPosition (0, 0);
+                    ed->setBounds (was);
+                }
+                // ---- Pitch Range: dragging between the thumbs moves it whole
+                if (auto* rs = findComp<ixi::ui::RangeSlider> (ct))
+                {
+                    set ("pitchMin", -12.0f); set ("pitchMax", 5.0f); ct.syncParams();
+                    auto drag = [&] (float dx)
+                    {
+                        const float mid = (rs->getPositionOfValue (rs->getMinValue()) + rs->getPositionOfValue (rs->getMaxValue())) * 0.5f;
+                        const Point<float> a (mid, (float) rs->getHeight() * 0.5f), b (mid + dx, a.y);
+                        auto ev = [&] (Point<float> p, bool dragged) { return MouseEvent (Desktop::getInstance().getMainMouseSource(), p, ModifierKeys (ModifierKeys::leftButtonModifier), 0, 0, 0, 0, 0, rs, rs, Time::getCurrentTime(), a, Time::getCurrentTime(), 1, dragged); };
+                        rs->mouseDown (ev (a, false)); rs->mouseDrag (ev (b, true)); rs->mouseUp (ev (b, true));
+                    };
+                    const float st = (rs->getPositionOfValue (36) - rs->getPositionOfValue (-36)) / 72.0f;
+                    drag (7 * st);
+                    const bool whole = param ("pitchMin") == -5.0f && param ("pitchMax") == 12.0f;
+                    drag (500);
+                    check (whole && param ("pitchMin") == 19.0f && param ("pitchMax") == 36.0f && rs->getMinValue() == 19.0, "Pitch Range dragged by its middle: it moves whole, and stops whole at the end");
+                }
+                else check (false, "Pitch Range is a RangeSlider");
+                set ("pitchMin", -12.0f); set ("pitchMax", 12.0f);
+
+                // ---- the state asked for by another thread while a new one is being applied: the new one, not the old cache
+                {
+                    struct Asks : lauki::Model::Listener
+                    {
+                        LaukiProcessor& p; MemoryBlock got; bool done = false;
+                        explicit Asks (LaukiProcessor& x) : p (x) {}
+                        void padsStructureChanged() override { if (done) return; done = true; std::thread t ([this] { p.getStateInformation (got); }); t.join(); }
+                    } asks (*proc);
+                    m.addListener (&asks);
+                    proc->setStateInformation (offState.getData(), (int) offState.getSize());
+                    m.removeListener (&asks);
+                    check (asks.done && asks.got == offState, "the state asked for while a new one comes in: the new one");
+                    set ("limiter", 1.0f);
+                    m.stopAll();
+                    MemoryBlock now; proc->getStateInformation (now);
+                    check (now != offState, "...and it is not kept after that");
+                }
+
+                // ---- SAMPLING stopped just when the sound starts it: it stays stopped (ixi guide §6)
+                {
+                    lauki::SampleRecorder rec2;
+                    rec2.prepare (48000, 256);
+                    rec2.source = (int) lauki::RecSource::Output;
+                    rec2.thresholdDb = -20.0f;
+                    std::atomic<bool> done { false };
+                    std::atomic<int> blocks { 0 };
+                    std::thread audio ([&] { std::vector<float> x (256, 0.5f); while (! done) { rec2.process (x.data(), x.data(), 256); ++blocks; } });
+                    int stuck = 0;
+                    Random rnd (1);
+                    const File f = dir.getChildFile ("race.wav");
+                    for (int i = 0; i < 1500; ++i)
+                    {
+                        String e;
+                        rec2.start (f, e);
+                        for (int k = rnd.nextInt (400); --k >= 0;) std::atomic_signal_fence (std::memory_order_seq_cst);
+                        rec2.stop();
+                        const int b0 = blocks;
+                        while (blocks < b0 + 2) Thread::yield();
+                        stuck += rec2.getState() != lauki::SampleRecorder::State::Idle ? 1 : 0;
+                    }
+                    done = true;
+                    audio.join();
+                    check (stuck == 0, "SAMPLING stopped while it starts by itself: stays stopped (" + String (stuck) + " of 1500)");
+                }
+                // R held: once
+                m.setRecSource (lauki::RecSource::Output);
+                m.setRecThresholdDb (0.0f);
+                const KeyPress rKey ('r', {}, 'r');
+                ed->keyStateChanged (false);
+                ed->keyPressed (rKey); ed->keyPressed (rKey);
+                check (m.isRecorderActive(), "R held down starts sampling once");
+                ed->keyStateChanged (false);
+                ed->keyPressed (rKey);
+                check (! m.isRecorderActive(), "R again stops it");
+                ed->keyStateChanged (false);
+                m.setRecThresholdDb (lauki::kRecThresholdOff);
+
+                // ---- the sample rate changes while recording: both files end there
+                check (proc->startRecording (rateFile, err), "Rec WAV on " + err);
+                m.startRecorder();
+                render (20, *proc);
+                libBefore = (int) m.library.size();
+                proc->prepareToPlay (48000, 512);     // prepared again at the same rate: they go on
+                render (20, *proc);
+                check (proc->isRecording() && ! m.recorder.rateChanged(), "prepared again at the same rate: the recordings go on");
+                proc->prepareToPlay (44100, 512);
+                render (20, *proc);                   // before anybody is told
+                toasts.last = {}; toasts.error = false;
+                ++step; return;
+            }
+            case 31:
+            {
+                if (! waitFor (! proc->isRecording() && (int) m.library.size() == libBefore + 1, "the rate changed: the recordings end")) return;
+                check (! m.isRecorderActive(), "the sample rate changed: SAMPLING and Rec WAV end");
+                {   // in red on the field, also after "Loaded rec-001"
+                    auto& told = findComp<lauki::ArenaComponent> (*editor)->getToast();
+                    check (told.isError() && told.text.contains ("sample rate changed"), "and it is told in red (" + told.text + ")");
+                }
+                std::unique_ptr<AudioFormatReader> rd (WavAudioFormat().createReaderFor (rateFile.createInputStream().release(), true));
+                check (rd != nullptr && (int) rd->sampleRate == 48000 && rd->lengthInSamples == 40 * 512, "Rec WAV: only what was played at its rate");
+                rd.reset (WavAudioFormat().createReaderFor (File (m.library.back()->path).createInputStream().release(), true));
+                check (rd != nullptr && (int) rd->sampleRate == 48000 && rd->lengthInSamples == 40 * 512, "SAMPLING: the same");
+                // waiting for the threshold: nothing to save, and it ends too
+                m.setRecThresholdDb (0.0f);
+                m.startRecorder();
+                render (4, *proc);
+                toasts.last = {}; toasts.error = false;
+                proc->prepareToPlay (48000, 512);
+                ++step; return;
+            }
+            case 32:
+            {
+                if (! waitFor (! m.isRecorderActive(), "the rate changed while waiting")) return;
+                check (toasts.error && toasts.last.contains ("sample rate changed"), "also while waiting for Start at");
+                m.setRecThresholdDb (lauki::kRecThresholdOff);
+                // ---- three things that made NaN in another app's engine: 0 Hz, a parameter that is NaN, a sample with huge values
+                m.newSession();
+                auto finite = [&] (LaukiProcessor& p) { bool ok = true; for (int k = 0; k < 60; ++k) { render (1, p); for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) ok &= std::isfinite (buf.getSample (c, i)); } return ok; };
+                auto& pad = m.pads.front();
+                pad.sampleId = m.library.front()->id; pad.loop = true; pad.volumeDb = -12;
+                m.padsChanged ({ pad.id }); m.triggerPadAction (pad.id, true);
+                proc->prepareToPlay (0, 512);
+                check (finite (*proc), "0 Hz: the output is finite");
+                proc->prepareToPlay (48000, 512);
+                String bad;
+                for (const auto& d : lauki::PARAMS)
+                {
+                    auto* p = proc->apvts.getParameter (d.id);
+                    p->setValueNotifyingHost (std::numeric_limits<float>::quiet_NaN());
+                    const bool ok = finite (*proc);
+                    p->setValueNotifyingHost (p->getDefaultValue());
+                    if (! ok || ! finite (*proc) || render (60, *proc) < 1.0e-3f) bad << d.id << " ";
+                }
+                check (bad.isEmpty(), "a parameter that is NaN: the output is finite, and it sounds after it " + bad);
+                const File f = dir.getChildFile ("huge.wav");
+                writeFloat (f, [] (int i) { return i == 700 ? std::numeric_limits<float>::quiet_NaN() : (i / 50) % 2 == 0 ? 1.0e30f : -1.0e30f; });
+                libBefore = (int) m.library.size();
+                m.importAudioFiles ({ f });
+                ++step; return;
+            }
+            case 33:
+            {
+                if (! waitFor ((int) m.library.size() == libBefore + 1, "the huge sample")) return;
+                m.stopAll(); render (40, *proc);
+                auto& pad = m.pads[1];
+                pad.sampleId = m.library.back()->id; pad.loop = true;
+                m.padsChanged ({ pad.id }); m.triggerPadAction (pad.id, true);
+                float pk = 0; bool ok = true;
+                for (int k = 0; k < 200; ++k) { render (1, *proc); for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) { const float v = buf.getSample (c, i); ok &= std::isfinite (v); pk = std::max (pk, std::abs (v)); } }
+                check (ok && pk <= 1.0f, "a file with 1e30 and a NaN: never over 0 dBFS (" + String (pk, 3) + ")");
+                m.stopAll();
+                pad.sampleId = m.library.front()->id; m.padsChanged ({ pad.id });
+                render (2000, *proc);
+                m.triggerPadAction (pad.id, true);
+                check (render (60, *proc) > 0.05f, "...and the next sound is heard");
+                m.stopAll();
                 m.removeListener (&toasts);
                 step = 40; return;
             }

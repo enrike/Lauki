@@ -19,6 +19,7 @@
         juce::CriticalSection stateCacheLock;
         juce::MemoryBlock stateCache, pendingState;               // under stateCacheLock
         bool hasPendingState = false;
+        juce::uint32 stateCounter = 0;                            // one more with every setState, also under stateCacheLock
 
         ~Processor() override { destructionLock = ixi::TimedMessageLock::ifNeeded(); cancelPendingUpdate(); ... }
 
@@ -42,27 +43,43 @@
             const auto mm = ixi::TimedMessageLock::ifNeeded();
             if (mm == nullptr || mm->isLocked())
             {
-                { const juce::ScopedLock sl (stateCacheLock); hasPendingState = false; pendingState.reset(); }
+                juce::uint32 mine;
+                {   // pending while it is applied, here too: another thread that asks meanwhile must not get the old cache
+                    const juce::ScopedLock sl (stateCacheLock);
+                    mine = ++stateCounter; pendingState.replaceAll (data, (size_t) size); hasPendingState = true;
+                }
                 readState (data, size);
                 refreshStateCache();
+                forgetPendingState (mine);
                 return;
             }
-            { const juce::ScopedLock sl (stateCacheLock); pendingState.replaceAll (data, (size_t) size); hasPendingState = true; }
+            { const juce::ScopedLock sl (stateCacheLock); ++stateCounter; pendingState.replaceAll (data, (size_t) size); hasPendingState = true; }
             triggerAsyncUpdate();
         }
         void handleAsyncUpdate() override        // message thread
         {
             juce::MemoryBlock mb;
+            juce::uint32 mine;
             { const juce::ScopedLock sl (stateCacheLock); if (! hasPendingState) return;
-              mb = std::move (pendingState); pendingState.reset(); hasPendingState = false; }
+              mb = pendingState; mine = stateCounter; }           // a copy: until the cache is new, getState needs it
             readState (mb.getData(), (int) mb.getSize());
             refreshStateCache();
+            forgetPendingState (mine);
+        }
+        void forgetPendingState (juce::uint32 applied)            // only after refreshStateCache()
+        {
+            const juce::ScopedLock sl (stateCacheLock);
+            if (applied != stateCounter) return;                  // another state came meanwhile, with its own async update
+            hasPendingState = false; pendingState.reset();
         }
         void refreshStateCache()                 // message thread: end of the constructor, timer, after readState
         {
             juce::MemoryBlock mb; writeState (mb);
             const juce::ScopedLock sl (stateCacheLock); stateCache = std::move (mb);
         }
+
+    The pending state is forgotten only when the cache already has it (found in Clinamen, Dec 2026). Before, it was taken out first: a host
+    that asked for the state while it was being applied got the one from before, and saved that in the project.
 
     writeState / readState are the app's real get/set (message thread, or with the lock held).
     Test: a thread calling set/getState 300 times while the editor runs on the message thread,

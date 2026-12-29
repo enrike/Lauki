@@ -144,7 +144,7 @@ private:
     ixi::SessionRow sessionRow { "Lauki" };
     juce::Label pitchLbl { {}, "Pitch Range" }, pitchVal, pitchScale;
     ConfirmButton resetDefaultBtn { "reset to default", BtnStyle::SmallDanger };
-    juce::Slider pitchRange { juce::Slider::TwoValueHorizontal, juce::Slider::NoTextBox };
+    ixi::ui::RangeSlider pitchRange;
     juce::Label gridLbl { {}, "Grid" };
     juce::ComboBox gridBox, scaleBox;
     juce::Label bgLbl { {}, "Background" };
@@ -156,7 +156,10 @@ private:
     ixi::ui::SegmentedToggle imageFit { "Stretch", "Crop", ixi::ui::slate700 };
     bool shownImage = false;
     void syncImage();
-    ToggleRow xfadeRow { juce::Colour (0xff1e293b) }, animRow { juce::Colour (0xff1e293b) };
+    ToggleRow limiterRow { juce::Colour (0xff1e293b) }, xfadeRow { juce::Colour (0xff1e293b) }, animRow { juce::Colour (0xff1e293b) };
+    float shownReduction = 0;                      // of the limiter, in dB: the most of the last second
+    double shownReductionAt = 0;
+    void placeLimiterPill();
     juce::TextButton guidesBtn { "Hide Guides (G)" };
 
     std::vector<juce::Rectangle<int>> cards;

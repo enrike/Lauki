@@ -154,6 +154,69 @@ private:
 };
 
 //==============================================================================
+/** Pitch Range: two thumbs, and dragging between them moves the whole range up or down with its width unchanged, as the region of a sound
+    (owner, 27 Dec 2026). In place of a juce::Slider with TwoValueHorizontal; the rest is the same (setMinAndMaxValues, onValueChange, onDragStart, onDragEnd). */
+class RangeSlider : public juce::Slider
+{
+public:
+    RangeSlider() : juce::Slider (juce::Slider::TwoValueHorizontal, juce::Slider::NoTextBox) {}
+
+    /** Between the thumbs, and on neither of them. */
+    bool isOverBand (float x)
+    {
+        const auto r = (float) getLookAndFeel().getSliderThumbRadius (*this);
+        return x > getPositionOfValue (getMinValue()) + r && x < getPositionOfValue (getMaxValue()) - r;
+    }
+
+    void mouseMove (const juce::MouseEvent& e) override
+    {
+        setMouseCursor (isEnabled() && isOverBand (e.position.x) ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::NormalCursor);
+        juce::Slider::mouseMove (e);
+    }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (! isEnabled() || ! e.mods.isLeftButtonDown() || ! isOverBand (e.position.x)) { juce::Slider::mouseDown (e); return; }
+        lo0 = getMinValue(); hi0 = getMaxValue();
+        band = std::make_unique<juce::Slider::ScopedDragNotification> (*this);
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (band == nullptr) { juce::Slider::mouseDrag (e); return; }
+        const double from = getMinimum(), to = getMaximum(), track = getPositionOfValue (to) - getPositionOfValue (from);
+        if (track <= 0) return;
+        double d = (to - from) * e.getDistanceFromDragStartX() / track;
+        if (getInterval() > 0) d = getInterval() * std::round (d / getInterval());   // the width never changes, not even by rounding
+        d = juce::jlimit (from - lo0, to - hi0, d);                                   // it stops whole at the ends
+        setMinAndMaxValues (lo0 + d, hi0 + d, juce::sendNotificationSync);
+    }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (band == nullptr) juce::Slider::mouseUp (e); else band.reset();
+    }
+
+private:
+    double lo0 = 0, hi0 = 0;
+    std::unique_ptr<juce::Slider::ScopedDragNotification> band;   // while the range is dragged
+};
+
+/** setEnabled for a menu that a shortcut can switch off (Source, with R). Switched off while it has the keyboard, it would take the shortcuts with it: no key
+    works until a click on the field (GrainBox, Dec 2026). So the editor takes the keyboard first. */
+inline void enableMenu (juce::Component& menu, bool on)
+{
+    if (! on && menu.hasKeyboardFocus (true))
+        if (auto* editor = menu.findParentComponentOfClass<juce::AudioProcessorEditor>()) editor->grabKeyboardFocus();
+    menu.setEnabled (on);
+}
+
+/** The mouse wheel never changes a value (owner, 26 Dec 2026): over a slider it scrolls the panel under it. Call it with the editor
+    once all its children are there, and again with a slider made later. */
+inline void wheelOnlyScrolls (juce::Component& c)
+{
+    if (auto* s = dynamic_cast<juce::Slider*> (&c)) s->setScrollWheelEnabled (false);
+    if (auto* b = dynamic_cast<juce::ComboBox*> (&c)) b->setScrollWheelEnabled (false);
+    for (auto* child : c.getChildren()) wheelOnlyScrolls (*child);
+}
+
 /** Top-bar icons for StyledButton::setIcon (the same in every app): Play, Stop, Panel and Full Screen.
     Panel and Full Screen are icons without text (owner, 26 Dec 2026): setPanelButton, setFullScreenButton. */
 inline void playIcon (juce::Graphics& g, juce::Rectangle<float> r, juce::Colour c)

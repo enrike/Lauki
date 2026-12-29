@@ -43,8 +43,10 @@ public:
     bool start (const juce::File& file, juce::String& error);   // Waiting if a threshold is set, else Recording
     juce::File stop();                  // the file, or {} if nothing was recorded (the empty file is deleted)
     State getState() const { return (State) state.load(); }
-    double recordedSeconds() const { return (double) framesWritten.load() / sampleRate.load(); }
+    double recordedSeconds() const { return (double) framesWritten.load() / fileRate.load(); }
     bool reachedLimit() const { return full.load(); }
+    /** The sample rate is no longer the one of the file: nothing more is written, and the owner has to stop() it (ixi guide §6). */
+    bool rateChanged() const { return state.load() != (int) State::Idle && ! juce::exactlyEqual (fileRate.load(), sampleRate.load()); }
     void takePeaks (float& l, float& r);          // max since the last call
     bool sourceIsStereo (RecSource s) const;
     int numInputs() const { return inputsAvailable.load(); }
@@ -59,7 +61,7 @@ private:
 
     juce::AudioBuffer<float> inScratch, srcScratch, preRoll;
     int preRollPos = 0, preRollLen = 0;
-    std::atomic<double> sampleRate { 44100.0 };
+    std::atomic<double> sampleRate { 44100.0 }, fileRate { 44100.0 };
     std::atomic<int> inputsAvailable { 0 }, state { (int) State::Idle }, recChannels { 2 }, recSource { 0 };
     int inputFrames = 0;
     std::atomic<float> peakL { 0 }, peakR { 0 };

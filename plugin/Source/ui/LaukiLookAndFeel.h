@@ -69,6 +69,7 @@ public:
         if (t == text && k == kind) return;
         text = t; kind = k; repaint();
     }
+    const juce::String& getText() const { return text; }
     int idealWidth() const;
     void paint (juce::Graphics&) override;
     std::function<void()> onClick;
