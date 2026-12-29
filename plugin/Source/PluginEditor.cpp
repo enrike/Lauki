@@ -61,14 +61,14 @@ PAD PANEL
 - Vol. (-60 to +6 dB), GATE | LOOP | REVERSE (with several pads, a short line under a name: on in some of them), Gap (0 to 4 s of silence after each repetition, for loops; double-click: off), Detune (random, in cents; double-click: off), Mute (silent, the volume is kept; a muted pad has a grey border) and Lock (PAN, PITCH or both).
 
 SAMPLING, SESSIONS, SETTINGS
-- These three cards fold: click their title line (the triangle). Closed, SAMPLING keeps its meter and state, SESSIONS the name of the session and SETTINGS the scale or grid. The first time SAMPLING and SESSIONS are closed; then they stay as you leave them. R samples with the card open or closed.
+- These three cards fold: click their title line (the triangle). The mouse wheel scrolls the panel and never changes a value. Closed, SAMPLING keeps its meter and state, SESSIONS the name of the session and SETTINGS the scale or grid. The first time SAMPLING and SESSIONS are closed; then they stay as you leave them. R samples with the card open or closed.
 
 SAMPLING
 - Records a sound into the library, ready to put on pads. Source: Input 1, Input 2, Input 1+2 (stereo), Lauki output (what Lauki is playing, after the master Vol) or Input + Lauki output. Inputs 1 and 2 make mono samples, the rest stereo.
 - Gain (-24 to +24 dB, one value per source; double-click resets it) sets the level of the source before the meter and Start at, so what you see is what is recorded. Lauki output starts at +1.4 dB: a pad at its default volume plays a sample 1.4 dB lower, so sampling the output again and again keeps the same level. The inputs start at 0 dB.
 - The inputs are the ones chosen in Options > Audio/MIDI Settings. In a plugin, the host has to give Lauki an audio input (not every host does it for an instrument); Lauki output can always be recorded. The input is never heard through Lauki.
 - The meter next to the title shows the source's level. Start at (off when all the way left) makes Sample wait until the sound reaches that level (the amber mark on the meter), so the sample starts with the sound; a few milliseconds before it are kept.
-- Sample (or R) starts, and again stops. Each recording is saved at once as Music/Lauki/recordings/rec-001.wav, rec-002.wav... (32-bit float, so nothing clips) and added to the samples: sessions and the DAW find it like any other file. Recordings stop by themselves after 1 minute.
+- Sample (or R) starts, and again stops. Each recording is saved at once as Music/Lauki/recordings/rec-001.wav, rec-002.wav... (32-bit float, so nothing clips) and added to the samples: sessions and the DAW find it like any other file. Recordings stop by themselves after 1 minute, or if the sample rate changes.
 - Into selected pad off: the recording goes to the next pad you click. On: it goes straight to the selected pad(s) (one pad starts playing it; with several, the ones playing go on with the new sound), and also to the next pad clicked.
 
 SESSIONS, SETTINGS, TOP BAR
@@ -77,12 +77,13 @@ SESSIONS, SETTINGS, TOP BAR
 - Four presets come inside Lauki, first in the menu: 1 Calm (a few slow loops with silences between them), 2 Rhythm (short regions looping as pulses), 3 Melody (one-shot notes of the major pentatonic, low to high from left to right) and 4 Extreme (the widest pitch range, tiny grains, reversed and detuned loops; two pads sound only while held). They carry no samples: each pad keeps the sound it has, and a pad without one takes the last sample you chose; with nothing loaded, load a sample to hear them. The menu is sorted by name.
 - The x next to the menu removes the selected session from it (the .json file is not deleted). Nothing is selected until you pick a session.
 - new session (click twice) starts again with empty pads and default settings; the loaded samples and the session menu are kept (use delete all under the Sample menu to empty the library). A new pad takes the last selected sample, whole, with default settings.
-- reset to default (click twice; the last row of SETTINGS) puts the parameters, the settings and the pad layout back to default; samples, pad sounds and sessions are kept.
+- reset to default (click twice; the last row of SETTINGS) takes Lauki back to how it is the first time: the parameters and the settings by default, and the field full of pads in rows and columns. The pads that were missing come back, and those without a sound take the last sample you chose; samples, pad sounds and sessions are kept.
 - Standalone app: Options only has the audio and MIDI settings; use Session to save and load.
 - The plugin state saved by your DAW includes the pads and the paths of the samples, which are reloaded automatically.
-- Pitch Range sets the pitch at the bottom and top edges (-36 to +36 st; double-click to reset to +/-12). Grid sets what a dragged pad sticks to (pitch only, never pan): Off = free, Cents = the tick marks on the left, Scale = the notes of the chosen scale, Harmonic = the harmonic series (h1, h2, h3...) of the lowest pitch of the range. With Scale and Harmonic every pad also plays on the grid, wherever it is (the scale's root is each sample's own pitch, 0 st). Background changes the arena colour and Guides (G) shows or hides the grid, the ruler and the axis labels.
+- Pitch Range sets the pitch at the bottom and top edges (-36 to +36 st; drag between the two thumbs to move it whole; double-click to reset to +/-12). Grid sets what a dragged pad sticks to (pitch only, never pan): Off = free, Cents = the tick marks on the left, Scale = the notes of the chosen scale, Harmonic = the harmonic series (h1, h2, h3...) of the lowest pitch of the range. With Scale and Harmonic every pad also plays on the grid, wherever it is (the scale's root is each sample's own pitch, 0 st). Background changes the arena colour and Guides (G) shows or hides the grid, the ruler and the axis labels.
 - Image puts a picture of yours (PNG or JPG) behind the field: a score, a graphic score, a map or a photo to play over. Load Image chooses it, or drop the file on the window; the x removes it. It is only seen: it never changes the sound, and G does not hide it. Amount is how much of it is seen over the background colour (double-click: 35 %). Fit: Stretch shows the whole image, and each pad stays on the same point of it when the window changes size; Crop fills the field and keeps its proportions. Sessions link the image, like the samples: keep the file, or put it next to the .json.
-- Loop crossfade smooths the jump at the loop point (5 ms). Pad animation off saves CPU on slow computers: no playhead and no colour while a pad sounds (looping pads keep their green border).
+- Limiter (on at first): when many pads sound at once and the output goes over 0 dB, it turns the volume down for a moment instead of distorting. Under 0 dB the sound is the same. While it works, an amber label next to its name says how much it takes off: lower Vol, or the volume of the pads, and it goes. The sound comes out 3 ms late, on or off.
+- Loop crossfade smooths the jump at the loop point (5 ms); the loop keeps its exact length. Pad animation off saves CPU on slow computers: no playhead and no colour while a pad sounds (looping pads keep their green border).
 - Top bar: the ixi logo opens www.ixi-audio.net; Play / Stop; activity badge; L/R meters in dBFS with peak values (red above 0 dB, click to reset); master Vol; Rec WAV records the master output (24-bit stereo) to Music/Lauki until you press Stop Rec (if no audio arrived, nothing is saved). The panel button hides or shows the panel. The full screen button (V or F11) leaves only the arena, for playing live or projecting; Esc, V or F11 bring the bar and the panel back, and an Exit Full Screen button appears when the pointer is near the top. In a plugin the arena fills the plugin window.
 
 SHORTCUTS
@@ -175,6 +176,7 @@ LaukiEditor::LaukiEditor (LaukiProcessor& p)
         w = jmin (w, (int) d->userBounds.getWidth() - 40);
         h = jmin (h, (int) d->userBounds.getHeight() - 60);   // room for the window's title bar
     }
+    ixi::ui::wheelOnlyScrolls (*this);   // over a slider the wheel scrolls the panel (guide §3)
     setSize (jmax (760, w), jmax (480, h));
     startTimerHz (15);
 }
@@ -308,11 +310,12 @@ void LaukiEditor::timerCallback()
     const float pmin = proc.apvts.getRawParameterValue ("pitchMin")->load();
     const float pmax = proc.apvts.getRawParameterValue ("pitchMax")->load();
     const float xf = proc.apvts.getRawParameterValue ("loopXfade")->load();
+    const float lim = proc.apvts.getRawParameterValue ("limiter")->load();
     const float grid = proc.apvts.getRawParameterValue ("pitchGrid")->load();
     const float scale = proc.apvts.getRawParameterValue ("scale")->load();
-    if (pmin != lastPitchMin || pmax != lastPitchMax || xf != lastXfade || grid != lastGrid || scale != lastScale)
+    if (pmin != lastPitchMin || pmax != lastPitchMax || xf != lastXfade || lim != lastLimiter || grid != lastGrid || scale != lastScale)
     {
-        lastPitchMin = pmin; lastPitchMax = pmax; lastXfade = xf; lastGrid = grid; lastScale = scale;
+        lastPitchMin = pmin; lastPitchMax = pmax; lastXfade = xf; lastLimiter = lim; lastGrid = grid; lastScale = scale;
         inspector.content.syncParams();
         arena.invalidateGrid();
     }
@@ -358,7 +361,11 @@ bool LaukiEditor::keyPressed (const KeyPress& k)
     if (ch == 'h' || ch == 'H' || ch == '?') { help.setVisible (true); help.toFront (false); return true; }
     if (k == KeyPress::deleteKey || k == KeyPress::backspaceKey) { model.deleteSelectedPads(); return true; }
     if (ch == 'g' || ch == 'G') { toggleGuides(); return true; }
-    if (ch == 'r' || ch == 'R') { model.toggleRecorder(); return true; }
+    if (ch == 'r' || ch == 'R')
+    {
+        if (! recDown) { recDown = true; model.toggleRecorder(); }   // held, it repeats: it counts once
+        return true;
+    }
     if (k.getKeyCode() == KeyPress::spaceKey)
     {
         if (! spaceDown) { spaceDown = true; model.togglePlay(); topBar.tick(); }   // auto-repeat does not toggle again
@@ -377,6 +384,7 @@ void LaukiEditor::releaseKeys()
 {
     if (fullKey != 0 && ! isKeyReallyDown (fullKey)) fullKey = 0;
     if (spaceDown && ! isKeyReallyDown (' ')) spaceDown = false;
+    if (recDown && ! isKeyReallyDown ('r')) recDown = false;
     if (escDown && ! isKeyReallyDown (escapeSym)) escDown = false;
 }
 

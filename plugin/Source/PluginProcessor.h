@@ -7,6 +7,7 @@
 #include "dsp/LaukiDSP.h"
 #include "Model.h"
 #include "TimedMessageLock.h"
+#include "ixi/source/Limiter.h"
 
 class LaukiProcessor : public juce::AudioProcessor,
                        private juce::AsyncUpdater,
@@ -54,6 +55,7 @@ public:
     std::unique_ptr<ixi::TimedMessageLock> destructionLock;
 
     lauki::LaukiDSP dsp;
+    ixi::Limiter limiter;                    // at the output (ixi guide §6)
     juce::AudioProcessorValueTreeState apvts;
     lauki::Model model { dsp, apvts };
 
@@ -69,6 +71,9 @@ private:
     juce::CriticalSection stateCacheLock;
     juce::MemoryBlock stateCache, pendingState;     // under stateCacheLock
     bool hasPendingState = false;
+    juce::uint32 stateCounter = 0;                  // one more with every setState, also under stateCacheLock
+    void forgetPendingState (juce::uint32 applied);
+    void endRecordingsOfAnotherRate();              // message thread
 
     std::atomic<float>* pMaster = nullptr;
     std::atomic<float>* pPitchMin = nullptr;
@@ -76,9 +81,11 @@ private:
     std::atomic<float>* pPitchGrid = nullptr;
     std::atomic<float>* pScale = nullptr;
     std::atomic<float>* pXfade = nullptr;
+    std::atomic<float>* pLimiter = nullptr;
 
     std::vector<lauki::MidiEvent> midiEvents;
-    double currentSampleRate = 44100.0;
+    std::atomic<double> currentSampleRate { 44100.0 }, recordingRate { 44100.0 };
+    juce::File recordFile;
     juce::AudioBuffer<float> monoScratch;
 
     juce::TimeSliceThread writerThread { "Lauki recorder" };

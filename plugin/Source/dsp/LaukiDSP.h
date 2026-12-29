@@ -145,6 +145,8 @@ public:
     void prepare (double sampleRate) noexcept;                       // == prepareToPlay
     void process (float* outL, float* outR, int n, const Params& p,
                   const MidiEvent* midi, int numMidi) noexcept;      // == processBlock
+    /** The L/R meters: call it with what goes out, after the limiter. R = nullptr: mono. */
+    void meter (const float* L, const float* R, int n) noexcept;
     void reset() noexcept;                                           // cuts everything (no fades)
 
 private:
@@ -180,6 +182,8 @@ private:
     std::array<float, MAX_VOICES> vRnd {};       // detune draw of this repetition, -1..1 (times the pad's detune)
     std::array<double, MAX_VOICES> vGapPos {};   // output samples into the silence between repetitions, <0 = not in it
     std::array<uint8_t, MAX_VOICES> vGapOn {};   // this repetition ends in a gap (fade out, no crossfade)
+    // Loop crossfade: the pass that ended goes on under the new one, over what comes after its end, so a pass lasts exactly its length
+    std::array<double, MAX_VOICES> vTailPos {}, vTailStep {}, vTailLeft {}, vTailLen {};   // frames of the sample; left <= 0: none
     double ageCounter = 0;
     uint32_t rng = 0x9e3779b9u;
     float nextRandom() noexcept;                 // -1..1, uniform
@@ -193,7 +197,7 @@ private:
     double endFadeN = 0;
     int statusEvery = 2205;
     float mGain = 1.0f;
-    float pkL = 0, pkR = 0;
+    Params good;                                 // the last values that were numbers
     int statusCount = 0;
     bool statusDirty = true, lastActive = false;
     int32_t cseq = 0;

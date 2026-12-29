@@ -326,8 +326,8 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     sessionRow.onNew    = [this] { model.newSession(); };
     sessionRow.setNewSessionTooltip ("Start from scratch: empty pads and the default settings (the loaded samples, saved sessions and the list are kept)");
     addAndMakeVisible (sessionRow);
-    resetDefaultBtn.setTooltip ("Back to the default settings and pad layout (keeps the samples and the session list)");
-    resetDefaultBtn.onConfirm = [this] { model.resetToDefault(); };
+    resetDefaultBtn.setTooltip ("Back to the default settings, with the field full of pads, each with a sound (keeps the samples, the sounds of the pads and the session list)");
+    resetDefaultBtn.onConfirm = [this] { model.fillField(); };
     addAndMakeVisible (resetDefaultBtn);
 
     styleLabel (pitchLbl, 11, false, Pal::text2);
@@ -383,6 +383,7 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
         auto cs = std::make_unique<ColourSelector> (ColourSelector::showColourspace | ColourSelector::showSliders);
         cs->setCurrentColour (model.background, dontSendNotification);
         cs->setSize (240, 260);
+        ixi::ui::wheelOnlyScrolls (*cs);
         struct L : ChangeListener
         {
             InspectorContent& o;
@@ -419,6 +420,11 @@ InspectorContent::InspectorContent (Model& m, AudioProcessorValueTreeState& a, A
     for (auto* c : std::initializer_list<Component*> { &imageXBtn, &amountLbl, &imageAmount, &amountVal, &fitLbl, &imageFit }) addChildComponent (c);
 
     initRow (xfadeRow, "Loop crossfade", "5 ms equal-power crossfade at the loop point (max 10% of the region)");
+    initRow (limiterRow, "Limiter", "On: when the output goes over 0 dB it is turned down for a moment, so it does not distort. Under 0 dB it changes nothing");
+    limiterRow.pill.setTooltip ("The limiter is working: this is how much it turns the output down. Lower Vol, or the volume of the pads, and it goes");
+    limiterRow.pill.setVisible (false);
+    limiterRow.seg.onChange = [this] (bool on) { setParam ("limiter", on ? 1.0f : 0.0f); syncParams(); };
+    if (model.takeLimiterDb != nullptr) model.takeLimiterDb();   // what it did before the window was open says nothing
     initRow (animRow, "Pad animation", "Colour fill and playhead on looping pads. Turn off to save CPU on slow computers");
     animRow.pill.setVisible (false);
     xfadeRow.seg.onChange = [this] (bool on) { setParam ("loopXfade", on ? 1.0f : 0.0f); syncParams(); };
@@ -515,13 +521,14 @@ void InspectorContent::syncParams()
     pitchRange.setMinAndMaxValues (lo, hi, dontSendNotification);
     auto f = [] (int v) { return (v > 0 ? "+" : "") + String (v); };
     pitchVal.setText (f (lo) + " to " + f (hi) + " st", dontSendNotification);
+    limiterRow.seg.setOn (apvts.getRawParameterValue ("limiter")->load() >= 0.5f);
     const bool xf = apvts.getRawParameterValue ("loopXfade")->load() >= 0.5f;
     xfadeRow.seg.setOn (xf);
     xfadeRow.pill.set (xf ? "5 ms ON" : "5 ms OFF", xf ? Badge::Green : Badge::Grey);
     const auto grid = model.pitchGrid();
     gridBox.setSelectedId ((int) grid + 1, dontSendNotification);
     scaleBox.setSelectedId (model.scaleIndex() + 1, dontSendNotification);
-    scaleBox.setEnabled (grid == PitchGrid::Scale);
+    ixi::ui::enableMenu (scaleBox, grid == PitchGrid::Scale);   // these menus may have the keyboard
     updateFoldTags();
 }
 
@@ -581,9 +588,10 @@ void InspectorContent::syncFromModel()
     Pad* pad = targets.size() == 1 ? targets.front() : nullptr;   // one pad: its own values and state badges
     multiLabel.setText ({}, dontSendNotification);
     lastPadState = -1;
-    for (auto* c : std::initializer_list<Component*> { &sampleLbl, &sampleBox, &volLbl, &volSlider, &volValue,
+    for (auto* c : std::initializer_list<Component*> { &sampleLbl, &volLbl, &volSlider, &volValue,
                                                        &muteRow.seg, &modeToggle, &lockToggle, &detLbl, &detSlider, &detValue })
         c->setEnabled (! targets.empty());
+    ixi::ui::enableMenu (sampleBox, ! targets.empty());
     const bool anyLoop = std::any_of (targets.begin(), targets.end(), [] (const Pad* p) { return p->loop; });
     for (auto* c : std::initializer_list<Component*> { &gapLbl, &gapSlider, &gapValue }) c->setEnabled (anyLoop);   // the gap is of the loops
     // Region needs one waveform: with none selected it says so (guide §3)
@@ -750,7 +758,7 @@ void InspectorContent::syncRecorder()
     const ScopedValueSetter<bool> svs (updating, true);
     const bool active = model.isRecorderActive();
     recSourceBox.setSelectedId ((int) model.recSource() + 1, dontSendNotification);
-    recSourceBox.setEnabled (! active);
+    ixi::ui::enableMenu (recSourceBox, ! active);   // with R just after using it
     const float gdb = model.recGainDb();
     recGain.setDoubleClickReturnValue (true, kRecGainDefaultDb[(int) model.recSource()]);
     recGain.setValue (gdb, dontSendNotification);
@@ -765,8 +773,26 @@ void InspectorContent::syncRecorder()
     resized();
 }
 
+void InspectorContent::placeLimiterPill()
+{
+    const auto n = limiterRow.name.getBounds();   // empty while SETTINGS is folded
+    limiterRow.pill.setBounds (n.isEmpty() ? Rectangle<int>() : Rectangle<int> (n.getRight() + 4, n.getY() + 2, limiterRow.pill.idealWidth(), 16));
+}
+
 void InspectorContent::tick()
 {
+    {   // the limiter: how much it takes off, the most of the last second, so that it can be read
+        const double now = Time::getMillisecondCounterHiRes();
+        const float reduction = model.takeLimiterDb != nullptr ? model.takeLimiterDb() : 0.0f;
+        if (reduction <= shownReduction || now - shownReductionAt > 1000.0)
+        {
+            shownReduction = reduction;
+            shownReductionAt = now;
+            const bool works = reduction <= -0.1f;
+            if (works) { limiterRow.pill.set (String (reduction, 1) + " dB", Badge::Amber); placeLimiterPill(); }
+            limiterRow.pill.setVisible (works);
+        }
+    }
     {
         // SAMPLING card: meter, state, time (the button blinks twice a second while recording)
         const double now = Time::getMillisecondCounterHiRes();
@@ -1101,7 +1127,8 @@ void InspectorContent::resized()
     }
     sep();
     y -= 2;
-    row (xfadeRow, false); row (animRow, true);
+    row (limiterRow, false); row (xfadeRow, false); row (animRow, true);
+    placeLimiterPill();
     // reset to default: the last row of SETTINGS, on the right
     y += 2;
     resetDefaultBtn.setBounds (ix + iw - 104, y, 104, 20);
@@ -1109,7 +1136,7 @@ void InspectorContent::resized()
     y += cardPad - 2;
     foldCard (2, model.foldSettings, { &pitchLbl, &pitchVal, &pitchRange, &pitchScale, &gridLbl, &gridBox, &scaleBox, &bgLbl, &bgBtn, &guidesBtn,
                                        &imageLbl, &imageBtn, &imageXBtn, &amountLbl, &imageAmount, &amountVal, &fitLbl, &imageFit,
-                                       &xfadeRow.name, &xfadeRow.pill, &xfadeRow.seg, &animRow.name, &animRow.pill, &animRow.seg, &resetDefaultBtn },
+                                       &limiterRow.name, &limiterRow.pill, &limiterRow.seg, &xfadeRow.name, &xfadeRow.pill, &xfadeRow.seg, &animRow.name, &animRow.pill, &animRow.seg, &resetDefaultBtn },
               sepsAt, top);
     cards.push_back ({ x0, top, cw, y - top });
     y += cardGap;

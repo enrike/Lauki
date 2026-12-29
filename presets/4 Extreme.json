@@ -10,6 +10,7 @@
   "pitchGrid": "off",
   "scale": "chromatic",
   "loopXfade": true,
+  "limiter": true,
   "padAnimation": true
  },
  "params": {
@@ -17,6 +18,7 @@
   "pitchMin": -36,
   "pitchMax": 36,
   "loopXfade": 1.0,
+  "limiter": 1.0,
   "pitchGrid": 0,
   "scale": 0
  },

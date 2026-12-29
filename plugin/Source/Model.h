@@ -34,6 +34,7 @@ inline constexpr ParamDef PARAMS[] = {
     { "pitchMin",     "Pitch Range Min", -36.0f, 36.0f, -12.0f, 1.0f, "st",     ParamDef::Int },
     { "pitchMax",     "Pitch Range Max", -36.0f, 36.0f, 12.0f,  1.0f, "st",     ParamDef::Int },
     { "loopXfade",    "Loop Crossfade",  0.0f,   1.0f,  0.0f,   1.0f, "on/off", ParamDef::Bool },
+    { "limiter",      "Limiter",         0.0f,   1.0f,  1.0f,   1.0f, "on/off", ParamDef::Bool },   // native only; ixi/source/Limiter.h
     // Native only (the web version has the old Snap to Grid): see dsp/PitchGrid.h
     { "pitchGrid",    "Pitch Grid",      0.0f,   (float) (kNumPitchGrids - 1), 0.0f, 1.0f, "", ParamDef::Choice },
     { "scale",        "Scale",           0.0f,   (float) (kNumScales - 1), (float) kDefaultScale, 1.0f, "", ParamDef::Choice },
@@ -190,6 +191,7 @@ public:
     const std::unordered_map<int, LoopInfo>& loops() const { return activeLoops; }
     const std::unordered_map<int, LoopInfo>& oneShots() const { return activeVoices; }
     bool hasActivity() const { return ! activeLoops.empty() || ! activeVoices.empty(); }
+    std::function<float()> takeLimiterDb;          // how much the limiter has turned down since the last call, 0 or less (set by the processor; only the panel asks)
     void takePeaks (float& l, float& r);
     /** Puts the playhead of a sounding pad somewhere and leaves it still, for the tests of the drawing. */
     void setPlayPhaseForTest (int id, float phase, float frac = 1.0f);
@@ -250,6 +252,7 @@ public:
     void setRecThresholdDb (float db);     // kRecThresholdOff = start at once
     float recGainDb() const { return recorder.gainDb[(int) recSource()].load(); }   // of the current source
     void setRecGainDb (float db);
+    void stopRecorderIfRateChanged();
     bool isRecorderActive() const { return recorder.getState() != SampleRecorder::State::Idle; }
     void toggleRecorder();
     void startRecorder();
@@ -277,6 +280,7 @@ public:
     juce::String sessionSampleName() const;                // the sample the suggested name is made from
     void notifySessions() { listeners.call ([] (Listener& l) { l.sessionsChanged(); }); }
     void resetToDefault();                                 // params, settings and pad layout; keeps samples and sessions
+    void fillField();                                      // reset to default: the pads that are missing on the initial grid come back, and none is left without a sound
     void newSession();                                     // empty pads, defaults; keeps the samples and the menu
     void removeSession (int index);                        // from the menu only (the file stays)
     /** States written before the common session code (v0.3.2 and earlier) keep the menu in a SESSIONS child

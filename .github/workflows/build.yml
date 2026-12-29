@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref }}-${{ github.event_name }}   # a push and a manual run of the same branch do not cancel each other
   cancel-in-progress: true
 
 jobs:

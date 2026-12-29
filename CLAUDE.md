@@ -34,6 +34,8 @@
 - Pushing a `v*` tag on `main` runs the CI, which builds the three platforms and creates the GitHub Release with
   the packages and generated notes (`.github/workflows/build.yml`, job `release`). This tag build is the release
   check: the Release is created only if every build passes (merging no longer builds `main`).
+- **Before the merge of the release branch, a manual full build of it** (owner, 26 Dec 2026); nobody has to ask for it. Until it passes: no merge, and no
+  "now you can tag". Check that the run was not cancelled by a push.
 - Before tagging, the version in `CMakeLists.txt` (`project(Lauki VERSION ...)`, what DAWs show) must match the tag;
   change it on a branch and merge it first.
 - Versions (same scheme as Slicer): `vX.Y.Z`, semantic versioning, v0.x.y until the owner considers the app finished
