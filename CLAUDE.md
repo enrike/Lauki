@@ -10,6 +10,8 @@
   repos/enrike/Lauki/actions/workflows/build.yml/dispatches -f ref=<branch>`). Cosmetic and minor changes are not
   pushed just to build them: build and test them here, show a screenshot crop, and let them go with the next batch
   worth trying or with the merge. Give the owner the direct artifact link of the run when it finishes.
+- **Every build given to the owner comes with a list of what to check** (owner, 30 Dec 2026), a Release too: in the same message as the link, numbered, short, each line with
+  what to do and what should happen; first what could not be tried in the session (sound card, microphone, a DAW), and what it is the owner's ear that decides.
 - Merge only when the owner asks for it, after testing: open and merge the PR with the REST API (`gh api
   repos/enrike/Lauki/pulls` and `.../pulls/<n>/merge`; `gh pr` uses GraphQL, which is blocked here), then update
   `main` locally and start the next branch from it. Never merge without the owner's word. If the merge is blocked
